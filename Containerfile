@@ -24,6 +24,15 @@ RUN curl -fsSL -o /bluetui \
     && echo "45df073c86b6e09fe5cb605532aa05e05632ff820ab48489001c5e758ec021a4  /bluetui" | sha256sum -c - \
     && chmod 0755 /bluetui
 
+# yazi v26.9.1 (not packaged in Fedora 45): pinned upstream musl zip verified by SHA-256; binaries only (config lives in dotfiles).
+FROM quay.io/fedora/fedora:45 AS yazi-fetch
+RUN dnf5 install -y --setopt=install_weak_deps=False curl unzip && dnf5 clean all
+RUN curl -fsSL -o /tmp/yazi.zip \
+        https://github.com/sxyazi/yazi/releases/download/v26.9.1/yazi-x86_64-unknown-linux-musl.zip \
+    && echo "9b9c39decccf8cb0ff53a7d637d38f8a79d93bbd0099f4ea9c619ef6bb392f5d  /tmp/yazi.zip" | sha256sum -c - \
+    && unzip -j /tmp/yazi.zip '*/yazi' '*/ya' -d /out \
+    && chmod 0755 /out/yazi /out/ya
+
 # gtklock 4.0 modules (not packaged in Fedora 45): userinfo v4.0.1, playerctl v4.0.0, and our minimal battery module.
 FROM quay.io/fedora/fedora:45 AS gtklock-modules-builder
 RUN dnf5 install -y --setopt=install_weak_deps=False \
@@ -59,6 +68,8 @@ RUN rm /opt && mkdir /opt
 
 COPY --from=wlr-which-key-builder /src/target/release/wlr-which-key /usr/bin/wlr-which-key
 COPY --from=bluetui-fetch /bluetui /usr/bin/bluetui
+COPY --from=yazi-fetch /out/yazi /usr/bin/yazi
+COPY --from=yazi-fetch /out/ya /usr/bin/ya
 COPY --from=gtklock-modules-builder /out/usr/lib64/gtklock/ /usr/lib64/gtklock/
 
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \

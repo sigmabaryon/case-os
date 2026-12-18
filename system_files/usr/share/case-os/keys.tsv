@@ -2,6 +2,8 @@
 $mod+Return	Open Ghostty terminal	Apps
 $mod+Shift+Return	Open foot terminal	Apps
 $mod+Space	Application launcher	Apps
+$mod+e	File manager (yazi)	Apps
+$mod+Shift+e	File manager (Thunar)	Apps
 $mod+q	Close focused window	Windows
 $mod+Escape	Lock screen	System
 $mod+d	Open leader menu (which-key)	System
@@ -49,7 +51,8 @@ $mod+Shift+1..9	Move window to tag 1..9	Tags
 [resize] Escape	Exit resize mode	Mode: resize
 $mod+d a t	Terminal (Ghostty)	Leader → Apps
 $mod+d a b	Browser (Zen)	Leader → Apps
-$mod+d a f	Files (Thunar)	Leader → Apps
+$mod+d a f	Files (yazi)	Leader → Apps
+$mod+d a F	Files (Thunar)	Leader → Apps
 $mod+d a o	1Password	Leader → Apps
 $mod+d v	Audio (wiremix)	Leader
 $mod+d b	Bluetooth (bluetui)	Leader

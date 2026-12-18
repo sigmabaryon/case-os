@@ -18,6 +18,7 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Audio, network and Bluetooth | `wiremix`, `bluetui` (v0.8.3, pinned musl binary in a Containerfile stage), `nmtui`, `nm-applet`, `nm-connection-editor` | Keyboard TUIs in a floating Ghostty popup (`org.case_os.popup`) opened from the leader menu or bar icons. `pavucontrol` and `blueman` were removed (Waybar's native Bluetooth module replaces `blueman-applet`). |
 | Screenshots | `grim`, `slurp`, `swappy`, `/usr/libexec/case-os/color-picker` | Region, focused-window (via MangoWC IPC) and full-screen captures annotated in `swappy`, plus a zero-dependency colour picker (`slurp -p` + `grim` PPM + `wl-copy` + swatch notification) instead of `hyprpicker` so the Hyprland stack stays out of the image. |
 | Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The palette in `theme/dark-modern-hc.toml` is a copy of `~/Projects/case-osuse/theme/dark-modern-hc.toml`, so change both together. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
+| File managers | `yazi` & `ya` (v26.9.1 musl zip in a Containerfile stage), `Thunar`, plus preview deps (`file`, `ffmpeg-free`, `7zip`, `jq`, `poppler-utils`, `fd-find`, `ripgrep`, `fzf`, `zoxide`, `ImageMagick`, `wl-clipboard`) | `yazi` in a floating Ghostty popup (`$mod+e`) is the primary keyboard file manager with image/video/PDF/archive previews; its config lives in the dotfiles, not the image. `Thunar` stays as the graphical fallback (`$mod+Shift+e`). |
 | Apps | 1Password, Zen, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zen is installed from Flathub by `case-os-flatpaks.service` on the first boot with a network, and is the default browser. Firefox is removed. |
 | Tooling and updates | `/usr/bin/case-os`, `case-os-stage-updates.timer`, `xdg-desktop-portal-{wlr,gtk}`, `10-composefs.conf` | `case-os` CLI (`update`, `rollback`, `status`, `keys`, read-only `tpm`, `doctor`); daily update staging (`bootc upgrade --quiet`, never `--apply`/auto-reboot); `xdg-desktop-portal-wlr` configured with `fuzzel --dmenu` for screen sharing in Zen; `systemd-remount-fs.service` drop-in (`ConditionPathIsReadWrite=/`) skipping remount on read-only composefs roots. |
 | Network and containers | `tailscale`, `moby-engine`, `docker-compose` | All from Fedora's repositories. |
@@ -60,6 +61,7 @@ The modifier is one variable, `mod`; a machine can change it in `/etc/mango/loca
 | Key | Does |
 | --- | --- |
 | `Super+Return`, `Super+Shift+Return`, `Super+s` | Ghostty, foot, floating scratchpad terminal |
+| `Super+e`, `Super+Shift+e` | file manager: `yazi` (floating Ghostty popup), `Thunar` (graphical fallback) |
 | `Super+Space` | launcher (`fuzzel`) |
 | `Super+q` | close the window |
 | `Super+h/j/k/l` or arrows | focus; with `Shift`, swap with the neighbour |
@@ -77,7 +79,7 @@ The modifier is one variable, `mod`; a machine can change it in `/etc/mango/loca
 `Super+x` opens the notification centre. The bar's icons are clickable: Bluetooth, network, volume,
 the bell and the power button each open their tool.
 
-`Super+d` opens `wlr-which-key` with `a` apps (terminal, Zen, files, 1Password), `b` Bluetooth,
+`Super+d` opens `wlr-which-key` with `a` apps (terminal, Zen, `yazi`, `Thunar`, 1Password), `v` audio, `b` Bluetooth,
 `n` network, `x` notifications, `w` window list, `c` clipboard, `Space` launcher, `p` power (lock,
 suspend, reboot, power off, log out, `m` power menu), `r` reload the config, and `Escape` to close.
 `Super+/` opens a searchable list of every direct and leader binding generated from `build_files/keys.toml`.

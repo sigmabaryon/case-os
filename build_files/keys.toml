@@ -89,6 +89,20 @@ group = "Apps"
 
 [[default]]
 mods = "$mod"
+key = "e"
+action = "spawn,ghostty --class=org.case_os.popup --title=Files -e yazi"
+desc = "File manager (yazi)"
+group = "Apps"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "e"
+action = "spawn,Thunar"
+desc = "File manager (Thunar)"
+group = "Apps"
+
+[[default]]
+mods = "$mod"
 key = "q"
 action = "killclient,"
 desc = "Close focused window"
@@ -510,6 +524,11 @@ desc = "Apps"
 
   [[leader.submenu]]
   key = "f"
+  desc = "Files (yazi)"
+  cmd = "ghostty --class=org.case_os.popup --title=Files -e yazi"
+
+  [[leader.submenu]]
+  key = "F"
   desc = "Files (Thunar)"
   cmd = "Thunar"
 
