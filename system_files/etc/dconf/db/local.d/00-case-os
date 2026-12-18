@@ -2,6 +2,7 @@
 # A user's own setting (gsettings set ...) still wins.
 [org/gnome/desktop/interface]
 color-scheme='prefer-dark'
+accent-color='blue'
 gtk-theme='adw-gtk3-dark'
 icon-theme='Adwaita'
 cursor-theme='Adwaita'

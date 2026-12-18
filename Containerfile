@@ -3,6 +3,7 @@
 FROM scratch AS ctx
 COPY build_files /
 COPY system_files /system_files
+COPY theme /theme
 
 # Fedora's own Sway Atomic image: the maintained wlroots desktop (audio, portals, polkit agent,
 # network, firmware, tuned, thermald) with a Fedora-signed kernel, so Secure Boot needs no key

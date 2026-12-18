@@ -1,14 +1,16 @@
-/* Dark Modern HC. */
+/* Dark Modern HC (tokens from generated colors.css). */
+@import "colors.css";
+
 * { font-family: "IBM Plex Sans"; }
-window { background-color: #141414; background-size: cover; background-position: center; }
-#window-box { padding: 40px 56px; background-color: rgba(20, 20, 20, 0.62); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 14px; }
-#clock-label { font-size: 104px; font-weight: 300; color: #ffffff; }
-#date-label { font-size: 18px; color: #9d9d9d; margin-bottom: 28px; }
-#input-label { color: #9d9d9d; margin-right: 10px; }
-#input-field { min-width: 260px; min-height: 36px; padding: 0 12px; color: #e5e5e5; background: rgba(31, 31, 31, 0.9);
-  border: 1px solid #3c3c3c; border-radius: 8px; box-shadow: none; caret-color: #0078d4; }
-#input-field:focus { border-color: #0078d4; }
-#unlock-button { margin-left: 8px; padding: 0 16px; color: #ffffff; background: #0078d4; border: none; border-radius: 8px; box-shadow: none; }
-#unlock-button:hover { background: #1c94fc; }
-#error-label { color: #ff7d77; margin-top: 10px; }
-#warning-label { color: #cb8a08; margin-top: 10px; }
+window { background-color: @bg_dark; background-size: cover; background-position: center; }
+#window-box { padding: 40px 56px; background-color: @bg_card; border: 1px solid @border_subtle; border-radius: 14px; }
+#clock-label { font-size: 104px; font-weight: 300; color: @fg_bright; }
+#date-label { font-size: 18px; color: @fg_dim; margin-bottom: 28px; }
+#input-label { color: @fg_dim; margin-right: 10px; }
+#input-field { min-width: 260px; min-height: 36px; padding: 0 12px; color: @fg_bright_white; background: @bg_input;
+  border: 1px solid @border; border-radius: 8px; box-shadow: none; caret-color: @accent; }
+#input-field:focus { border-color: @accent; }
+#unlock-button { margin-left: 8px; padding: 0 16px; color: @fg_bright; background: @accent; border: none; border-radius: 8px; box-shadow: none; }
+#unlock-button:hover { background: @accent_hover; }
+#error-label { color: @bright_red; margin-top: 10px; }
+#warning-label { color: @yellow; margin-top: 10px; }

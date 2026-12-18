@@ -1,5 +1,7 @@
-/* Dark Modern HC (the dotfiles project's palette). Each group of modules is a pill floating over
+/* Dark Modern HC (tokens from generated colors.css). Each group of modules is a pill floating over
    the wallpaper; the accent is the palette's blue. */
+@import "colors.css";
+
 * {
   font-family: "IBM Plex Sans", "BlexMono Nerd Font";
   font-size: 13px;
@@ -7,41 +9,40 @@
   border: none;
   border-radius: 0;
 }
-window#waybar { background: transparent; color: #d4d4d4; }
-tooltip { background: #1f1f1f; border: 1px solid #2b2b2b; border-radius: 8px; }
-tooltip label { color: #d4d4d4; padding: 2px 4px; }
+window#waybar { background: transparent; color: @fg; }
+tooltip { background: @bg; border: 1px solid @border_subtle; border-radius: 8px; }
+tooltip label { color: @fg; padding: 2px 4px; }
 
 #workspaces, #layout, #window, #clock, #tray, #system, #custom-notification, #custom-power {
-  background: rgba(24, 24, 24, 0.92);
-  border: 1px solid #2b2b2b;
+  background: @bg_dark_alpha;
+  border: 1px solid @border_subtle;
   border-radius: 8px;
   padding: 0 12px;
 }
 #workspaces { padding: 3px; }
-#workspaces button { padding: 0 9px; color: #7f7f7f; background: transparent; border-radius: 6px; }
-#workspaces button:hover { background: #2b2b2b; color: #d4d4d4; box-shadow: none; }
-#workspaces button.active { color: #ffffff; background: #0078d4; }
-#workspaces button.urgent { color: #1f1f1f; background: #ff5553; }
-#layout { color: #7f7f7f; font-family: "BlexMono Nerd Font"; }
-#window { color: #cccccc; }
-/* The leader legend: the keys the current mode takes. */
-#keymode { padding: 0 12px; color: #141414; background: #cb8a08; border-radius: 8px; font-size: 12px; font-weight: 600; }
-#clock { color: #e5e5e5; font-weight: 500; }
+#workspaces button { padding: 0 9px; color: @bright_black; background: transparent; border-radius: 6px; }
+#workspaces button:hover { background: @bg_surface; color: @fg; box-shadow: none; }
+#workspaces button.active { color: @fg_bright; background: @accent; }
+#workspaces button.urgent { color: @bg; background: @red; }
+#layout { color: @bright_black; font-family: "BlexMono Nerd Font"; }
+#window { color: @fg_white; }
+#keymode { padding: 0 12px; color: @bg_dark; background: @yellow; border-radius: 8px; font-size: 12px; font-weight: 600; }
+#clock { color: @fg_bright_white; font-weight: 500; }
 
 #system { padding: 0 4px; }
 #idle_inhibitor, #power-profiles-daemon, #bluetooth, #network, #wireplumber, #backlight, #battery {
   padding: 0 9px;
-  color: #cccccc;
+  color: @fg_white;
 }
-#idle_inhibitor.activated { color: #cb8a08; }
-#power-profiles-daemon.performance { color: #cb8a08; }
-#power-profiles-daemon.power-saver { color: #37a74a; }
-#bluetooth.off, #bluetooth.disabled, #network.disconnected, #wireplumber.muted { color: #7f7f7f; }
-#bluetooth.connected { color: #6caffe; }
-#battery.charging, #battery.plugged { color: #37a74a; }
-#battery.warning:not(.charging) { color: #cb8a08; }
-#battery.critical:not(.charging) { color: #ff5553; }
+#idle_inhibitor.activated { color: @yellow; }
+#power-profiles-daemon.performance { color: @yellow; }
+#power-profiles-daemon.power-saver { color: @green; }
+#bluetooth.off, #bluetooth.disabled, #network.disconnected, #wireplumber.muted { color: @bright_black; }
+#bluetooth.connected { color: @bright_blue; }
+#battery.charging, #battery.plugged { color: @green; }
+#battery.warning:not(.charging) { color: @yellow; }
+#battery.critical:not(.charging) { color: @red; }
 #custom-notification { padding: 0 12px; }
-#custom-power { color: #ff7d77; padding: 0 13px; }
-#custom-power:hover, #custom-notification:hover, #clock:hover { background: #2b2b2b; }
-#tray > .needs-attention { background: #ff5553; }
+#custom-power { color: @bright_red; padding: 0 13px; }
+#custom-power:hover, #custom-notification:hover, #clock:hover { background: @bg_surface; }
+#tray > .needs-attention { background: @red; }

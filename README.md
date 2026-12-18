@@ -16,7 +16,7 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Lock and idle | `gtklock`, `swayidle`, `wlopm` | Clock and date over the wallpaper; after 15 s without input only the clock stays, which is the screensaver. Dims at 4 min, locks at 5, screens off at 6, and always locks before sleep. Not in a VM. |
 | Bar, notifications, menus | `waybar` (in `/etc/xdg/waybar`), `swaync`, `wlogout`, `wob`, `rofi` | Pill-shaped modules with Nerd Font icons; a notification centre with do-not-disturb and media controls; a power menu; a volume and brightness bar. All Dark Modern HC, the dotfiles' palette. |
 | Network and Bluetooth | `nm-applet`, `nmtui`, `nm-connection-editor`, `blueman` | Tray menus for both, and the bar's network and Bluetooth modules open `nmtui` and the Bluetooth manager. |
-| Theme | `adw-gtk3-dark`, Adwaita icons and cursor, IBM Plex, BlexMono Nerd Font | Set as dconf system defaults and GTK3's `settings.ini`; Qt follows GTK. The font and Ghostty's theme come from the dotfiles project. New accounts get Ghostty, fontconfig and Flatpak defaults from `/etc/skel`. |
+| Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The palette in `theme/dark-modern-hc.toml` is a copy of `~/Projects/case-osuse/theme/dark-modern-hc.toml`, so change both together. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
 | Apps | 1Password, Zen, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zen is installed from Flathub by `case-os-flatpaks.service` on the first boot with a network, and is the default browser. Firefox is removed. |
 | Network and containers | `tailscale`, `moby-engine`, `docker-compose` | All from Fedora's repositories. |
 
@@ -42,6 +42,7 @@ far as the login screen. A disk taken out of the machine stays locked.
 | --- | --- | --- |
 | `Containerfile`, `Justfile`, `.github/workflows/`, `disk_config/disk.toml`, `image-template.env` | build, sign, and disk-image scaffolding | Universal Blue `image-template`, commit `43906e4` |
 | `build_files/build.sh` | every package and service change | ours |
+| `theme/dark-modern-hc.toml`, `build_files/gen-theme.py`, `build_files/gen-wallpaper.sh` | single palette source of truth, stdlib theme generator (`--check` in `build.sh`), and ImageMagick wallpaper script | ours (palette shared with dotfiles) |
 | `build_files/mango-keys.conf` | the keymap, appended to MangoWC's packaged config after its own key binds are removed | ours |
 | `build_files/1password.sh` | 1Password install for an image-based system | BlueBuild `modules`, commit `15f6d53`, unmodified, Apache-2.0 |
 | `system_files/etc/mango/`, `system_files/etc/greetd/` | session autostart, bar, login screen | ours; bar modules as MangoWC documents them |

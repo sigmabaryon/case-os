@@ -1,11 +1,13 @@
-/* Dark Modern HC. gtkgreet draws one centred box over the wallpaper given with -b. */
+/* Dark Modern HC (tokens from generated colors.css). gtkgreet draws one centred box over the wallpaper. */
+@import "colors.css";
+
 * { font-family: "IBM Plex Sans"; font-size: 15px; }
 window { background-size: cover; background-position: center; }
-box#body { padding: 36px 44px; background-color: rgba(20, 20, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 14px; }
-label { color: #cccccc; }
-label#clock { font-size: 64px; font-weight: 300; color: #ffffff; margin-bottom: 18px; }
-entry { min-height: 34px; padding: 0 12px; color: #e5e5e5; background: rgba(31, 31, 31, 0.92); border: 1px solid #3c3c3c; border-radius: 8px; box-shadow: none; caret-color: #0078d4; }
-entry:focus { border-color: #0078d4; }
-button { padding: 4px 16px; color: #ffffff; background: #0078d4; border: none; border-radius: 8px; box-shadow: none; }
-button:hover { background: #1c94fc; }
-combobox button { color: #cccccc; background: rgba(31, 31, 31, 0.92); border: 1px solid #3c3c3c; }
+box#body { padding: 36px 44px; background-color: @bg_card; border: 1px solid @border_subtle; border-radius: 14px; }
+label { color: @fg_white; }
+label#clock { font-size: 64px; font-weight: 300; color: @fg_bright; margin-bottom: 18px; }
+entry { min-height: 34px; padding: 0 12px; color: @fg_bright_white; background: @bg_input; border: 1px solid @border; border-radius: 8px; box-shadow: none; caret-color: @accent; }
+entry:focus { border-color: @accent; }
+button { padding: 4px 16px; color: @fg_bright; background: @accent; border: none; border-radius: 8px; box-shadow: none; }
+button:hover { background: @accent_hover; }
+combobox button { color: @fg_white; background: @bg_input; border: 1px solid @border; }

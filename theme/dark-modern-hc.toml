@@ -1,0 +1,137 @@
+# Dark Modern HC: VS Code "Dark Modern" with better contrast.
+#
+# The one source of truth for terminal and TUI colors. After editing, run
+#   bin/gen-theme                       # checks contrast, then renders every tool's file into home/
+#   chezmoi apply --exclude scripts     # deploys them
+#   bat cache --build                   # bat only reads themes from its cache
+# `bin/gen-theme --check` only checks (contrast + generated files up to date), writes nothing.
+#
+# Rules the generator enforces (WCAG 2 contrast against [base].bg unless noted):
+#   - text colors (ANSI 1-7 and 9-15, fg, [syntax] except comment, [ui] text roles): >= 4.5
+#     on bg and on bg_cursorline
+#   - muted roles (comment, bright black, muted, subtle, ignored): >= 3.0 on bg and on
+#     bg_cursorline, and at most 0.65x the fg ratio so they stay visibly dimmer
+#   - selection_fg and fg on bg_selection >= 4.5, bg_selection vs bg >= 1.5
+#   - text on the other backgrounds it is drawn on (search, diff, list, popup, statusline) >= 4.5
+#   - ANSI black lighter than bg (1.1 to 1.5), border >= 1.5, accent >= 3.0 (non-text UI)
+#   - OKLCH hue within 6 degrees of [reference] for chromatic colors that have one
+#   - normal vs bright ANSI variants at least 0.05 apart in OKLab
+#
+# Which tool element uses which role is decided in bin/gen-theme (search for the role name).
+#
+# Values in [reference] are the originals (Ghostty's bundled "Dark Modern" theme and
+# VS Code Dark Modern / Dark+); they are only used for reports and the hue guard.
+
+name = "Dark Modern HC"
+slug = "dark-modern-hc"
+
+[base]
+bg                = "#1f1f1f" # editor.background
+bg_dark           = "#181818" # sideBar / panel / statusBar background
+bg_popup          = "#252526" # menus, completion popups (Dark+ widget background)
+bg_cursorline     = "#282828" # current line (Dark Modern editor.lineHighlightBorder)
+bg_surface        = "#2b2b2b" # raised bars: active statusline, meters (Dark Modern panel.border)
+bg_selection      = "#264f78" # editor.selectionBackground
+bg_list_active    = "#04395e" # list.activeSelectionBackground (fzf/lazygit/popup current item)
+bg_list_inactive  = "#37373d" # list.inactiveSelectionBackground
+bg_search         = "#633315" # editor.findMatchHighlightBackground #ea5c0055 blended on bg
+bg_search_current = "#9e6a03" # editor.findMatchBackground
+bg_diff_add       = "#383e2a" # diffEditor.insertedLineBackground #9bb95533 blended on bg
+bg_diff_delete    = "#4c1919" # diffEditor.removedLineBackground #ff000033 blended on bg
+bg_diff_change    = "#193143" # accent #0078d4 at 20% on bg
+bg_diff_text      = "#214a6e" # accent at ~40% on bg, changed text within a changed line
+fg                = "#d4d4d4" # Dark+ default token foreground (Dark Modern UI text is #cccccc)
+fg_bright         = "#ffffff"
+cursor            = "#ffffff"
+cursor_text       = "#1f1f1f"
+selection_fg      = "#ffffff"
+
+# The 16 terminal colors, in palette index order (0-7 normal, 8-15 bright).
+[ansi]
+black          = "#313131" # 0  was #272727: a bit lighter so black-background UI stays visible
+red            = "#ff5553" # 1  was #f74949
+green          = "#37a74a" # 2  was #2ea043
+yellow         = "#cb8a08" # 3  was #9e6a03 (3.5:1)
+blue           = "#1c94fc" # 4  was #0078d4 (3.6:1)
+magenta        = "#fd4c98" # 5  was #d01273 (3.2:1)
+cyan           = "#1db4d6" # 6
+white          = "#cccccc" # 7
+bright_black   = "#7f7f7f" # 8  was #5d5d5d (2.5:1)
+bright_red     = "#ff7d77" # 9  was #dc5452 (4.3:1, and darker than normal red)
+bright_green   = "#23d18b" # 10
+bright_yellow  = "#f5f543" # 11
+bright_blue    = "#6caffe" # 12 was #3b8eea (too close to normal blue once that was lifted)
+bright_magenta = "#ed85ed" # 13 was #d670d6
+bright_cyan    = "#4ed2f6" # 14 was #29b8db (indistinguishable from normal cyan)
+bright_white   = "#e5e5e5" # 15
+
+# Dark Modern / Dark+ token colors.
+[syntax]
+keyword     = "#569cd6" # storage, keyword, language constants (true/null), tags
+control     = "#c586c0" # keyword.control: if/for/return/import
+string      = "#ce9178"
+function    = "#dcdcaa"
+type        = "#4ec9b0" # types, classes, namespaces
+number      = "#b5cea8"
+comment     = "#6a9955" # checked as a muted role
+variable    = "#9cdcfe" # variables, parameters, properties, attributes
+constant    = "#4fc1ff" # variable.other.constant, enum members
+regex       = "#d97070" # was #d16969
+escape      = "#d7ba7d" # constant.character.escape, CSS selectors
+operator    = "#d4d4d4"
+punctuation = "#d4d4d4"
+label       = "#c8c8c8"
+link        = "#4daafc" # textLink.foreground
+heading     = "#569cd6" # markup.heading (rendered bold)
+
+[ui]
+fg_dim        = "#9d9d9d" # secondary text: descriptions, inactive tabs (Dark Modern)
+muted         = "#858585" # hints, info lines, punctuation in listings (Dark+ line numbers)
+subtle        = "#6e7681" # line numbers, whitespace, inactive glyphs (Dark Modern line numbers)
+border        = "#454545" # widget / menu border
+accent        = "#0078d4" # focus border, buttons, active indicators (used as a background or line)
+accent_fg     = "#2aaaff" # accent as text: match highlights, pointers (list.highlightForeground)
+error         = "#fc554c" # was #f85149 (errorForeground)
+warning       = "#cca700" # editorWarning.foreground
+info          = "#3794ff" # editorInfo.foreground
+hint          = "#b0b0b0" # editorHint.foreground #eeeeeeb3 blended on bg
+success       = "#37a74a" # = ansi green
+added         = "#37a74a" # Dark Modern editorGutter.addedBackground #2ea043, lifted
+removed       = "#fc554c" # Dark Modern editorGutter.deletedBackground #f85149, lifted
+modified      = "#e2c08d" # gitDecoration.modifiedResourceForeground
+untracked     = "#73c991" # gitDecoration.untrackedResourceForeground
+conflict      = "#e4676b" # gitDecoration.conflictingResourceForeground
+ignored       = "#8c8c8c" # gitDecoration.ignoredResourceForeground
+
+[reference.base]
+fg           = "#cccccc"
+cursor       = "#ffffff"
+bg_selection = "#3a3d41"
+selection_fg = "#e0e0e0"
+
+[reference.ansi]
+black          = "#272727"
+red            = "#f74949"
+green          = "#2ea043"
+yellow         = "#9e6a03"
+blue           = "#0078d4"
+magenta        = "#d01273"
+cyan           = "#1db4d6"
+white          = "#cccccc"
+bright_black   = "#5d5d5d"
+bright_red     = "#dc5452"
+bright_green   = "#23d18b"
+bright_yellow  = "#f5f543"
+bright_blue    = "#3b8eea"
+bright_magenta = "#d670d6"
+bright_cyan    = "#29b8db"
+bright_white   = "#e5e5e5"
+
+[reference.syntax]
+regex = "#d16969"
+
+[reference.ui]
+error   = "#f85149"
+removed = "#f85149"
+added   = "#2ea043"
+success = "#2ea043"
