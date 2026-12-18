@@ -24,6 +24,29 @@ RUN curl -fsSL -o /bluetui \
     && echo "45df073c86b6e09fe5cb605532aa05e05632ff820ab48489001c5e758ec021a4  /bluetui" | sha256sum -c - \
     && chmod 0755 /bluetui
 
+# gtklock 4.0 modules (not packaged in Fedora 45): userinfo v4.0.1, playerctl v4.0.0, and our minimal battery module.
+FROM quay.io/fedora/fedora:45 AS gtklock-modules-builder
+RUN dnf5 install -y --setopt=install_weak_deps=False \
+        gcc meson ninja-build pkg-config gtk3-devel accountsservice-devel playerctl-devel libsoup3-devel curl tar gzip \
+    && dnf5 clean all
+WORKDIR /src
+RUN curl -fsSL -o userinfo.tar.gz \
+        https://github.com/jovanlanik/gtklock-userinfo-module/archive/refs/tags/v4.0.1.tar.gz \
+    && echo "0478a7628ba0499a34213bbf40548e2840843ecd0f503df88f9436c5d7fbf0da  userinfo.tar.gz" | sha256sum -c - \
+    && mkdir userinfo && tar -xzf userinfo.tar.gz -C userinfo --strip-components=1 \
+    && meson setup userinfo/build userinfo --prefix=/usr --libdir=/usr/lib64 \
+    && ninja -C userinfo/build && DESTDIR=/out ninja -C userinfo/build install \
+    && curl -fsSL -o playerctl.tar.gz \
+        https://github.com/jovanlanik/gtklock-playerctl-module/archive/refs/tags/v4.0.0.tar.gz \
+    && echo "e2da10ed032cf3af57929f022ffc5e6120c486fc2e0586736f845cf0a68b5f03  playerctl.tar.gz" | sha256sum -c - \
+    && mkdir playerctl && tar -xzf playerctl.tar.gz -C playerctl --strip-components=1 \
+    && meson setup playerctl/build playerctl --prefix=/usr --libdir=/usr/lib64 \
+    && ninja -C playerctl/build && DESTDIR=/out ninja -C playerctl/build install
+COPY build_files/gtklock-battery-module /src/battery
+RUN cp /src/userinfo/gtklock-module.h /src/battery/gtklock-module.h \
+    && meson setup battery/build battery --prefix=/usr --libdir=/usr/lib64 \
+    && ninja -C battery/build && DESTDIR=/out ninja -C battery/build install
+
 # Fedora's own Sway Atomic image: the maintained wlroots desktop (audio, portals, polkit agent,
 # network, firmware, tuned, thermald) with a Fedora-signed kernel, so Secure Boot needs no key
 # enrolment. build.sh swaps the compositor and the login screen and leaves the rest alone.
@@ -36,6 +59,7 @@ RUN rm /opt && mkdir /opt
 
 COPY --from=wlr-which-key-builder /src/target/release/wlr-which-key /usr/bin/wlr-which-key
 COPY --from=bluetui-fetch /bluetui /usr/bin/bluetui
+COPY --from=gtklock-modules-builder /out/usr/lib64/gtklock/ /usr/lib64/gtklock/
 
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \

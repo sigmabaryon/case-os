@@ -1,13 +1,76 @@
-/* Dark Modern HC (tokens from generated colors.css). gtkgreet draws one centred box over the wallpaper. */
+/* Dark Modern HC (tokens from generated colors.css). Deliberate centred card matching gtklock. */
 @import "colors.css";
 
-* { font-family: "IBM Plex Sans"; font-size: 15px; }
-window { background-size: cover; background-position: center; }
-box#body { padding: 36px 44px; background-color: @bg_card; border: 1px solid @border_subtle; border-radius: 14px; }
-label { color: @fg_white; }
-label#clock { font-size: 64px; font-weight: 300; color: @fg_bright; margin-bottom: 18px; }
-entry { min-height: 34px; padding: 0 12px; color: @fg_bright_white; background: @bg_input; border: 1px solid @border; border-radius: 8px; box-shadow: none; caret-color: @accent; }
-entry:focus { border-color: @accent; }
-button { padding: 4px 16px; color: @fg_bright; background: @accent; border: none; border-radius: 8px; box-shadow: none; }
-button:hover { background: @accent_hover; }
-combobox button { color: @fg_white; background: @bg_input; border: 1px solid @border; }
+* {
+  font-family: "IBM Plex Sans";
+  font-size: 14px;
+}
+
+window {
+  background-color: @bg_dark;
+  background-size: cover;
+  background-position: center;
+}
+
+box#body {
+  min-width: 340px;
+  padding: 40px 48px;
+  background-color: @bg_card;
+  border: 1px solid @border;
+  border-radius: 14px;
+}
+
+label {
+  color: @fg_dim;
+  font-weight: 500;
+}
+
+label#clock {
+  font-size: 72px;
+  font-weight: 300;
+  color: @fg_bright;
+  margin-bottom: 22px;
+}
+
+entry {
+  min-width: 240px;
+  min-height: 36px;
+  padding: 0 12px;
+  color: @fg_bright_white;
+  background: @bg_input;
+  border: 1px solid @border;
+  border-radius: 8px;
+  box-shadow: none;
+  caret-color: @accent_fg;
+}
+
+entry:focus {
+  border-color: @accent;
+}
+
+button {
+  min-height: 34px;
+  padding: 4px 18px;
+  color: @fg_bright;
+  background: @accent;
+  border: 1px solid @accent;
+  border-radius: 8px;
+  font-weight: 500;
+  box-shadow: none;
+}
+
+button:hover {
+  background: @accent_hover;
+  border-color: @accent_hover;
+}
+
+combobox button {
+  color: @fg_white;
+  background: @bg_input;
+  border: 1px solid @border;
+}
+
+combobox button:hover {
+  background: @bg_surface;
+  border-color: @border;
+}
