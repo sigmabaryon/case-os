@@ -1,0 +1,82 @@
+#!/bin/bash
+# Build output/case-os.iso inside the case-os test VM using podman and bootc-image-builder.
+#
+# Why inside the VM: on a host with only docker, `docker run --privileged` for bootc-image-builder
+# fails on /dev/accel. The test VM already runs Fedora with podman, sudo, and a 9p share at
+# /mnt/share (.build/vm/share on the host).
+#
+# Prerequisites:
+#   - The latest image is pushed to localhost:5000/case-os:latest.
+#   - The test VM is running and logged in on ttyS0 as `case` (password: case-os-vm).
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd)
+share="$repo/.build/vm/share"
+log="$repo/.build/vm/serial-run.log"
+unit="case-os-iso-build-$$"
+
+if ! docker inspect -f '{{.State.Running}}' case-os-vm 2>/dev/null | grep -qx true; then
+    echo "vm/build-iso: case-os-vm is not running; start it with 'vm/vm start vnc' and log in on ttyS0" >&2
+    exit 1
+fi
+
+mkdir -p "$share" "$repo/output"
+cp "$repo/disk_config/iso.toml" "$share/iso.toml"
+rm -f "$share/case-os.iso" "$share/case-os.iso.part"
+
+cat > "$share/build-iso.sh" <<'EOF'
+#!/bin/bash
+set -euo pipefail
+exec > /var/tmp/iso-build.log 2>&1
+echo "start $(date -Is)"
+work=/var/tmp/iso-build
+rm -rf "$work"
+mkdir -p "$work/output"
+cp /var/tmp/iso.toml "$work/config.toml"
+podman pull --tls-verify=false 10.0.2.2:5000/case-os:latest
+podman run --rm --privileged --pull=newer --security-opt label=type:unconfined_t \
+    -v "$work/config.toml:/config.toml:ro" \
+    -v "$work/output:/output" \
+    -v /var/lib/containers/storage:/var/lib/containers/storage \
+    quay.io/centos-bootc/bootc-image-builder:latest \
+    --type anaconda-iso --rootfs btrfs --use-librepo=True 10.0.2.2:5000/case-os:latest
+ls -lh "$work"/output/*/*.iso
+echo "done $(date -Is)"
+EOF
+chmod 0755 "$share/build-iso.sh"
+
+# 1-3. Mount 9p share in guest, copy script to /var/tmp (SELinux refuses systemd exec from 9p),
+# and launch via systemd-run so the build survives the serial session.
+"$repo/vm/vm" serial "echo case-os-vm | sudo -S bash -c 'mkdir -p /mnt/share && (mountpoint -q /mnt/share || mount -t 9p -o trans=virtio share /mnt/share) && cp /mnt/share/iso.toml /var/tmp/iso.toml && cp /mnt/share/build-iso.sh /var/tmp/build-iso.sh && chmod 0755 /var/tmp/build-iso.sh && systemd-run --unit=$unit /var/tmp/build-iso.sh && echo ISO_STARTED'"
+
+echo "Started $unit inside case-os-vm; polling progress (10-15 min)..."
+for _ in $(seq 1 180); do
+    sleep 20
+    mark=$(wc -c < "$log")
+    "$repo/vm/vm" serial "echo; echo ISOST: \$(systemctl is-active $unit 2>/dev/null || true) \$(systemctl show -p Result --value $unit 2>/dev/null || true) -- \$(echo case-os-vm | sudo -S tail -1 /var/tmp/iso-build.log 2>/dev/null | tr -cd '[:print:]' | cut -c1-110)"
+    sleep 3
+    line=$(tail -c +"$mark" "$log" | tr -d '\r' | sed 's/\x1b\[[0-9;?]*[a-zA-Z]//g; s/\x1b\][^\x07]*\x07//g' | grep -E '^ISOST:' | tail -1 || true)
+    [[ -n $line ]] && echo "$(date +%T) $line"
+    case "$line" in
+        *"ISOST: active"*|*"ISOST: activating"*|"") ;;
+        *"success"*) break ;;
+        *)
+            echo "vm/build-iso: build unit failed ($line)" >&2
+            exit 1 ;;
+    esac
+done
+
+# 4. Copy ISO back to /mnt/share as .part, then atomically rename it.
+"$repo/vm/vm" serial "echo case-os-vm | sudo -S bash -c 'cp /var/tmp/iso-build/output/bootiso/install.iso /mnt/share/case-os.iso.part && mv /mnt/share/case-os.iso.part /mnt/share/case-os.iso && sync && echo ISO_COPIED'"
+
+for _ in $(seq 1 60); do
+    [[ -s "$share/case-os.iso" ]] && break
+    sleep 2
+done
+[[ -s "$share/case-os.iso" ]] || { echo "vm/build-iso: timed out waiting for $share/case-os.iso" >&2; exit 1; }
+
+# 5. Move into output/ and write sha256sum.
+mv "$share/case-os.iso" "$repo/output/case-os.iso"
+(cd "$repo/output" && sha256sum case-os.iso > case-os.iso.sha256)
+ls -lh "$repo/output/case-os.iso"
+cat "$repo/output/case-os.iso.sha256"

@@ -96,13 +96,19 @@ docker build --network=host -t case-os:latest .
 
 The ISO is made by `bootc-image-builder`, which has to run as root with full device access.
 
-- **On GitHub:** run the *Build disk images* workflow (`.github/workflows/build-disk.yml`). It
-  builds from the published `ghcr.io/<owner>/case-os:latest` and attaches the ISO to the run.
+- **Inside the test VM (recommended on a docker-only host):** `vm/build-iso` copies
+  `disk_config/iso.toml` and a build script into `.build/vm/share` (`/mnt/share` in the guest),
+  copies them to `/var/tmp` inside the guest (SELinux refuses systemd exec from the 9p share),
+  runs `bootc-image-builder` via `podman` inside a `systemd-run` unit against
+  `10.0.2.2:5000/case-os:latest`, copies the resulting ISO back to `/mnt/share`, and writes
+  `output/case-os.iso` and `output/case-os.iso.sha256`. Takes 10–15 minutes.
 - **On a machine with podman and sudo:** `just build-iso`; the result is
   `output/bootiso/install.iso`.
+- **On GitHub:** run the *Build disk images* workflow (`.github/workflows/build-disk.yml`). It
+  builds from the published `ghcr.io/<owner>/case-os:latest` and attaches the ISO to the run.
 
-Neither has been run yet. A first attempt on the Tumbleweed laptop with docker stopped at
-`docker run --privileged`, which docker refused because it could not open `/dev/accel`.
+Docker on the Tumbleweed host cannot run `bootc-image-builder` directly (`docker run --privileged`
+fails opening `/dev/accel`), which is why `vm/build-iso` builds it inside the VM instead.
 
 ## Test VM
 
