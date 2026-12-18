@@ -7,6 +7,7 @@
 #   case-os tpm                read-only LUKS + TPM seal state
 #   case-os doctor             health check: failed units, AVC denials since boot, portals, timer
 #   case-os tailscale-operator [user]  let a user run tailscale without sudo (per tailscale account)
+#   case-os remote-host enable <user>|disable|status  Sunshine remote-desktop host (off by default)
 set -euo pipefail
 
 usage() {
@@ -21,6 +22,7 @@ Commands:
   tpm                Inspect LUKS + TPM seal state (read-only)
   doctor             Check failed units, SELinux AVCs since boot, portals, and update timer
   tailscale-operator [user]  Let a user (default: you) run tailscale without sudo, on the selected account
+  remote-host enable <user>|disable|status   Make this machine a Sunshine remote-desktop host (off by default)
 EOF
 }
 
@@ -149,6 +151,135 @@ cmd_tailscale_operator() {
     echo "tailscale operator: $user (for the account now selected; repeat after switching to a new one)"
 }
 
+cmd_remote_host() {
+    local action=${1:-}
+    case $action in
+        enable)
+            local user=${2:-} passwd home
+            if [[ -z $user ]]; then
+                echo "case-os: usage: case-os remote-host enable <user>" >&2
+                return 1
+            fi
+            if ! passwd=$(getent passwd "$user"); then
+                echo "case-os: no such user: $user" >&2
+                return 1
+            fi
+            home=$(cut -d: -f6 <<<"$passwd")
+            if ! run_root test -s "$home/.ssh/authorized_keys"; then
+                echo "case-os: a host is reached over ssh, so put a public key in $home/.ssh/authorized_keys first" >&2
+                return 1
+            fi
+
+            echo "Writing /etc/case-os/remote-host"
+            run_root mkdir -p /etc/case-os
+            printf '%s\n' "$user" | run_root tee /etc/case-os/remote-host >/dev/null
+
+            echo "Rendering /etc/greetd/remote-host.toml"
+            {
+                cat /etc/greetd/config.toml
+                printf '\n'
+                cat <<'EOF'
+# Written by `case-os remote-host enable`: log this user in without a greeter on boot. The
+# session locks itself at once (/etc/mango/autostart.sh).
+[initial_session]
+command = "mango"
+EOF
+                printf 'user = "%s"\n' "$user"
+            } | run_root tee /etc/greetd/remote-host.toml >/dev/null
+            command -v restorecon >/dev/null && run_root restorecon /etc/greetd/remote-host.toml
+
+            echo "Writing greetd.service.d/remote-host.conf"
+            run_root mkdir -p /etc/systemd/system/greetd.service.d
+            run_root tee /etc/systemd/system/greetd.service.d/remote-host.conf >/dev/null <<'EOF'
+# Written by `case-os remote-host enable`. greetd is run directly, not through a wrapper, so
+# it still starts in its own SELinux domain.
+[Service]
+ExecStart=
+ExecStart=/usr/sbin/greetd --config /etc/greetd/remote-host.toml
+EOF
+
+            echo "Masking sleep targets"
+            run_root systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+            echo "Writing key-only sshd drop-in and enabling sshd.service"
+            run_root mkdir -p /etc/ssh/sshd_config.d
+            run_root tee /etc/ssh/sshd_config.d/40-case-os.conf >/dev/null <<'EOF'
+# Written by `case-os remote-host enable`: a remote host is reached with ssh keys only.
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+EOF
+            run_root systemctl enable --now sshd.service
+
+            echo "Enabling Sunshine globally for graphical sessions"
+            run_root systemctl --global enable app-dev.lizardbyte.app.Sunshine.service
+
+            echo "Reloading systemd"
+            run_root systemctl daemon-reload
+
+            cat <<EOF
+Remote host enabled for $user. Next:
+  1. Reboot (or: sudo systemctl restart greetd, which ends the current session).
+  2. Set Sunshine's web UI login once, as $user:  sunshine --creds <name> <password>
+  3. Pair each client: ssh -L 47990:localhost:47990 <this host>, open https://localhost:47990/pin
+     and type the PIN Moonlight shows.
+EOF
+            ;;
+        disable)
+            echo "Removing remote-host marker and greetd/Sunshine overrides"
+            run_root rm -f /etc/case-os/remote-host \
+                /etc/greetd/remote-host.toml \
+                /etc/systemd/system/greetd.service.d/remote-host.conf
+
+            echo "Unmasking sleep targets"
+            run_root systemctl unmask sleep.target suspend.target hibernate.target hybrid-sleep.target suspend-then-hibernate.target
+
+            echo "Disabling Sunshine globally"
+            run_root systemctl --global disable app-dev.lizardbyte.app.Sunshine.service
+
+            echo "Reloading systemd"
+            run_root systemctl daemon-reload
+
+            echo
+            echo "sshd and its key-only drop-in (/etc/ssh/sshd_config.d/40-case-os.conf) were left alone"
+            echo "so disabling from an ssh session does not cut it off. Stop it with: sudo systemctl disable --now sshd"
+            echo "The greeter returns at the next boot (or run: sudo systemctl restart greetd)."
+            ;;
+        status)
+            local role autologin sunshine sleep_state sshd_enabled sshd_active fw sunshine_active
+            if [[ -s /etc/case-os/remote-host ]]; then
+                role="on (user: $(head -n1 /etc/case-os/remote-host))"
+            else
+                role="off"
+            fi
+            if [[ -f /etc/systemd/system/greetd.service.d/remote-host.conf ]]; then
+                autologin="enabled"
+            else
+                autologin="disabled"
+            fi
+            sunshine=$(systemctl --global is-enabled app-dev.lizardbyte.app.Sunshine.service 2>/dev/null || true)
+            sunshine=${sunshine:-disabled}
+            if [[ -n ${XDG_RUNTIME_DIR:-} && -S ${XDG_RUNTIME_DIR}/systemd/private ]]; then
+                sunshine_active=$(systemctl --user is-active app-dev.lizardbyte.app.Sunshine.service 2>/dev/null || true)
+                sunshine="$sunshine (session: ${sunshine_active:-inactive})"
+            fi
+            sleep_state=$(systemctl is-enabled sleep.target 2>/dev/null || true)
+            sshd_enabled=$(systemctl is-enabled sshd.service 2>/dev/null || true)
+            sshd_active=$(systemctl is-active sshd.service 2>/dev/null || true)
+            fw=$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null || echo none)
+            printf "%-14s %s\n" "Role:" "$role"
+            printf "%-14s %s\n" "Autologin:" "$autologin"
+            printf "%-14s %s\n" "Sunshine:" "$sunshine"
+            printf "%-14s %s\n" "Sleep:" "${sleep_state:-unknown}"
+            printf "%-14s %s\n" "sshd:" "${sshd_enabled:-unknown} / ${sshd_active:-unknown}"
+            printf "%-14s %s\n" "Firewall:" "${fw:-none}"
+            ;;
+        *)
+            echo "case-os: usage: case-os remote-host enable <user>|disable|status" >&2
+            return 1
+            ;;
+    esac
+}
+
 cmd_doctor() {
     rc=0
     echo "=== Failed systemd units (system) ==="
@@ -212,6 +343,67 @@ cmd_doctor() {
     echo "  bootc-fetch-apply-updates.timer:   $st_apply (must stay disabled)"
     [[ $st_stage == enabled && $st_apply != enabled ]] || rc=1
 
+    if [[ -e /etc/case-os/remote-host ]]; then
+        echo
+        echo "=== Remote host ==="
+        zone=$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null || true)
+        if [[ $zone == tailscale ]]; then
+            echo "OK: tailscale0 is in firewall zone tailscale"
+        else
+            echo "WARN: tailscale0 firewall zone is '${zone:-none}', expected tailscale"
+            rc=1
+        fi
+
+        sshd_state=$(systemctl is-enabled sshd.service 2>/dev/null || true)
+        if [[ $sshd_state == enabled ]]; then
+            echo "OK: sshd.service is enabled"
+        else
+            echo "WARN: sshd.service is ${sshd_state:-not enabled}"
+            rc=1
+        fi
+
+        vainfo_out=""
+        if command -v vainfo >/dev/null; then
+            vainfo_out=$(vainfo 2>&1 || true)
+        fi
+        if command -v vainfo >/dev/null && grep -qE 'VAProfileH264.*VAEntrypointEncSlice|VAEntrypointEncSlice.*VAProfileH264' <<<"$vainfo_out"; then
+            echo "OK: hardware H.264 encode available (VAProfileH264 + VAEntrypointEncSlice)"
+        else
+            echo "WARN: hardware H.264 encode not available via vainfo"
+            rc=1
+        fi
+
+        if [[ -n ${WAYLAND_DISPLAY:-} && -n ${XDG_RUNTIME_DIR:-} && -S ${XDG_RUNTIME_DIR}/systemd/private ]]; then
+            sunshine_state=$(systemctl --user is-active app-dev.lizardbyte.app.Sunshine.service 2>/dev/null || true)
+            if [[ $sunshine_state == active ]]; then
+                echo "OK: Sunshine user service is active"
+            else
+                echo "WARN: Sunshine user service is ${sunshine_state:-inactive}"
+                rc=1
+            fi
+
+            if wlr-randr --json 2>/dev/null | jq -e 'any(.[]; .name == "HEADLESS-1")' >/dev/null; then
+                echo "OK: HEADLESS-1 output present"
+            else
+                echo "WARN: HEADLESS-1 output missing"
+                rc=1
+            fi
+
+            sunshine_log="${XDG_CONFIG_HOME:-$HOME/.config}/sunshine/sunshine.log"
+            if [[ ! -f $sunshine_log ]]; then
+                echo "WARN: Sunshine log missing ($sunshine_log)"
+                rc=1
+            elif grep -qE 'Found H\.264 encoder: .*\[vaapi\]' "$sunshine_log"; then
+                echo "OK: Sunshine found an H.264 vaapi encoder"
+            else
+                echo "WARN: Sunshine log has no H.264 vaapi encoder line"
+                rc=1
+            fi
+        else
+            echo "(run inside the graphical session to check Sunshine, HEADLESS-1 and the encoder)"
+        fi
+    fi
+
     return "$rc"
 }
 
@@ -222,6 +414,7 @@ case "${1:-}" in
     keys)     shift; cmd_keys "$@" ;;
     tpm)      cmd_tpm ;;
     tailscale-operator) shift; cmd_tailscale_operator "$@" ;;
+    remote-host) shift; cmd_remote_host "$@" ;;
     doctor)   cmd_doctor ;;
     -h|--help|"") usage ;;
     *) echo "case-os: unknown command: $1" >&2; usage >&2; exit 2 ;;
