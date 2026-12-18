@@ -34,7 +34,7 @@ def main():
     idx = int(choice)
     if 0 <= idx < len(clients):
         cid = clients[idx]["id"]
-        subprocess.run(["/usr/libexec/case-os/mango-ipc", "dispatch", "focusid", str(cid)], check=False)
+        subprocess.run(["/usr/libexec/case-os/mango-ipc", "dispatch", f"focusid,{cid}"], check=False)
 
 
 if __name__ == "__main__":

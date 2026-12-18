@@ -58,14 +58,16 @@ The modifier is one variable, `mod`; a machine can change it in `/etc/mango/loca
 
 | Key | Does |
 | --- | --- |
-| `Super+Return`, `Super+Shift+Return` | Ghostty, foot |
-| `Super+Space` | launcher |
+| `Super+Return`, `Super+Shift+Return`, `Super+s` | Ghostty, foot, floating scratchpad terminal |
+| `Super+Space` | launcher (`fuzzel`) |
 | `Super+q` | close the window |
 | `Super+h/j/k/l` or arrows | focus; with `Shift`, swap with the neighbour |
+| `Super+Tab`, `Super+Shift+Tab`, `Super+u` | last-used tag, last-focused window, focus urgent window |
 | `Super+1..9` | show a tag; with `Shift`, send the window there |
 | `Super+,` `Super+.` | focus the other monitor; with `Shift`, send the window there |
 | `Super+f`, `Super+m`, `Super+Shift+Space` | fullscreen, maximise, float |
-| `Super+n`, `Super+-`, `Super+=` | next layout, narrower or wider main area |
+| `Super+n`, `Super+r`, `Super+-`, `Super+=` | next layout, resize mode (`h/j/k/l`, `Esc`), narrower or wider main area |
+| `Super+b`, `Super+g`, `Super+Shift+r` | toggle status bar, toggle gaps, reload config |
 | `Super+v`, `Print`, `Super+Print`, `Super+Ctrl+Print`, `Super+Shift+Print`, `Super+Shift+c` | clipboard history, region screenshot to clipboard, region/window/full-screen to swappy, colour picker |
 | `Super+Escape` | lock |
 | `Super+d` | leader popup (`wlr-which-key`) |

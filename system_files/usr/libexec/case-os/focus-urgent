@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Focus the first urgent window using MangoWC 0.19.8 JSON IPC."""
+
+import json
+import subprocess
+
+
+def main():
+    raw = subprocess.check_output(["/usr/libexec/case-os/mango-ipc", "get", "all-clients"], text=True)
+    clients = json.loads(raw).get("clients", [])
+    urgent = next((c for c in clients if c.get("is_urgent")), None)
+    if not urgent:
+        return
+    tags = urgent.get("tags") or []
+    if tags:
+        subprocess.run(["/usr/libexec/case-os/mango-ipc", "dispatch", f"view,{tags[0]},0"], check=False)
+    subprocess.run(["/usr/libexec/case-os/mango-ipc", "dispatch", f"focusid,{urgent['id']}"], check=False)
+
+
+if __name__ == "__main__":
+    main()

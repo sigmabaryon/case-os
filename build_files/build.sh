@@ -68,7 +68,8 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/osd /usr/libexec/case-os/lock /usr/libexec/case-os/power-menu \
     /usr/libexec/case-os/tpm-enroll /usr/libexec/case-os/mango-ipc /usr/libexec/case-os/keys-picker \
     /usr/libexec/case-os/clip-picker /usr/libexec/case-os/window-picker /usr/libexec/case-os/wifi-picker \
-    /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker
+    /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker \
+    /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css
 
 # Every file a config here points at must exist, or the screen it draws comes up broken.
@@ -99,7 +100,7 @@ PY
 # keeps every other option at the name and default this version of MangoWC expects. A user's own
 # ~/.config/mango/config.conf replaces all of it.
 cfg=/etc/mango/config.conf
-grep -v -E '^(bind[a-z]*|(root|border|focus|urgent|maximized_screen|scratchpad)_color) *=' "$cfg" > /tmp/mango.conf
+grep -v -E '^(bind[a-z]*|(root|border|focus|urgent|maximized_screen|scratchpad)_color|view_current_to_back) *=' "$cfg" > /tmp/mango.conf
 set_opt() {    # change one existing option; fail the build if upstream renamed or dropped it
     [[ $(grep -c -E "^$1 *=" /tmp/mango.conf) -eq 1 ]] || { echo "mango option $1: expected exactly once" >&2; exit 1; }
     sed -i -E "s|^$1 *=.*|$1=$2|" /tmp/mango.conf

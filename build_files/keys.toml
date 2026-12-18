@@ -186,9 +186,51 @@ hide_cheatsheet = true
 [[default]]
 mods = "$mod"
 key = "Tab"
+action = "spawn,/usr/libexec/case-os/last-tag"
+desc = "Focus last-used tag"
+group = "Focus"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "Tab"
 action = "focuslast,"
 desc = "Focus last window"
 group = "Focus"
+
+[[default]]
+mods = "$mod"
+key = "u"
+action = "spawn,/usr/libexec/case-os/focus-urgent"
+desc = "Focus urgent window"
+group = "Focus"
+
+[[default]]
+mods = "$mod"
+key = "s"
+action = "toggle_named_scratchpad,org.case_os.scratchpad,none,ghostty --class=org.case_os.scratchpad"
+desc = "Toggle scratchpad terminal"
+group = "Apps"
+
+[[default]]
+mods = "$mod"
+key = "r"
+action = "setkeymode,resize"
+desc = "Enter resize mode"
+group = "Layout"
+
+[[default]]
+mods = "$mod"
+key = "b"
+action = "spawn,pkill -SIGUSR1 waybar"
+desc = "Toggle status bar"
+group = "Layout"
+
+[[default]]
+mods = "$mod"
+key = "g"
+action = "togglegaps,"
+desc = "Toggle window gaps"
+group = "Layout"
 
 # Swap with neighbour
 [[default]]
@@ -383,6 +425,73 @@ key = "c"
 action = "spawn,/usr/libexec/case-os/color-picker"
 desc = "Pick colour from screen to clipboard"
 group = "Screenshots"
+
+# ---- Resize mode ($mod+r) ----
+
+[[modes.resize]]
+mods = "NONE"
+key = "h"
+action = "smartresizewin,-40,+0"
+desc = "Resize narrower"
+
+[[modes.resize]]
+mods = "NONE"
+key = "l"
+action = "smartresizewin,+40,+0"
+desc = "Resize wider"
+
+[[modes.resize]]
+mods = "NONE"
+key = "k"
+action = "smartresizewin,+0,-40"
+desc = "Resize shorter"
+
+[[modes.resize]]
+mods = "NONE"
+key = "j"
+action = "smartresizewin,+0,+40"
+desc = "Resize taller"
+
+[[modes.resize]]
+mods = "NONE"
+key = "Left"
+action = "smartresizewin,-40,+0"
+desc = "Resize narrower"
+hide_cheatsheet = true
+
+[[modes.resize]]
+mods = "NONE"
+key = "Right"
+action = "smartresizewin,+40,+0"
+desc = "Resize wider"
+hide_cheatsheet = true
+
+[[modes.resize]]
+mods = "NONE"
+key = "Up"
+action = "smartresizewin,+0,-40"
+desc = "Resize shorter"
+hide_cheatsheet = true
+
+[[modes.resize]]
+mods = "NONE"
+key = "Down"
+action = "smartresizewin,+0,+40"
+desc = "Resize taller"
+hide_cheatsheet = true
+
+[[modes.resize]]
+mods = "NONE"
+key = "Escape"
+action = "setkeymode,default"
+desc = "Exit resize mode"
+
+[[modes.resize]]
+mods = "NONE"
+key = "Return"
+action = "setkeymode,default"
+desc = "Exit resize mode"
+hide_cheatsheet = true
 
 # ---- Leader menu (wlr-which-key on $mod+d) ----
 

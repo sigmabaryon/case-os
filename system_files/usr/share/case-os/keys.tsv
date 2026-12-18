@@ -11,7 +11,13 @@ $mod+h	Focus window left	Focus
 $mod+j	Focus window down	Focus
 $mod+k	Focus window up	Focus
 $mod+l	Focus window right	Focus
-$mod+Tab	Focus last window	Focus
+$mod+Tab	Focus last-used tag	Focus
+$mod+Shift+Tab	Focus last window	Focus
+$mod+u	Focus urgent window	Focus
+$mod+s	Toggle scratchpad terminal	Apps
+$mod+r	Enter resize mode	Layout
+$mod+b	Toggle status bar	Layout
+$mod+g	Toggle window gaps	Layout
 $mod+Shift+h	Swap window left	Windows
 $mod+Shift+j	Swap window down	Windows
 $mod+Shift+k	Swap window up	Windows
@@ -36,6 +42,11 @@ $mod+Shift+Print	Full-screen screenshot (swappy)	Screenshots
 $mod+Shift+c	Pick colour from screen to clipboard	Screenshots
 $mod+1..9	Switch to tag 1..9	Tags
 $mod+Shift+1..9	Move window to tag 1..9	Tags
+[resize] h	Resize narrower	Mode: resize
+[resize] l	Resize wider	Mode: resize
+[resize] k	Resize shorter	Mode: resize
+[resize] j	Resize taller	Mode: resize
+[resize] Escape	Exit resize mode	Mode: resize
 $mod+d a t	Terminal (Ghostty)	Leader → Apps
 $mod+d a b	Browser (Zen)	Leader → Apps
 $mod+d a f	Files (Thunar)	Leader → Apps
