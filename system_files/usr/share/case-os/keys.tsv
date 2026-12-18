@@ -54,6 +54,7 @@ $mod+d a b	Browser (Zen)	Leader → Apps
 $mod+d a f	Files (yazi)	Leader → Apps
 $mod+d a F	Files (Thunar)	Leader → Apps
 $mod+d a o	1Password	Leader → Apps
+$mod+d a r	Remote desktop (Moonlight)	Leader → Apps
 $mod+d v	Audio (wiremix)	Leader
 $mod+d b	Bluetooth (bluetui)	Leader
 $mod+d n	Network (nmtui)	Leader

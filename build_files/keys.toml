@@ -537,6 +537,11 @@ desc = "Apps"
   desc = "1Password"
   cmd = "1password"
 
+  [[leader.submenu]]
+  key = "r"
+  desc = "Remote desktop (Moonlight)"
+  cmd = "/usr/libexec/case-os/moonlight"
+
 [[leader]]
 key = "v"
 desc = "Audio (wiremix)"

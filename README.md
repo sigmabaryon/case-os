@@ -19,12 +19,14 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Audio, network and Bluetooth | `wiremix`, `bluetui` (v0.8.3, pinned musl binary in a Containerfile stage), `nmtui`, `nm-applet`, `nm-connection-editor` | Keyboard TUIs in a floating Ghostty popup (`org.case_os.popup`) opened from the leader menu or bar icons. `pavucontrol` and `blueman` were removed (Waybar's native Bluetooth module replaces `blueman-applet`). |
 | Screenshots | `grim`, `slurp`, `swappy`, `/usr/libexec/case-os/color-picker` | Region, focused-window (via MangoWC IPC) and full-screen captures annotated in `swappy`, plus a zero-dependency colour picker (`slurp -p` + `grim` PPM + `wl-copy` + swatch notification) instead of `hyprpicker` so the Hyprland stack stays out of the image. |
 | Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The palette in `theme/dark-modern-hc.toml` is a copy of `~/Projects/case-osuse/theme/dark-modern-hc.toml`, so change both together. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
-| File managers | `yazi` & `ya` (v26.9.1 musl zip in a Containerfile stage), `Thunar`, plus preview deps (`file`, `ffmpeg-free`, `7zip`, `jq`, `poppler-utils`, `fd-find`, `ripgrep`, `fzf`, `zoxide`, `ImageMagick`, `wl-clipboard`) | `yazi` in a floating Ghostty popup (`$mod+e`) is the primary keyboard file manager with image/video/PDF/archive previews; its config lives in the dotfiles, not the image. `Thunar` stays as the graphical fallback (`$mod+Shift+e`). |
+| File managers | `yazi` & `ya` (v26.9.1 musl zip in a Containerfile stage), `Thunar`, plus preview deps (`file`, `ffmpeg` (RPM Fusion, see Media codecs), `7zip`, `jq`, `poppler-utils`, `fd-find`, `ripgrep`, `fzf`, `zoxide`, `ImageMagick`, `wl-clipboard`) | `yazi` in a floating Ghostty popup (`$mod+e`) is the primary keyboard file manager with image/video/PDF/archive previews; its config lives in the dotfiles, not the image. `Thunar` stays as the graphical fallback (`$mod+Shift+e`). |
 | Command-line tools | `bat`, `btop`, `eza`, `fd-find`, `fzf`, `gh`, `jq`, `lazygit`, `ripgrep`, `zoxide` from Fedora; `starship` v1.28.0 as a pinned musl release in a Containerfile stage | The default tool set updates with the image. Their configs, the agent CLIs, language toolchains and servers come from the dotfiles and mise, and the dotfiles switch these tools (and `yazi`) off in mise on case-os. `starship` is not packaged in Fedora and the `atim/starship` COPR has failed every Fedora build since 1.19. `git-delta` was not added because nothing uses it. |
 | Homebrew | `ublue-os/brew`'s OCI image, pinned by digest (`latest.20261213`, Homebrew 5.0.8) | The tarball, `brew-setup.service` unpacking it to `/var/home/linuxbrew` owned by the first user on the first boot, `brew-update`/`brew-upgrade` timers, `/etc/profile.d/brew.sh` (which puts brew after the system's directories in PATH). The dotfiles' Brewfile needs a Homebrew, and only root can create `/home/linuxbrew` on this system. |
-| Apps | 1Password, Zen, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zen is installed from Flathub by `case-os-flatpaks.service` on the first boot with a network, and is the default browser. Firefox is removed. `foot`, Print Settings, Thunar's Bulk Rename and Preferences, Xfce's "Panel" and `btop` are hidden from the launcher with `NoDisplay` (`foot` stays as the `$mod+Shift+Return` fallback terminal; `xfce4-panel` stays because Thunar links its library). |
-| Tooling and updates | `/usr/bin/case-os`, `case-os-groups.service`, `case-os-stage-updates.timer`, `xdg-desktop-portal-{wlr,gtk}`, `10-composefs.conf`, `mango-session.target.d/10-xdg-autostart.conf` | `case-os` CLI (`update`, `rollback`, `status`, `keys`, read-only `tpm`, `tailscale-operator`, `doctor`); `case-os-groups.service` adds wheel users to `docker` (adapted from Bluefin's `bluefin-dx-groups`); daily update staging (`bootc upgrade --quiet`, never `--apply`/auto-reboot); `xdg-desktop-portal-wlr` configured with `fuzzel --dmenu` for screen sharing in Zen; `systemd-remount-fs.service` drop-in (`ConditionPathIsReadWrite=/`) skipping remount on read-only composefs roots; XDG autostart works through a `mango-session.target` drop-in (mango starts that target itself), which is what starts 1Password `--silent`. |
+| Apps | 1Password, Zen, Moonlight, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zen and Moonlight are installed from Flathub by `case-os-flatpaks.service`, which runs on the first boot with a network and again whenever an image update changes `/usr/share/case-os/flatpaks.txt` (its stamp is a copy of the list last installed); Zen is the default browser. Firefox is removed. `foot`, Print Settings, Thunar's Bulk Rename and Preferences, Xfce's "Panel", `btop` and Sunshine's three launcher entries are hidden from the launcher with `NoDisplay` (`foot` stays as the `$mod+Shift+Return` fallback terminal; `xfce4-panel` stays because Thunar links its library; `case-os remote-host` is the door to Sunshine). |
+| Tooling and updates | `/usr/bin/case-os`, `case-os-groups.service`, `case-os-stage-updates.timer`, `xdg-desktop-portal-{wlr,gtk}`, `10-composefs.conf`, `mango-session.target.d/10-xdg-autostart.conf` | `case-os` CLI (`update`, `rollback`, `status`, `keys`, read-only `tpm`, `remote-host`, `tailscale-operator`, `doctor`); `case-os-groups.service` adds wheel users to `docker` (adapted from Bluefin's `bluefin-dx-groups`); daily update staging (`bootc upgrade --quiet`, never `--apply`/auto-reboot); `xdg-desktop-portal-wlr` configured with `fuzzel --dmenu` for screen sharing in Zen; `systemd-remount-fs.service` drop-in (`ConditionPathIsReadWrite=/`) skipping remount on read-only composefs roots; XDG autostart works through a `mango-session.target` drop-in (mango starts that target itself), which is what starts 1Password `--silent`. |
 | Network and containers | `tailscale`, `moby-engine`, `docker-compose` | All from Fedora's repositories. |
+| Remote desktop | `Sunshine` (LizardByte's `lizardbyte/stable` COPR, disabled after the install), Moonlight (`com.moonlight_stream.Moonlight`, Flathub), the firewalld zone `tailscale`, `/usr/libexec/case-os/stream-output` | Every machine is both a Moonlight client and a possible Sunshine host, with no difference between images. Sunshine stays off until `case-os remote-host enable <user>`. It captures a MangoWC virtual output (`HEADLESS-1`) through wlroots screencopy and encodes with VA-API; input arrives through `/dev/uinput`, which the RPM's udev rule gives the active session (`uaccess`) on every machine. `cap_sys_admin` is stripped from `/usr/bin/sunshine` (only needed for KMS capture), `cap_sys_nice` kept. Rejected: the Sunshine Flatpak (portal-only capture asks a chooser nobody at the host can answer), wayvnc (no audio, no hardware H.264 a tablet can use), RDP (no server works with wlroots), RustDesk (xdg-desktop-portal-wlr has no RemoteDesktop portal, so no input), Fedora's `moonlight-qt` (its `ffmpeg-free` has no H.264/HEVC); Moonlight from Flathub carries its own FFmpeg and gets the Intel VA-API driver from the Flathub runtime. |
+| Media codecs | `intel-media-driver` and `ffmpeg` from RPM Fusion (swapped for Fedora's `libva-intel-media-driver` and `ffmpeg-free`), `libva-utils` | Fedora's Intel VA-API driver is built with H.264 and HEVC compiled out, and Sunshine refuses an encoder without H.264; `ffmpeg-free` cannot decode H.264 or HEVC, which yazi's video previews need. Fedora's `libva` stays. The RPM Fusion release packages are removed again in the same build step, so nothing else comes from RPM Fusion. Packages that linked the `-free` libraries (`gstreamer1-plugin-libav`, `libheif-ffmpeg`, `libchromaprint`) move to `ffmpeg-libs`; Thunar's thumbnailer has no FFmpeg plugin here. No GStreamer freeworld plugins. negativo17 (Universal Blue's source) was declined in favour of RPM Fusion. `vainfo` is for `case-os doctor`. |
 
 ### Why this base and not the others
 
@@ -57,6 +59,11 @@ version, Bluefin's format. The dotfiles detect the machine by `VARIANT_ID`.
 | `build_files/build.sh` | every package and service change | ours |
 | `theme/dark-modern-hc.toml`, `build_files/gen-theme.py`, `build_files/gen-wallpaper.sh` | single palette source of truth, stdlib theme generator (`--check` in `build.sh`), and ImageMagick wallpaper script | ours (palette shared with dotfiles) |
 | `build_files/keys.toml`, `build_files/gen-keys.py`, `build_files/mango-keys.conf` | single source of truth for keys; generates `mango-keys.conf`, `wlr-which-key/config.yaml`, and `keys.tsv` (`--check` in `build.sh`) | ours |
+| `system_files/usr/libexec/case-os/stream-output` | creates `HEADLESS-1` and fits it to the client's resolution and refresh rate for Sunshine | ours (after Bazzite's `sunshine-start-vmon`) |
+| `system_files/usr/share/case-os/sunshine/` | Sunshine's seed config and apps, copied to `~/.config/sunshine/` only when missing | ours |
+| `system_files/usr/lib/systemd/user/app-dev.lizardbyte.app.Sunshine.service.d/10-case-os.conf` | Sunshine's user-unit drop-in: it runs only with `/etc/case-os/remote-host`, and the RPM's `sleep 5` becomes `stream-output seed` and `ensure` | ours |
+| `system_files/usr/lib/firewalld/{zones/tailscale.xml,services/sunshine.xml}` | the `tailscale` zone (interface `tailscale0`, with ssh) and the Sunshine service ports | ours |
+| `system_files/usr/libexec/case-os/moonlight` | launches Moonlight, or streams a host from `CASE_OS_REMOTE,<host tailnet IP>` in `/etc/mango/local.conf` | ours |
 | `build_files/1password.sh` | 1Password install for an image-based system | BlueBuild `modules`, commit `15f6d53`, unmodified, Apache-2.0 |
 | `system_files/etc/mango/`, `system_files/etc/greetd/` | session autostart, bar, login screen | ours; bar modules as MangoWC documents them |
 | `system_files/usr/libexec/case-os/tpm-enroll`, `case-os-tpm-enroll.service` | automatic TPM sealing at boot | ours |
@@ -91,9 +98,10 @@ The modifier is one variable, `mod`; a machine can change it in `/etc/mango/loca
 `Super+x` opens the notification centre. The bar's icons are clickable: Bluetooth, network, volume,
 the bell and the power button each open their tool.
 
-`Super+d` opens `wlr-which-key` with `a` apps (terminal, Zen, `yazi`, `Thunar`, 1Password), `v` audio, `b` Bluetooth,
-`n` network, `x` notifications, `w` window list, `c` clipboard, `d` display (`b`/`B` brightness
-on the focused monitor, held to repeat; `s` scale and position), `Space` launcher, `p` power (lock,
+`Super+d` opens `wlr-which-key` with `a` apps (terminal, Zen, `yazi`, `Thunar`, 1Password, `r` Moonlight
+for remote desktop), `v` audio, `b` Bluetooth, `n` network, `x` notifications, `w` window list,
+`c` clipboard, `d` display (`b`/`B` brightness on the focused monitor, held to repeat; `s` scale and
+position), `Space` launcher, `p` power (lock,
 suspend, reboot, power off, log out, `m` power menu), `r` reload the config, and `Escape` to close.
 `Super+/` opens a searchable list of every direct and leader binding generated from `build_files/keys.toml`.
 
@@ -199,10 +207,81 @@ case-os status          # booted/staged image, kernel, Secure Boot, SELinux, tim
 case-os keys [filter]   # print generated keybindings
 case-os tpm             # read-only LUKS + TPM seal state
 case-os tailscale-operator  # let your user run tailscale without sudo (per tailscale account)
+case-os remote-host enable <user> | disable | status   # make this machine a Sunshine host (off by default)
 case-os doctor          # failed units, AVC denials since boot, portals, update timer
 ```
 `case-os-stage-updates.timer` stages updates daily with `bootc upgrade --quiet` without ever
 rebooting (both `bootc-fetch-apply-updates.timer` and `rpm-ostreed-automatic.timer` stay disabled).
+
+## Remote desktop
+
+### How it works
+
+A host runs Sunshine on its own MangoWC session. `stream-output ensure` creates a virtual output
+`HEADLESS-1` and, before each stream (Sunshine's prep-cmd), `stream-output fit` resizes it to the
+client's resolution and refresh rate at a scale of the client height / 1080, rounded to 0.25 and
+clamped to 1–2 (1200 lines → 1, 1440 → 1.25, 1600 → 1.5). A line `WxH scale` in
+`~/.config/case-os/stream-scale` on the host overrides it per client resolution. Ending a stream
+locks the host's session (`loginctl lock-session`, so the lock screen runs in the compositor's
+process tree, not Sunshine's). A host logs in by itself on boot and locks at once; it never dims or
+switches outputs off, and it locks after 5 minutes idle, which covers a client that disconnects
+without quitting. Sunshine's ports (TCP 47984, 47989, 48010; UDP 47998–48000, 48002, 48010) are open
+only in the firewalld zone `tailscale` (interface `tailscale0`, with ssh); the LAN stays in `public`
+and never sees them. The web UI (47990) answers localhost only and UPnP is off.
+
+### Enable a host
+
+1. Install case-os.
+2. `sudo tailscale up` on the same tailnet as your clients, then `case-os tailscale-operator`.
+3. Put your public key in `~/.ssh/authorized_keys` (enable refuses without one).
+4. `sudo case-os remote-host enable <user>`: writes `/etc/case-os/remote-host`, makes greetd log
+   `<user>` in on boot (`/etc/greetd/remote-host.toml` and a `greetd.service` drop-in), masks sleep,
+   enables key-only sshd, and enables Sunshine's user unit.
+5. Reboot.
+6. As `<user>`, once: `sunshine --creds <name> <password>` (the web UI login).
+
+Autologin is opt-in this way and never happens on a machine that has not run the command; a laptop
+should not. `case-os remote-host disable` undoes all of it except sshd, which it leaves running so
+an ssh session is not cut off. `case-os remote-host status` and `case-os doctor` (host checks:
+zone, sshd, `vainfo` H.264 encode, and inside the session Sunshine active, `HEADLESS-1`, and `vaapi`
+in Sunshine's log) show the state.
+
+### Pair a client
+
+`ssh -L 47990:localhost:47990 <host>`, open `https://localhost:47990/pin`, type the PIN Moonlight
+shows. An unpaired client cannot start a stream.
+
+### From a case-os laptop
+
+Moonlight is already installed (Flathub, first boot). Add the host by its tailnet IP (mDNS
+discovery does not cross the tailnet). `Super+d a r` opens Moonlight; with
+`env=CASE_OS_REMOTE,<host tailnet IP>` in `/etc/mango/local.conf` it streams the host's Desktop
+straight away. Settings: native resolution and 60 fps, codec automatic (the Flathub build decodes
+H.264, HEVC and AV1 with VA-API), fullscreen, "Capture system keyboard shortcuts" in fullscreen,
+"Optimize mouse for remote desktop" on. In fullscreen Moonlight holds MangoWC's keyboard-shortcuts
+inhibitor, so `Super` and the leader go to the host; the laptop's keys come back when the stream
+loses focus. Moonlight's own chords: `Ctrl+Alt+Shift+Z` release/recapture keyboard, `+X`
+fullscreen, `+Q` quit the stream (locks the host), `+V` types the laptop's clipboard into the host.
+Clipboard is one way, client to host.
+
+### From Android
+
+Install Tailscale and join the same tailnet as the host. Install Moonlight (Play Store or F-Droid),
+add the host by tailnet IP, and pair through the web UI from a machine with ssh as above. Settings:
+native resolution and the panel's refresh rate, codec automatic, "Use touchscreen as trackpad" off
+for direct touch (touch on windows without touch support becomes clicks,
+`touch_enable_mouse_emulation=1`) or on for a pointer, on-screen controls off. Three-finger tap
+opens the soft keyboard. A hardware keyboard passes through, but Android may keep `Meta`
+combinations; if `Super` does not reach the host, bind the leader to a second key in the host's
+`/etc/mango/local.conf`.
+
+### Limits
+
+Audio comes from the host; there is no microphone path back. The session is the single point of
+failure: after a log out or a compositor crash, recover with
+`ssh <host> sudo systemctl restart greetd` (log out from the power menu is a foot-gun on a host).
+MangoWC with no monitor attached at all, VA-API encode on real hardware, and a real Moonlight
+session have not been verified yet.
 
 ## Not in the image yet
 
