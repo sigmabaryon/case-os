@@ -133,7 +133,7 @@ else:
 # The tailscale operator may run tailscale up/down/set/switch without sudo. It is a pref, and
 # prefs are per tailscale account, so run this again after logging in to another account.
 cmd_tailscale_operator() {
-    local user=${1:-${SUDO_USER:-$USER}} state
+    local user=${1:-${SUDO_USER:-${USER:-$(id -un)}}} state
     if ! systemctl is-active --quiet tailscaled.service; then
         echo "case-os: tailscaled is not running (systemctl status tailscaled)" >&2
         return 1
