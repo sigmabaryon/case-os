@@ -1,6 +1,7 @@
 #!/bin/bash
 # Everything this image changes relative to Fedora Sway Atomic. Every package below comes from
-# Fedora's own repositories except Ghostty, which Fedora does not package.
+# Fedora's own repositories except Ghostty and SwayOSD, which come from COPRs, and starship, yazi,
+# bluetui, wlr-which-key and the gtklock modules, which are pinned releases in Containerfile stages.
 set -ouex pipefail
 
 ### Compositor and login screen
@@ -12,6 +13,11 @@ dnf5 remove -y sway sway-config-fedora sway-systemd grimshot sddm sddm-wayland-s
 # gtklock replaces swaylock.
 dnf5 remove -y firefox firefox-langpacks dunst rofi rofi-themes pavucontrol blueman swaylock
 
+### Default command-line tools. bat, btop, eza, fd-find, fzf, gh, jq, lazygit, ripgrep and zoxide
+# from Fedora, plus starship and yazi from Containerfile stages, ship in the image, so they update
+# with it. The dotfiles turn the same tools off in mise on case-os and bring their configs; agent
+# CLIs, language toolchains and language servers stay in mise. git-delta is not added because the
+# dotfiles do not use it.
 dnf5 install -y --setopt=install_weak_deps=False \
     mango \
     greetd greetd-selinux \
@@ -20,6 +26,7 @@ dnf5 install -y --setopt=install_weak_deps=False \
     adw-gtk3-theme NetworkManager-tui playerctl \
     cliphist \
     file ffmpeg-free 7zip jq poppler-utils fd-find ripgrep fzf zoxide ImageMagick wl-clipboard \
+    bat btop eza gh lazygit \
     ibm-plex-sans-fonts ibm-plex-serif-fonts ibm-plex-mono-fonts \
     chezmoi \
     tailscale \
@@ -47,6 +54,31 @@ rm -f /SwayOSD-*.tar.gz /swayosd.rpkg.spec
 # ours imports it and only changes the colours, so its layout rules stay upstream's.
 cp /etc/xdg/swaync/style.css /etc/xdg/swaync/style-upstream.css
 
+### Image identity, marked the way Universal Blue marks its images (ublue-os/bluefin,
+# build_files/base/00-image-info.sh, commit 86422ce): VARIANT_ID names the image, which is what
+# the dotfiles detect a case-os machine by, and image-info.json records where updates come from.
+# ID stays fedora, so nothing that keys on the distribution changes.
+IMAGE_NAME=case-os            # image-template.env
+IMAGE_VENDOR=sigmabaryon      # image-template.env; disk_config/iso.toml switches installs to this registry
+BASE_IMAGE_NAME=fedora-sway-atomic
+# shellcheck source=/dev/null
+FEDORA_MAJOR_VERSION=$(. /usr/lib/os-release && echo "$VERSION_ID")
+mkdir -p /usr/share/case-os
+cat > /usr/share/case-os/image-info.json <<EOF
+{
+  "image-name": "$IMAGE_NAME",
+  "image-vendor": "$IMAGE_VENDOR",
+  "image-ref": "ostree-unverified-registry:ghcr.io/$IMAGE_VENDOR/$IMAGE_NAME",
+  "image-tag": "latest",
+  "base-image-name": "$BASE_IMAGE_NAME",
+  "fedora-version": "$FEDORA_MAJOR_VERSION"
+}
+EOF
+sed -i -e "s|^VARIANT_ID=.*|VARIANT_ID=$IMAGE_NAME|" -e 's|^VARIANT=.*|VARIANT="case-os"|' \
+    -e 's|(Sway Atomic)|(case-os)|' /usr/lib/os-release
+echo "IMAGE_ID=\"$IMAGE_NAME\"" >> /usr/lib/os-release
+grep -qx "VARIANT_ID=$IMAGE_NAME" /usr/lib/os-release || { echo "os-release: VARIANT_ID not set" >&2; exit 1; }
+
 ### Verify generated theme and key files match their sources before copying anything.
 python3 /ctx/gen-theme.py --check --root /ctx
 python3 /ctx/gen-keys.py --check --root /ctx
@@ -61,12 +93,31 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker \
     /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent \
     /usr/bin/case-os
+chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css
+
+### Launcher entries nobody here opens from the launcher. Hidden in place with NoDisplay, the way
+# Bazzite hides input-remapper (build_files/bazzite-deck/04-finalize.sh). foot stays installed:
+# $mod+Shift+Return opens it, the terminal that still works when Ghostty's OpenGL does not.
+# Print Settings stays too (system-config-printer from a terminal), as do Thunar's two extra entries.
+# xfce4-panel cannot be removed, because Thunar links its libxfce4panel, so its "Panel" entry is hidden.
+# btop's entry is a terminal app, which fuzzel has no terminal configured to open; it runs from a shell.
+for f in foot footclient foot-server system-config-printer thunar-bulk-rename thunar-settings panel-preferences btop; do
+    desktop-file-edit --set-key=NoDisplay --set-value=true "/usr/share/applications/$f.desktop"
+done
+
+# XDG autostart runs under MangoWC (see /usr/lib/systemd/user/mango-session.target.d/). The stock
+# nm-applet entry would start a second applet without --indicator, which waybar's tray needs;
+# autostart.sh starts the right one. sed, not desktop-file-edit, which refuses "mango" as a desktop
+# name it does not know; systemd's autostart condition only compares it with XDG_CURRENT_DESKTOP.
+sed -i -E 's/^(NotShowIn=.*;)$/\1mango;/' /etc/xdg/autostart/nm-applet.desktop
+grep -qx 'NotShowIn=.*;mango;' /etc/xdg/autostart/nm-applet.desktop || { echo "nm-applet.desktop: NotShowIn not extended" >&2; exit 1; }
 
 # Every file a config here points at must exist, or the screen it draws comes up broken.
 for f in /usr/share/backgrounds/case-os/default.png /etc/xdg/swaync/style-upstream.css \
          /etc/xdg/fuzzel/fuzzel.ini /etc/xdg/wlr-which-key/config.yaml \
-         "/usr/share/ghostty/themes/Dark Modern HC" /usr/libexec/lxqt-policykit-agent; do
+         "/usr/share/ghostty/themes/Dark Modern HC" /usr/libexec/lxqt-policykit-agent \
+         /usr/share/homebrew.tar.zst /etc/profile.d/brew.sh; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
 
@@ -129,4 +180,8 @@ grep -q '^GPGKey=' /etc/flatpak/remotes.d/flathub.flatpakrepo
 ### Services
 # greetd.service carries Alias=display-manager.service, so enabling it makes it the login screen.
 systemctl enable greetd.service tailscaled.service docker.socket case-os-flatpaks.service case-os-tpm-enroll.service swayosd-libinput-backend.service case-os-stage-updates.timer
+# Homebrew's units, enabled by the preset that comes with them (ublue-os/brew's README).
+systemctl preset brew-setup.service brew-update.timer brew-upgrade.timer
+# Puts the wheel users in the docker group (usr/libexec/case-os/groups).
+systemctl enable case-os-groups.service
 systemctl set-default graphical.target

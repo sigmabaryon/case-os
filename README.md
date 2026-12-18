@@ -19,8 +19,10 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Screenshots | `grim`, `slurp`, `swappy`, `/usr/libexec/case-os/color-picker` | Region, focused-window (via MangoWC IPC) and full-screen captures annotated in `swappy`, plus a zero-dependency colour picker (`slurp -p` + `grim` PPM + `wl-copy` + swatch notification) instead of `hyprpicker` so the Hyprland stack stays out of the image. |
 | Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The palette in `theme/dark-modern-hc.toml` is a copy of `~/Projects/case-osuse/theme/dark-modern-hc.toml`, so change both together. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
 | File managers | `yazi` & `ya` (v26.9.1 musl zip in a Containerfile stage), `Thunar`, plus preview deps (`file`, `ffmpeg-free`, `7zip`, `jq`, `poppler-utils`, `fd-find`, `ripgrep`, `fzf`, `zoxide`, `ImageMagick`, `wl-clipboard`) | `yazi` in a floating Ghostty popup (`$mod+e`) is the primary keyboard file manager with image/video/PDF/archive previews; its config lives in the dotfiles, not the image. `Thunar` stays as the graphical fallback (`$mod+Shift+e`). |
-| Apps | 1Password, Zen, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zen is installed from Flathub by `case-os-flatpaks.service` on the first boot with a network, and is the default browser. Firefox is removed. |
-| Tooling and updates | `/usr/bin/case-os`, `case-os-stage-updates.timer`, `xdg-desktop-portal-{wlr,gtk}`, `10-composefs.conf` | `case-os` CLI (`update`, `rollback`, `status`, `keys`, read-only `tpm`, `doctor`); daily update staging (`bootc upgrade --quiet`, never `--apply`/auto-reboot); `xdg-desktop-portal-wlr` configured with `fuzzel --dmenu` for screen sharing in Zen; `systemd-remount-fs.service` drop-in (`ConditionPathIsReadWrite=/`) skipping remount on read-only composefs roots. |
+| Command-line tools | `bat`, `btop`, `eza`, `fd-find`, `fzf`, `gh`, `jq`, `lazygit`, `ripgrep`, `zoxide` from Fedora; `starship` v1.28.0 as a pinned musl release in a Containerfile stage | The default tool set updates with the image. Their configs, the agent CLIs, language toolchains and servers come from the dotfiles and mise, and the dotfiles switch these tools (and `yazi`) off in mise on case-os. `starship` is not packaged in Fedora and the `atim/starship` COPR has failed every Fedora build since 1.19. `git-delta` was not added because nothing uses it. |
+| Homebrew | `ublue-os/brew`'s OCI image, pinned by digest (`latest.20261213`, Homebrew 5.0.8) | The tarball, `brew-setup.service` unpacking it to `/var/home/linuxbrew` owned by the first user on the first boot, `brew-update`/`brew-upgrade` timers, `/etc/profile.d/brew.sh` (which puts brew after the system's directories in PATH). The dotfiles' Brewfile needs a Homebrew, and only root can create `/home/linuxbrew` on this system. |
+| Apps | 1Password, Zen, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zen is installed from Flathub by `case-os-flatpaks.service` on the first boot with a network, and is the default browser. Firefox is removed. `foot`, Print Settings, Thunar's Bulk Rename and Preferences, Xfce's "Panel" and `btop` are hidden from the launcher with `NoDisplay` (`foot` stays as the `$mod+Shift+Return` fallback terminal; `xfce4-panel` stays because Thunar links its library). |
+| Tooling and updates | `/usr/bin/case-os`, `case-os-groups.service`, `case-os-stage-updates.timer`, `xdg-desktop-portal-{wlr,gtk}`, `10-composefs.conf`, `mango-session.target.d/10-xdg-autostart.conf` | `case-os` CLI (`update`, `rollback`, `status`, `keys`, read-only `tpm`, `tailscale-operator`, `doctor`); `case-os-groups.service` adds wheel users to `docker` (adapted from Bluefin's `bluefin-dx-groups`); daily update staging (`bootc upgrade --quiet`, never `--apply`/auto-reboot); `xdg-desktop-portal-wlr` configured with `fuzzel --dmenu` for screen sharing in Zen; `systemd-remount-fs.service` drop-in (`ConditionPathIsReadWrite=/`) skipping remount on read-only composefs roots; XDG autostart works through a `mango-session.target` drop-in (mango starts that target itself), which is what starts 1Password `--silent`. |
 | Network and containers | `tailscale`, `moby-engine`, `docker-compose` | All from Fedora's repositories. |
 
 ### Why this base and not the others
@@ -39,6 +41,13 @@ the first boot. Fedora's initramfs is not signed, so someone who can modify `/bo
 machine is unattended is not stopped by the seal, and someone who has the whole machine gets as
 far as the login screen. A disk taken out of the machine stays locked.
 
+## Identity
+
+`/usr/lib/os-release` keeps `ID=fedora` and gets `VARIANT_ID=case-os`, `VARIANT="case-os"`,
+`IMAGE_ID="case-os"`, and `(case-os)` in place of `(Sway Atomic)` in `VERSION`/`PRETTY_NAME`.
+`/usr/share/case-os/image-info.json` holds image-name, vendor, ref, tag, base image and Fedora
+version, Bluefin's format. The dotfiles detect the machine by `VARIANT_ID`.
+
 ## Layout
 
 | Path | What it holds | Origin |
@@ -50,6 +59,8 @@ far as the login screen. A disk taken out of the machine stays locked.
 | `build_files/1password.sh` | 1Password install for an image-based system | BlueBuild `modules`, commit `15f6d53`, unmodified, Apache-2.0 |
 | `system_files/etc/mango/`, `system_files/etc/greetd/` | session autostart, bar, login screen | ours; bar modules as MangoWC documents them |
 | `system_files/usr/libexec/case-os/tpm-enroll`, `case-os-tpm-enroll.service` | automatic TPM sealing at boot | ours |
+| `system_files/usr/libexec/case-os/groups`, `case-os-groups.service` | adds wheel users to the `docker` group at boot | Universal Blue `bluefin-dx-groups`, commit `86422ce`, Apache-2.0, adapted |
+| `/usr/share/case-os/` | `flatpaks.txt`, `keys.tsv`, `image-info.json` | image data; the directory and `VARIANT_ID=case-os` in `/usr/lib/os-release` mark a case-os machine |
 | `system_files/usr/libexec/luks-*-tpm2-autounlock.sh` | optional TPM + PIN enrolment and removal | secureblue, unmodified, Apache-2.0 header kept |
 | `disk_config/iso.toml` | installer settings | shape from the template's KDE variant |
 
@@ -89,7 +100,7 @@ suspend, reboot, power off, log out, `m` power menu), `r` reload the config, and
 The `Justfile` is the template's and expects podman. On a machine with only docker:
 
 ```sh
-docker build --network=host -t case-os:latest .
+docker build --network=host -f Containerfile -t case-os:latest .
 ```
 
 ## Installer ISO
@@ -101,7 +112,8 @@ The ISO is made by `bootc-image-builder`, which has to run as root with full dev
   copies them to `/var/tmp` inside the guest (SELinux refuses systemd exec from the 9p share),
   runs `bootc-image-builder` via `podman` inside a `systemd-run` unit against
   `10.0.2.2:5000/case-os:latest`, copies the resulting ISO back to `/mnt/share`, and writes
-  `output/case-os.iso` and `output/case-os.iso.sha256`. Takes 10–15 minutes.
+  `output/case-os.iso` and `output/case-os.iso.sha256`. Takes 10–15 minutes. It fails with a
+  message if the build has not succeeded after about an hour of polling.
 - **On a machine with podman and sudo:** `just build-iso`; the result is
   `output/bootiso/install.iso`.
 - **On GitHub:** run the *Build disk images* workflow (`.github/workflows/build-disk.yml`). It
@@ -184,6 +196,7 @@ case-os rollback        # queue the previous image for next boot
 case-os status          # booted/staged image, kernel, Secure Boot, SELinux, timer
 case-os keys [filter]   # print generated keybindings
 case-os tpm             # read-only LUKS + TPM seal state
+case-os tailscale-operator  # let your user run tailscale without sudo (per tailscale account)
 case-os doctor          # failed units, AVC denials since boot, portals, update timer
 ```
 `case-os-stage-updates.timer` stages updates daily with `bootc upgrade --quiet` without ever
@@ -191,8 +204,8 @@ rebooting (both `bootc-fetch-apply-updates.timer` and `rpm-ostreed-automatic.tim
 
 ## Not in the image yet
 
-- Zed, Zen and the command-line tools from mise. Those install per user, so they belong to the
-  dotfiles, not the image.
+- Zed and the per-user tools from mise (agent CLIs, language toolchains, language servers). Those
+  install per user, so they belong to the dotfiles.
 - A published build. `disk_config/iso.toml` points installed machines at
   `ghcr.io/sigmabaryon/case-os:latest`; until the repository is on GitHub with the signing secret
   set, nothing is there and `bootc upgrade` has nothing to fetch.

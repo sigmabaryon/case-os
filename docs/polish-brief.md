@@ -10,7 +10,7 @@ The goal is the same system, but nicer to look at and faster to drive from the k
 - **Ruled out:** Noctalia, and anything shaped like it (no quickshell, DankMaterialShell or AGS desktop shells). Firefox: the browser is Zen (flatpak). Neovim: the editor is Zed, a per-user install that stays out of the image.
 - **Security:** SELinux stays enforcing, with no permissive domains and no `setenforce 0`. Secure Boot stays on.
 - **TPM unlock:** TPM-only unlock through `case-os-tpm-enroll`, sealed to PCR 7+14 and set up automatically on the first boot with a passphrase. Leave that unit, its script and the PCR choice alone unless you find a bug, and if you do, report it before changing anything.
-- **Image vs dotfiles:** the image holds the system and system-wide defaults. Personal CLI tooling (shell prompt, eza, bat, atuin and the like) belongs in the dotfiles, which are not this repo. Do not add it to the image.
+- **Image vs dotfiles:** the image holds the system, system-wide defaults and (decided 2026-12-19) the default command-line tools from Fedora packages (bat, btop, eza, fd-find, fzf, gh, jq, lazygit, ripgrep, zoxide, plus starship and yazi as pinned releases) and Homebrew (ublue-os/brew). Their configs, the shell prompt config, agent CLIs, language toolchains and servers stay in the dotfiles and mise. The machine is marked by VARIANT_ID=case-os in os-release.
 
 ## Starting points (recommendations; deviate only with a stated reason)
 
@@ -84,7 +84,7 @@ Prefer, in order: a Fedora package, then an official or long-lived COPR (disable
 ## Build and test loop (this laptop: docker, not podman; docker's bridge has no route, so always use `--network=host`)
 
 ```sh
-docker build --network=host -t case-os:latest .
+docker build --network=host -f Containerfile -t case-os:latest .
 docker tag case-os:latest localhost:5000/case-os:latest && docker push localhost:5000/case-os:latest
 vm/vm start vnc          # headless; vm/vm screenshot writes .build/vm/screen.png
 vm/vm serial '…'         # root shell lines on the guest's serial console; log in .build/vm/serial-run.log

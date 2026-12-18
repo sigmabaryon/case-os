@@ -50,6 +50,7 @@ chmod 0755 "$share/build-iso.sh"
 "$repo/vm/vm" serial "echo case-os-vm | sudo -S bash -c 'mkdir -p /mnt/share && (mountpoint -q /mnt/share || mount -t 9p -o trans=virtio share /mnt/share) && cp /mnt/share/iso.toml /var/tmp/iso.toml && cp /mnt/share/build-iso.sh /var/tmp/build-iso.sh && chmod 0755 /var/tmp/build-iso.sh && systemd-run --unit=$unit /var/tmp/build-iso.sh && echo ISO_STARTED'"
 
 echo "Started $unit inside case-os-vm; polling progress (10-15 min)..."
+built=0
 for _ in $(seq 1 180); do
     sleep 20
     mark=$(wc -c < "$log")
@@ -59,12 +60,17 @@ for _ in $(seq 1 180); do
     [[ -n $line ]] && echo "$(date +%T) $line"
     case "$line" in
         *"ISOST: active"*|*"ISOST: activating"*|"") ;;
-        *"success"*) break ;;
+        *"success"*) built=1; break ;;
         *)
             echo "vm/build-iso: build unit failed ($line)" >&2
             exit 1 ;;
     esac
 done
+if (( ! built )); then
+    echo "vm/build-iso: gave up after $((180 * 23 / 60)) minutes without the build unit succeeding;" \
+        "it may still be running in the guest: systemctl status $unit, /var/tmp/iso-build.log" >&2
+    exit 1
+fi
 
 # 4. Copy ISO back to /mnt/share as .part, then atomically rename it.
 "$repo/vm/vm" serial "echo case-os-vm | sudo -S bash -c 'cp /var/tmp/iso-build/output/bootiso/install.iso /mnt/share/case-os.iso.part && mv /mnt/share/case-os.iso.part /mnt/share/case-os.iso && sync && echo ISO_COPIED'"

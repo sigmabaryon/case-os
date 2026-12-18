@@ -6,6 +6,7 @@
 #   case-os keys [filter]      print generated keybindings (respects /etc/mango/local.conf)
 #   case-os tpm                read-only LUKS + TPM seal state
 #   case-os doctor             health check: failed units, AVC denials since boot, portals, timer
+#   case-os tailscale-operator [user]  let a user run tailscale without sudo (per tailscale account)
 set -euo pipefail
 
 usage() {
@@ -19,6 +20,7 @@ Commands:
   keys [filter]      Print generated keybindings (optionally filtered)
   tpm                Inspect LUKS + TPM seal state (read-only)
   doctor             Check failed units, SELinux AVCs since boot, portals, and update timer
+  tailscale-operator [user]  Let a user (default: you) run tailscale without sudo, on the selected account
 EOF
 }
 
@@ -128,6 +130,25 @@ else:
 '
 }
 
+# The tailscale operator may run tailscale up/down/set/switch without sudo. It is a pref, and
+# prefs are per tailscale account, so run this again after logging in to another account.
+cmd_tailscale_operator() {
+    local user=${1:-${SUDO_USER:-$USER}} state
+    if ! systemctl is-active --quiet tailscaled.service; then
+        echo "case-os: tailscaled is not running (systemctl status tailscaled)" >&2
+        return 1
+    fi
+    state=$(tailscale status --json 2>/dev/null | jq -r '.BackendState // empty' || true)
+    case $state in
+        NeedsLogin|NoState|"")
+            # Not logged in yet: log in and set the operator on the account that results.
+            run_root tailscale login --operator="$user" ;;
+        *)
+            run_root tailscale set --operator="$user" ;;
+    esac
+    echo "tailscale operator: $user (for the account now selected; repeat after switching to a new one)"
+}
+
 cmd_doctor() {
     rc=0
     echo "=== Failed systemd units (system) ==="
@@ -200,6 +221,7 @@ case "${1:-}" in
     status)   cmd_status ;;
     keys)     shift; cmd_keys "$@" ;;
     tpm)      cmd_tpm ;;
+    tailscale-operator) shift; cmd_tailscale_operator "$@" ;;
     doctor)   cmd_doctor ;;
     -h|--help|"") usage ;;
     *) echo "case-os: unknown command: $1" >&2; usage >&2; exit 2 ;;

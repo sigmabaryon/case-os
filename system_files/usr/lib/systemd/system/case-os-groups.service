@@ -1,0 +1,16 @@
+# Runs /usr/libexec/case-os/groups at boot (a no-op once it has run). Shape from Universal Blue's
+# bluefin-dx-groups.service. Ordered before logins are allowed, so the first session already has
+# the docker group.
+[Unit]
+Description=Add wheel members to the docker group
+Before=systemd-user-sessions.service
+StartLimitIntervalSec=0
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/case-os/groups
+Restart=on-failure
+RestartSec=30
+
+[Install]
+WantedBy=default.target

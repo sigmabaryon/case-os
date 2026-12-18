@@ -33,6 +33,15 @@ RUN curl -fsSL -o /tmp/yazi.zip \
     && unzip -j /tmp/yazi.zip '*/yazi' '*/ya' -d /out \
     && chmod 0755 /out/yazi /out/ya
 
+# starship v1.28.0 (not packaged in Fedora 45, and the atim/starship COPR has failed every Fedora
+# build since 1.19): pinned upstream static musl binary verified by SHA-256.
+FROM quay.io/fedora/fedora:45 AS starship-fetch
+RUN curl -fsSL -o /tmp/starship.tar.gz \
+        https://github.com/starship/starship/releases/download/v1.28.0/starship-x86_64-unknown-linux-musl.tar.gz \
+    && echo "fbb1a6b10f148b0cc7a174601430d0f29b80df2a115f2ab2cfc3b1c744df0e04  /tmp/starship.tar.gz" | sha256sum -c - \
+    && tar -xzf /tmp/starship.tar.gz -C / starship \
+    && chmod 0755 /starship
+
 # gtklock 4.0 modules (not packaged in Fedora 45): userinfo v4.0.1, playerctl v4.0.0, and our minimal battery module.
 FROM quay.io/fedora/fedora:45 AS gtklock-modules-builder
 RUN dnf5 install -y --setopt=install_weak_deps=False \
@@ -56,6 +65,12 @@ RUN cp /src/userinfo/gtklock-module.h /src/battery/gtklock-module.h \
     && meson setup battery/build battery --prefix=/usr --libdir=/usr/lib64 \
     && ninja -C battery/build && DESTDIR=/out ninja -C battery/build install
 
+# Homebrew the Universal Blue way: ublue-os/brew's OCI image carries a pre-installed Homebrew
+# tarball, brew-setup.service (unpacks it into /home/linuxbrew, i.e. /var/home/linuxbrew, owned by
+# uid 1000, on the first boot), the brew-update and brew-upgrade timers, /etc/profile.d/brew.sh and
+# a limits.d file. Pinned by digest, as Bluefin pins it; tag latest.20261213 is Homebrew 5.0.8.
+FROM ghcr.io/ublue-os/brew:latest.20261213@sha256:76e03a8e391b7a333fa9a857ba930e9b8d95c674418db3d09888ce972382db88 AS brew
+
 # Fedora's own Sway Atomic image: the maintained wlroots desktop (audio, portals, polkit agent,
 # network, firmware, tuned, thermald) with a Fedora-signed kernel, so Secure Boot needs no key
 # enrolment. build.sh swaps the compositor and the login screen and leaves the rest alone.
@@ -71,6 +86,8 @@ COPY --from=bluetui-fetch /bluetui /usr/bin/bluetui
 COPY --from=yazi-fetch /out/yazi /usr/bin/yazi
 COPY --from=yazi-fetch /out/ya /usr/bin/ya
 COPY --from=gtklock-modules-builder /out/usr/lib64/gtklock/ /usr/lib64/gtklock/
+COPY --from=starship-fetch /starship /usr/bin/starship
+COPY --from=brew /system_files /
 
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \
