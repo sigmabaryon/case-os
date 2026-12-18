@@ -283,6 +283,23 @@ failure: after a log out or a compositor crash, recover with
 MangoWC with no monitor attached at all, VA-API encode on real hardware, and a real Moonlight
 session have not been verified yet.
 
+What the test VM has shown, on 2026-12-19:
+
+- **Role off:** Sunshine stays disabled and the greeter comes up.
+- **After `case-os remote-host enable case` and a reboot:**
+  - greetd logs the user in with no greeter, and gtklock locks the session from the start.
+  - `HEADLESS-1` sits beside the VM's own output.
+  - Sunshine is active, and its log says `[wlgrab] Selected monitor [Headless output 1]`. The
+    encoder is software H.264 there, because the VM has no Intel GPU.
+  - `grim -o HEADLESS-1` shows the lock card.
+  - `stream-output fit` gives 2560x1600@60 at scale 1.5.
+  - `stream-output lock` brings gtklock back in the session's own scope.
+  - `tailscale0` is in the `tailscale` zone.
+  - There were no failed units and no SELinux denials from these changes.
+- **After `disable` and a reboot:** the greeter is back.
+- **Headless MangoWC with no output at all:** `ensure` created `HEADLESS-1`, and two `ensure`s
+  run at once still made only one.
+
 ## Not in the image yet
 
 - Zed and the per-user tools from mise (agent CLIs, language toolchains, language servers). Those
