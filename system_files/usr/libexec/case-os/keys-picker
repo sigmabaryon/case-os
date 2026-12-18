@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Searchable keybinding cheatsheet generated from /usr/share/case-os/keys.tsv."""
+
+import re
+import subprocess
+from pathlib import Path
+
+
+def active_mod() -> str:
+    local = Path("/etc/mango/local.conf")
+    if local.exists():
+        for line in local.read_text(encoding="utf-8", errors="ignore").splitlines():
+            m = re.match(r"^\s*var\s*=\s*mod\s*,\s*(\S+)", line)
+            if m:
+                val = m.group(1).strip().upper()
+                return {"ALT": "Alt", "SUPER": "Super", "CTRL": "Ctrl"}.get(val, val.title())
+    return "Super"
+
+
+def format_rows(mod: str) -> str:
+    tsv = Path("/usr/share/case-os/keys.tsv")
+    rows = []
+    for line in tsv.read_text(encoding="utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        parts = line.split("\t")
+        if len(parts) < 3:
+            continue
+        chord = parts[0].replace("$mod", mod)
+        rows.append((chord, parts[1], parts[2]))
+    w_chord = max((len(r[0]) for r in rows), default=16)
+    w_desc = max((len(r[1]) for r in rows), default=24)
+    return "\n".join(f"{c:<{w_chord}}  {d:<{w_desc}}  [{g}]" for c, d, g in rows) + "\n"
+
+
+def main():
+    text = format_rows(active_mod())
+    # Read-only cheatsheet: selecting or pressing Escape simply closes the popup.
+    subprocess.run(
+        ["rofi", "-dmenu", "-i", "-p", "keys", "-theme", "/etc/mango/rofi.rasi"],
+        input=text,
+        text=True,
+        check=False,
+    )
+
+
+if __name__ == "__main__":
+    main()

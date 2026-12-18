@@ -1,0 +1,450 @@
+# Single source of truth for case-os keybindings and the wlr-which-key leader menu.
+# Run `build_files/gen-keys.py` after editing; `build.sh` runs `--check`.
+
+[[common]]
+mods = "NONE"
+key = "XF86AudioRaiseVolume"
+action = "spawn,/usr/libexec/case-os/osd volume up"
+desc = "Volume up"
+group = "Media"
+
+[[common]]
+mods = "NONE"
+key = "XF86AudioLowerVolume"
+action = "spawn,/usr/libexec/case-os/osd volume down"
+desc = "Volume down"
+group = "Media"
+
+[[common]]
+mods = "NONE"
+key = "XF86AudioMute"
+action = "spawn,/usr/libexec/case-os/osd volume mute"
+desc = "Mute audio"
+group = "Media"
+
+[[common]]
+mods = "NONE"
+key = "XF86AudioMicMute"
+action = "spawn,/usr/libexec/case-os/osd mic"
+desc = "Mute microphone"
+group = "Media"
+
+[[common]]
+mods = "NONE"
+key = "XF86MonBrightnessUp"
+action = "spawn,/usr/libexec/case-os/osd brightness up"
+desc = "Brightness up"
+group = "Media"
+
+[[common]]
+mods = "NONE"
+key = "XF86MonBrightnessDown"
+action = "spawn,/usr/libexec/case-os/osd brightness down"
+desc = "Brightness down"
+group = "Media"
+
+[[common]]
+mods = "NONE"
+key = "XF86AudioPlay"
+action = "spawn,playerctl play-pause"
+desc = "Play / pause media"
+group = "Media"
+
+[[common]]
+mods = "NONE"
+key = "XF86AudioNext"
+action = "spawn,playerctl next"
+desc = "Next track"
+group = "Media"
+
+[[common]]
+mods = "NONE"
+key = "XF86AudioPrev"
+action = "spawn,playerctl previous"
+desc = "Previous track"
+group = "Media"
+
+# ---- Default mode ----
+
+[[default]]
+mods = "$mod"
+key = "Return"
+action = "spawn,ghostty"
+desc = "Open Ghostty terminal"
+group = "Apps"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "Return"
+action = "spawn,foot"
+desc = "Open foot terminal"
+group = "Apps"
+
+[[default]]
+mods = "$mod"
+key = "space"
+action = "spawn,rofi -show drun -theme /etc/mango/rofi.rasi"
+desc = "Application launcher"
+group = "Apps"
+
+[[default]]
+mods = "$mod"
+key = "q"
+action = "killclient,"
+desc = "Close focused window"
+group = "Windows"
+
+[[default]]
+mods = "$mod"
+key = "Escape"
+action = "spawn,/usr/libexec/case-os/lock"
+desc = "Lock screen"
+group = "System"
+
+[[default]]
+mods = "$mod"
+key = "d"
+action = "spawn,wlr-which-key /etc/xdg/wlr-which-key/config.yaml"
+desc = "Open leader menu (which-key)"
+group = "System"
+
+[[default]]
+mods = "$mod"
+key = "slash"
+action = "spawn,/usr/libexec/case-os/keys-picker"
+desc = "Search all keybindings"
+group = "System"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "r"
+action = "reload_config"
+desc = "Reload MangoWC config"
+group = "System"
+
+# Focus (home row + arrows)
+[[default]]
+mods = "$mod"
+key = "h"
+action = "focusdir,left"
+desc = "Focus window left"
+group = "Focus"
+
+[[default]]
+mods = "$mod"
+key = "j"
+action = "focusdir,down"
+desc = "Focus window down"
+group = "Focus"
+
+[[default]]
+mods = "$mod"
+key = "k"
+action = "focusdir,up"
+desc = "Focus window up"
+group = "Focus"
+
+[[default]]
+mods = "$mod"
+key = "l"
+action = "focusdir,right"
+desc = "Focus window right"
+group = "Focus"
+
+[[default]]
+mods = "$mod"
+key = "Left"
+action = "focusdir,left"
+desc = "Focus window left"
+group = "Focus"
+hide_cheatsheet = true
+
+[[default]]
+mods = "$mod"
+key = "Down"
+action = "focusdir,down"
+desc = "Focus window down"
+group = "Focus"
+hide_cheatsheet = true
+
+[[default]]
+mods = "$mod"
+key = "Up"
+action = "focusdir,up"
+desc = "Focus window up"
+group = "Focus"
+hide_cheatsheet = true
+
+[[default]]
+mods = "$mod"
+key = "Right"
+action = "focusdir,right"
+desc = "Focus window right"
+group = "Focus"
+hide_cheatsheet = true
+
+[[default]]
+mods = "$mod"
+key = "Tab"
+action = "focuslast,"
+desc = "Focus last window"
+group = "Focus"
+
+# Swap with neighbour
+[[default]]
+mods = "$mod+SHIFT"
+key = "h"
+action = "exchange_client,left"
+desc = "Swap window left"
+group = "Windows"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "j"
+action = "exchange_client,down"
+desc = "Swap window down"
+group = "Windows"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "k"
+action = "exchange_client,up"
+desc = "Swap window up"
+group = "Windows"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "l"
+action = "exchange_client,right"
+desc = "Swap window right"
+group = "Windows"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "Left"
+action = "exchange_client,left"
+desc = "Swap window left"
+group = "Windows"
+hide_cheatsheet = true
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "Down"
+action = "exchange_client,down"
+desc = "Swap window down"
+group = "Windows"
+hide_cheatsheet = true
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "Up"
+action = "exchange_client,up"
+desc = "Swap window up"
+group = "Windows"
+hide_cheatsheet = true
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "Right"
+action = "exchange_client,right"
+desc = "Swap window right"
+group = "Windows"
+hide_cheatsheet = true
+
+# Tags 1..9 (generated from [tags] section)
+[tags]
+count = 9
+
+# Monitors
+[[default]]
+mods = "$mod"
+key = "comma"
+action = "focusmon,left"
+desc = "Focus previous monitor"
+group = "Monitors"
+
+[[default]]
+mods = "$mod"
+key = "period"
+action = "focusmon,right"
+desc = "Focus next monitor"
+group = "Monitors"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "comma"
+action = "tagmon,left"
+desc = "Move window to previous monitor"
+group = "Monitors"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "period"
+action = "tagmon,right"
+desc = "Move window to next monitor"
+group = "Monitors"
+
+# Window state and layout
+[[default]]
+mods = "$mod"
+key = "f"
+action = "togglefullscreen,"
+desc = "Toggle fullscreen"
+group = "Layout"
+
+[[default]]
+mods = "$mod"
+key = "m"
+action = "togglemaximizescreen,"
+desc = "Toggle maximise"
+group = "Layout"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "space"
+action = "togglefloating,"
+desc = "Toggle floating"
+group = "Layout"
+
+[[default]]
+mods = "$mod"
+key = "n"
+action = "switch_layout"
+desc = "Next layout"
+group = "Layout"
+
+[[default]]
+mods = "$mod"
+key = "minus"
+action = "setmfact,-0.05"
+desc = "Narrower main area"
+group = "Layout"
+
+[[default]]
+mods = "$mod"
+key = "equal"
+action = "setmfact,+0.05"
+desc = "Wider main area"
+group = "Layout"
+
+[[default]]
+mods = "$mod"
+key = "grave"
+action = "toggleoverview,"
+desc = "Toggle workspace overview"
+group = "Layout"
+
+# Utilities
+[[default]]
+mods = "$mod"
+key = "x"
+action = "spawn,swaync-client -t -sw"
+desc = "Toggle notification centre"
+group = "System"
+
+[[default]]
+mods = "$mod"
+key = "v"
+action = "spawn_shell,cliphist list | rofi -dmenu -theme /etc/mango/rofi.rasi | cliphist decode | wl-copy"
+desc = "Clipboard history"
+group = "System"
+
+[[default]]
+mods = "NONE"
+key = "Print"
+action = "spawn_shell,grim -g \"$(slurp)\" - | wl-copy"
+desc = "Region screenshot to clipboard"
+group = "Screenshots"
+
+# ---- Leader menu (wlr-which-key on $mod+d) ----
+
+[[leader]]
+key = "a"
+desc = "Apps"
+  [[leader.submenu]]
+  key = "t"
+  desc = "Terminal (Ghostty)"
+  cmd = "ghostty"
+
+  [[leader.submenu]]
+  key = "b"
+  desc = "Browser (Zen)"
+  cmd = "flatpak run app.zen_browser.zen"
+
+  [[leader.submenu]]
+  key = "f"
+  desc = "Files (Thunar)"
+  cmd = "Thunar"
+
+  [[leader.submenu]]
+  key = "o"
+  desc = "1Password"
+  cmd = "1password"
+
+[[leader]]
+key = "b"
+desc = "Bluetooth"
+cmd = "blueman-manager"
+
+[[leader]]
+key = "n"
+desc = "Network (nmtui)"
+cmd = "ghostty --class=org.case_os.popup -e nmtui"
+
+[[leader]]
+key = "x"
+desc = "Notifications"
+cmd = "swaync-client -t -sw"
+
+[[leader]]
+key = "w"
+desc = "Window list"
+cmd = "rofi -show window -theme /etc/mango/rofi.rasi"
+
+[[leader]]
+key = "c"
+desc = "Clipboard history"
+cmd = "sh -c 'cliphist list | rofi -dmenu -theme /etc/mango/rofi.rasi | cliphist decode | wl-copy'"
+
+[[leader]]
+key = "space"
+desc = "Application launcher"
+cmd = "rofi -show drun -theme /etc/mango/rofi.rasi"
+
+[[leader]]
+key = "r"
+desc = "Reload MangoWC config"
+cmd = "/usr/libexec/case-os/mango-ipc dispatch reload_config"
+
+[[leader]]
+key = "p"
+desc = "Power"
+  [[leader.submenu]]
+  key = "l"
+  desc = "Lock screen"
+  cmd = "/usr/libexec/case-os/lock"
+
+  [[leader.submenu]]
+  key = "s"
+  desc = "Suspend"
+  cmd = "systemctl suspend"
+
+  [[leader.submenu]]
+  key = "r"
+  desc = "Reboot"
+  cmd = "systemctl reboot"
+
+  [[leader.submenu]]
+  key = "o"
+  desc = "Power off"
+  cmd = "systemctl poweroff"
+
+  [[leader.submenu]]
+  key = "e"
+  desc = "Log out"
+  cmd = "/usr/libexec/case-os/mango-ipc dispatch quit"
+
+  [[leader.submenu]]
+  key = "m"
+  desc = "Power menu"
+  cmd = "/usr/libexec/case-os/power-menu"

@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Minimal IPC client for MangoWC 0.19.8 ($XDG_RUNTIME_DIR/mango-*.sock)."""
+
+import glob
+import os
+import socket
+import sys
+
+
+def find_socket() -> str:
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    sig = os.environ.get("MANGO_INSTANCE_SIGNATURE")
+    if sig:
+        cand = os.path.join(runtime, sig)
+        if os.path.exists(cand):
+            return cand
+    socks = sorted(glob.glob(os.path.join(runtime, "mango-*.sock")))
+    if not socks:
+        sys.exit("mango-ipc: no MangoWC socket found in XDG_RUNTIME_DIR")
+    return socks[0]
+
+
+def send(cmd: str) -> str:
+    sock_path = find_socket()
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+        s.settimeout(2.0)
+        s.connect(sock_path)
+        s.sendall((cmd + "\n").encode("utf-8"))
+        s.shutdown(socket.SHUT_WR)
+        chunks = []
+        while True:
+            data = s.recv(65536)
+            if not data:
+                break
+            chunks.append(data)
+    return b"".join(chunks).decode("utf-8", errors="replace").strip()
+
+
+def main():
+    if len(sys.argv) < 2:
+        sys.exit("usage: mango-ipc <command...>")
+    out = send(" ".join(sys.argv[1:]))
+    if out:
+        print(out)
+
+
+if __name__ == "__main__":
+    main()

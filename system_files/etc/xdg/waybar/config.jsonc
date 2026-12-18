@@ -49,10 +49,7 @@
   },
   "mango/keymode": {
     "format": "{}",
-    "format-default": "",
-    "format-leader": "a apps  b bluetooth  n network  x alerts  w windows  c clipboard  ␣ launch  p power  r reload",
-    "format-apps": "t terminal  b browser  f files  o 1Password",
-    "format-power": "l lock  s suspend  r reboot  o power off  e log out  m menu"
+    "format-default": ""
   },
   "mango/window": {
     "format": "{}",

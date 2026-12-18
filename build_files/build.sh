@@ -33,15 +33,16 @@ dnf5 -y copr disable scottames/ghostty
 # ours imports it and only changes the colours, so its layout rules stay upstream's.
 cp /etc/xdg/swaync/style.css /etc/xdg/swaync/style-upstream.css
 
-### Verify generated theme files match theme/dark-modern-hc.toml before copying anything.
+### Verify generated theme and key files match their sources before copying anything.
 python3 /ctx/gen-theme.py --check --root /ctx
+python3 /ctx/gen-keys.py --check --root /ctx
 
 ### Files from system_files/. Copied after the packages, so a config file of ours replaces the
 # packaged one instead of the package writing an .rpmnew beside it.
 cp -avf /ctx/system_files/. /
 chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /usr/libexec/luks-disable-tpm2-autounlock.sh \
     /usr/libexec/case-os/osd /usr/libexec/case-os/lock /usr/libexec/case-os/power-menu \
-    /usr/libexec/case-os/tpm-enroll
+    /usr/libexec/case-os/tpm-enroll /usr/libexec/case-os/mango-ipc /usr/libexec/case-os/keys-picker
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css
 
 # Every file a config here points at must exist, or the screen it draws comes up broken.
