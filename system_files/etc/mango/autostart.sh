@@ -9,7 +9,6 @@ swaync &                              # notifications and the notification centr
 /usr/libexec/case-os/osd daemon &     # the volume and brightness bar
 /usr/libexec/lxqt-policykit-agent &
 nm-applet --indicator &               # network menu in the tray
-blueman-applet &                      # bluetooth menu in the tray
 wl-paste --watch cliphist store &
 
 # Idle: dim at 4 minutes, lock at 5 (the lock screen fades to a clock, which is the screensaver),

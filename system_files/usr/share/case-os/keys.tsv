@@ -36,7 +36,8 @@ $mod+d a t	Terminal (Ghostty)	Leader → Apps
 $mod+d a b	Browser (Zen)	Leader → Apps
 $mod+d a f	Files (Thunar)	Leader → Apps
 $mod+d a o	1Password	Leader → Apps
-$mod+d b	Bluetooth	Leader
+$mod+d v	Audio (wiremix)	Leader
+$mod+d b	Bluetooth (bluetui)	Leader
 $mod+d n	Network (nmtui)	Leader
 $mod+d W	Wi-Fi picker	Leader
 $mod+d x	Notifications	Leader

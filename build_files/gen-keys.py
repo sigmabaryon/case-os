@@ -33,8 +33,6 @@ env=QT_QPA_PLATFORMTHEME,gtk3
 
 # Dialogs and small tools float, centred, instead of taking a tile.
 window_rule=is_floating:1,width:0.55,height:0.65,app_id:^org\\.case_os\\.popup$
-window_rule=is_floating:1,width:0.5,height:0.6,app_id:^org\\.pulseaudio\\.pavucontrol$
-window_rule=is_floating:1,width:0.5,height:0.6,app_id:^(blueman-manager|\\.blueman-manager-wrapped)$
 window_rule=is_floating:1,width:0.5,height:0.6,app_id:^nm-connection-editor$
 window_rule=is_floating:1,app_id:^(lxqt-policykit-agent|org\\.lxqt\\.lxqt-policykit-agent)$
 

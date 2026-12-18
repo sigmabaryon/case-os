@@ -382,14 +382,19 @@ desc = "Apps"
   cmd = "1password"
 
 [[leader]]
+key = "v"
+desc = "Audio (wiremix)"
+cmd = "ghostty --class=org.case_os.popup --title=Audio -e wiremix"
+
+[[leader]]
 key = "b"
-desc = "Bluetooth"
-cmd = "blueman-manager"
+desc = "Bluetooth (bluetui)"
+cmd = "ghostty --class=org.case_os.popup --title=Bluetooth -e bluetui"
 
 [[leader]]
 key = "n"
 desc = "Network (nmtui)"
-cmd = "ghostty --class=org.case_os.popup -e nmtui"
+cmd = "ghostty --class=org.case_os.popup --title=Network -e nmtui"
 
 [[leader]]
 key = "W"

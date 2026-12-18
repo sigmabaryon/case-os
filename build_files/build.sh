@@ -8,14 +8,14 @@ set -ouex pipefail
 # (sddm-wayland-sway), so it cannot outlive sway. greetd + tuigreet is the login screen instead.
 dnf5 remove -y sway sway-config-fedora sway-systemd grimshot sddm sddm-wayland-sway
 # Zen (a Flatpak, installed on first boot) is the browser; swaync replaces dunst for notifications;
-# fuzzel replaces rofi and wlogout as the single launcher and picker.
-dnf5 remove -y firefox firefox-langpacks dunst rofi rofi-themes
+# fuzzel replaces rofi and wlogout; wiremix and bluetui replace pavucontrol and blueman.
+dnf5 remove -y firefox firefox-langpacks dunst rofi rofi-themes pavucontrol blueman
 
 dnf5 install -y --setopt=install_weak_deps=False \
     mango \
     greetd greetd-selinux tuigreet \
     cage gtkgreet gtklock wlopm \
-    SwayNotificationCenter wob fuzzel \
+    SwayNotificationCenter wob fuzzel wiremix \
     adw-gtk3-theme NetworkManager-tui playerctl \
     cliphist \
     ibm-plex-sans-fonts ibm-plex-serif-fonts ibm-plex-mono-fonts \

@@ -100,7 +100,7 @@
     "format-connected": " {device_alias}",
     "tooltip-format-connected": "{device_enumerate}",
     "tooltip-format-enumerate-connected": "{device_alias}  {device_address}",
-    "on-click": "blueman-manager",
+    "on-click": "ghostty --class=org.case_os.popup --title=Bluetooth -e bluetui",
     "on-click-right": "rfkill toggle bluetooth"
   },
   "network": {
@@ -122,7 +122,7 @@
       "",
       ""
     ],
-    "on-click": "pavucontrol",
+    "on-click": "ghostty --class=org.case_os.popup --title=Audio -e wiremix",
     "on-click-right": "/usr/libexec/case-os/osd volume mute",
     "scroll-step": 5
   },

@@ -17,6 +17,13 @@ RUN curl -fsSL -o wlr-which-key.tar.gz \
     && tar -xzf wlr-which-key.tar.gz --strip-components=1 \
     && cargo build --release --locked
 
+# bluetui v0.8.3 (not packaged in Fedora 45): pinned upstream static musl binary verified by SHA-256.
+FROM quay.io/fedora/fedora:45 AS bluetui-fetch
+RUN curl -fsSL -o /bluetui \
+        https://github.com/pythops/bluetui/releases/download/v0.8.3/bluetui-x86_64-linux-musl \
+    && echo "45df073c86b6e09fe5cb605532aa05e05632ff820ab48489001c5e758ec021a4  /bluetui" | sha256sum -c - \
+    && chmod 0755 /bluetui
+
 # Fedora's own Sway Atomic image: the maintained wlroots desktop (audio, portals, polkit agent,
 # network, firmware, tuned, thermald) with a Fedora-signed kernel, so Secure Boot needs no key
 # enrolment. build.sh swaps the compositor and the login screen and leaves the rest alone.
@@ -28,6 +35,7 @@ FROM quay.io/fedora/fedora-sway-atomic:45
 RUN rm /opt && mkdir /opt
 
 COPY --from=wlr-which-key-builder /src/target/release/wlr-which-key /usr/bin/wlr-which-key
+COPY --from=bluetui-fetch /bluetui /usr/bin/bluetui
 
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \
