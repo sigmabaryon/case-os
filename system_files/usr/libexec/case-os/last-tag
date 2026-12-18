@@ -1,25 +1,35 @@
 #!/usr/bin/env python3
-"""Switch to the last-used tag via MangoWC's native view_current_to_back=1."""
+"""Jump back to the previously viewed tag via MangoWC's view_current_to_back=1."""
 
 import json
 import subprocess
 
 
 def main():
-    raw = subprocess.check_output(["/usr/libexec/case-os/mango-ipc", "get", "all-monitors"], text=True)
-    mons = json.loads(raw)
-    if isinstance(mons, dict):
-        mons = mons.get("monitors", [])
-    mon = next((m for m in mons if m.get("is_focused")), mons[0] if mons else None)
-    if not mon:
+    try:
+        raw = subprocess.check_output(
+            ["/usr/libexec/case-os/mango-ipc", "get", "all-monitors"],
+            text=True,
+        )
+        data = json.loads(raw)
+    except (subprocess.CalledProcessError, ValueError):
         return
-    name = mon.get("name") or mon.get("monitor")
-    if not name:
+
+    monitors = data.get("monitors", []) if isinstance(data, dict) else data
+    if not isinstance(monitors, list) or not monitors:
         return
-    tags_raw = subprocess.check_output(["/usr/libexec/case-os/mango-ipc", "get", "tags", name], text=True)
-    active = json.loads(tags_raw).get("active_tags", [])
-    if active:
-        subprocess.run(["/usr/libexec/case-os/mango-ipc", "dispatch", f"view,{active[0]},0"], check=False)
+    mon = next((m for m in monitors if isinstance(m, dict) and m.get("active")), monitors[0])
+    tags = mon.get("tags") or []
+    index = next(
+        (t.get("index") for t in tags if isinstance(t, dict) and t.get("is_active")),
+        None,
+    )
+    if index is None:
+        return
+    subprocess.run(
+        ["/usr/libexec/case-os/mango-ipc", "dispatch", f"view,{index},0"],
+        check=False,
+    )
 
 
 if __name__ == "__main__":

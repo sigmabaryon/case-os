@@ -17,7 +17,7 @@ def find_socket() -> str:
     socks = sorted(glob.glob(os.path.join(runtime, "mango-*.sock")))
     if not socks:
         sys.exit("mango-ipc: no MangoWC socket found in XDG_RUNTIME_DIR")
-    return socks[0]
+    return max(socks, key=os.path.getmtime)
 
 
 def send(cmd: str) -> str:
