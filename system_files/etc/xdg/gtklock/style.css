@@ -45,8 +45,9 @@ window {
 }
 
 #input-field {
-  min-width: 260px;
-  min-height: 36px;
+  min-width: 300px;
+  min-height: 38px;
+  margin-left: 10px;
   padding: 0 12px;
   color: @fg_bright_white;
   background: @bg_input;
@@ -58,21 +59,31 @@ window {
 
 #input-field:focus {
   border-color: @accent;
+  box-shadow: inset 0 0 0 1px @accent;
 }
 
+/* The button spans the field. gtklock fixes the field at 380 px (width-request) and ends the
+   button's grid row with two empty labels 5 px apart, so that row is always 10 px wider than the
+   button and the field stretches to it. The field's 10 px left margin takes up that difference:
+   346 + 2*16 padding + 2*1 border = 380, the field's width. Measured in a headless mango. */
 #unlock-button {
-  margin-left: 8px;
+  margin-top: 10px;
+  margin-left: 0;
+  min-width: 346px;
+  min-height: 40px;
   padding: 0 16px;
   color: @fg_bright;
   background: @accent;
-  border: none;
+  border: 1px solid @accent;
   border-radius: 8px;
-  font-weight: 500;
+  font-weight: 600;
   box-shadow: none;
+  text-shadow: none;
 }
 
 #unlock-button:hover {
   background: @accent_hover;
+  border-color: @accent_hover;
 }
 
 #error-label { color: @bright_red; margin-top: 10px; }
