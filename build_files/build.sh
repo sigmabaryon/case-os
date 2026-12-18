@@ -59,6 +59,10 @@ done
 for lvl in high medium low muted; do
     ln -sf "microphone-sensitivity-${lvl}-symbolic.svg" "$icondir/source-volume-${lvl}-symbolic.svg"
 done
+# GTK finds icons through Adwaita's icon-theme.cache, and in an ostree image every mtime is 0, so
+# the cache never looks stale: without a rebuild the links above are invisible (seen in the VM).
+gtk-update-icon-cache -f /usr/share/icons/Adwaita
+grep -q sink-volume-high /usr/share/icons/Adwaita/icon-theme.cache || { echo "icon cache lacks sink-volume" >&2; exit 1; }
 
 # swaync's own stylesheet is kept under another name before system_files/ replaces style.css:
 # ours imports it and only changes the colours, so its layout rules stay upstream's.
