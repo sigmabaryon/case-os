@@ -70,6 +70,20 @@ menu:
       - key: "c"
         desc: "<span foreground='#d4d4d4'>Colour picker</span>"
         cmd: "/usr/libexec/case-os/color-picker"
+  - key: "d"
+    desc: "<span foreground='#c586c0' weight='bold'>Display</span>"
+    submenu:
+      - key: "b"
+        desc: "<span foreground='#d4d4d4'>Brightness up (focused monitor)</span>"
+        cmd: "/usr/libexec/case-os/osd brightness up"
+        keep_open: true
+      - key: "B"
+        desc: "<span foreground='#d4d4d4'>Brightness down (focused monitor)</span>"
+        cmd: "/usr/libexec/case-os/osd brightness down"
+        keep_open: true
+      - key: "s"
+        desc: "<span foreground='#d4d4d4'>Scale and position</span>"
+        cmd: "/usr/libexec/case-os/display"
   - key: "space"
     desc: "<span foreground='#d4d4d4'>Application launcher</span>"
     cmd: "fuzzel"

@@ -15,6 +15,7 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Login | `greetd` running `gtkgreet` inside `cage`, all Fedora packages | A styled graphical login over the wallpaper matching the lock screen's card. `ReGreet` was declined (not packaged in Fedora; heavy Rust/GTK4/Relm4 build for a single-session system). Unused `tuigreet` and `sddm` are removed. |
 | Lock and idle | `gtklock`, `gtklock-{userinfo,playerctl,battery}-module` (built in a Containerfile stage for gtklock 4.0), `swayidle`, `wlopm` | Clock, date, user/avatar line, media controls (when playing) and battery pill (when present) over the wallpaper; after 15 s without input only the clock stays (screensaver). Unused `swaylock` is removed. Dims at 4 min, locks at 5, screens off at 6, and always locks before sleep. Not in a VM. |
 | Bar, notifications, menus | `waybar` (in `/etc/xdg/waybar`), `swaync`, `swayosd` (`erikreider/swayosd` COPR), `fuzzel`, `wlr-which-key` (v1.3.0, built in a Containerfile stage) | Pill-shaped modules with Nerd Font icons; a notification centre with do-not-disturb and media controls; `swayosd` (replacing `wob`) for volume, brightness and caps-lock OSD, with SwayOSD's own bundled icons (no icon theme added); `fuzzel` (replacing `rofi` and `wlogout`) as one Wayland-native tool for apps, clipboard, window list, power menu, Wi-Fi and keybind search; a layer-shell which-key popup (`$mod+d`). All Dark Modern HC, the dotfiles' palette. |
+| Displays | `ddcutil` (Fedora), `wlr-randr` (in the base), `/usr/libexec/case-os/brightness`, `/usr/libexec/case-os/display` | Brightness keys and `$mod+d d b`/`B` act on the focused monitor: the laptop panel through its backlight, any other monitor over DDC/CI with `ddcutil` (its I2C bus found once with `ddcutil detect` and cached in `$XDG_RUNTIME_DIR`; a held key is coalesced into writes of the newest value only). Fedora's package loads `i2c-dev` and tags the buses `uaccess`, so there is no `i2c` group and no out-of-tree `ddcci` driver, which Secure Boot would refuse to load. `$mod+d d s` sets the focused monitor's scale (with a suggestion from its EDID size, about 110 logical PPI) and its place left of, right of or above the other monitor, by writing one `monitor_rule` per monitor, matched by make, model and serial, into `~/.config/mango/monitors.conf`, which MangoWC re-applies on hotplug and reloads on change. `kanshi` and `wdisplays` were declined: that file is the setting. |
 | Audio, network and Bluetooth | `wiremix`, `bluetui` (v0.8.3, pinned musl binary in a Containerfile stage), `nmtui`, `nm-applet`, `nm-connection-editor` | Keyboard TUIs in a floating Ghostty popup (`org.case_os.popup`) opened from the leader menu or bar icons. `pavucontrol` and `blueman` were removed (Waybar's native Bluetooth module replaces `blueman-applet`). |
 | Screenshots | `grim`, `slurp`, `swappy`, `/usr/libexec/case-os/color-picker` | Region, focused-window (via MangoWC IPC) and full-screen captures annotated in `swappy`, plus a zero-dependency colour picker (`slurp -p` + `grim` PPM + `wl-copy` + swatch notification) instead of `hyprpicker` so the Hyprland stack stays out of the image. |
 | Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The palette in `theme/dark-modern-hc.toml` is a copy of `~/Projects/case-osuse/theme/dark-modern-hc.toml`, so change both together. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
@@ -91,7 +92,8 @@ The modifier is one variable, `mod`; a machine can change it in `/etc/mango/loca
 the bell and the power button each open their tool.
 
 `Super+d` opens `wlr-which-key` with `a` apps (terminal, Zen, `yazi`, `Thunar`, 1Password), `v` audio, `b` Bluetooth,
-`n` network, `x` notifications, `w` window list, `c` clipboard, `Space` launcher, `p` power (lock,
+`n` network, `x` notifications, `w` window list, `c` clipboard, `d` display (`b`/`B` brightness
+on the focused monitor, held to repeat; `s` scale and position), `Space` launcher, `p` power (lock,
 suspend, reboot, power off, log out, `m` power menu), `r` reload the config, and `Escape` to close.
 `Super+/` opens a searchable list of every direct and leader binding generated from `build_files/keys.toml`.
 
@@ -160,9 +162,9 @@ What it has shown, on 2026-12-18, with Secure Boot on and SELinux enforcing thro
 - `bootc upgrade` takes a rebuilt image and keeps the previous one as the rollback.
 
 What it has not shown: the ISO (the VM installs by kickstart instead), real graphics (the VM
-renders in software, which `vm/ks.cfg` has to allow), suspend, or anything about the laptop's
-hardware. `systemd-remount-fs.service` previously failed on every boot because Anaconda writes a
-`btrfs` `/` line into `/etc/fstab` while composefs mounts `/` as a read-only overlay; the
+renders in software, which `vm/ks.cfg` has to allow), suspend, brightness over DDC/CI on a real
+monitor, or anything about the laptop's hardware. `systemd-remount-fs.service` previously failed
+on every boot because Anaconda writes a `btrfs` `/` line into `/etc/fstab` while composefs mounts `/` as a read-only overlay; the
 `10-composefs.conf` drop-in (`ConditionPathIsReadWrite=/`) skips it cleanly while
 `ostree-remount.service` handles `/sysroot`, `/etc` and `/var`.
 

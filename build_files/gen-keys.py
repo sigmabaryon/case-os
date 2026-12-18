@@ -45,6 +45,9 @@ window_rule=is_floating:1,app_id:^(lxqt-policykit-agent|org\\.lxqt\\.lxqt-policy
 # this file by redefining it in /etc/mango/local.conf, which is read here if it exists.
 var=mod,SUPER
 source_optional=/etc/mango/local.conf
+# This user's monitor rules (scale, position), written by $mod+d d s (/usr/libexec/case-os/display).
+# MangoWC re-applies monitor_rule on every hotplug and reloads when a sourced file changes.
+source_optional=~/.config/mango/monitors.conf
 """
 
 
@@ -118,6 +121,8 @@ def render_menu_items(items: list, indent: int, fg: str, control: str) -> list[s
             out.extend(render_menu_items(item["submenu"], indent + 4, fg, control))
         else:
             out.append(f"{pad}  cmd: {yaml_str(item['cmd'])}")
+            if item.get("keep_open") is True:
+                out.append(f"{pad}  keep_open: true")
     return out
 
 

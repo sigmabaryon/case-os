@@ -1,0 +1,392 @@
+#!/usr/bin/env python3
+"""Pick the focused monitor's scale and position; write ~/.config/mango/monitors.conf."""
+
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+HEADER = (
+    "# Monitor rules written by $mod+d d s (/usr/libexec/case-os/display). "
+    "One line per monitor; edit freely."
+)
+MATCH = ("name", "make", "model", "serial")
+SCALES = ("1", "1.25", "1.5", "1.75", "2")
+RR = {
+    "normal": 0,
+    "90": 1,
+    "180": 2,
+    "270": 3,
+    "flipped": 4,
+    "flipped-90": 5,
+    "flipped-180": 6,
+    "flipped-270": 7,
+}
+ROTATED = ("90", "270", "flipped-90", "flipped-270")
+
+
+def fail(msg, code=1):
+    print(f"display: {msg}", file=sys.stderr)
+    sys.exit(code)
+
+
+def conf_path():
+    return os.path.join(
+        os.environ.get("HOME") or os.path.expanduser("~"), ".config", "mango", "monitors.conf"
+    )
+
+
+def read_conf():
+    path = conf_path()
+    if not os.path.exists(path):
+        return False, []
+    with open(path, encoding="utf-8") as f:
+        return True, f.read().splitlines()
+
+
+def rewrite(path, lines):
+    parent = os.path.dirname(path)
+    os.makedirs(parent, exist_ok=True)
+    with tempfile.NamedTemporaryFile("w", dir=parent, delete=False, encoding="utf-8") as f:
+        f.write("\n".join(lines) + "\n")
+        tmp = f.name
+    os.replace(tmp, path)
+
+
+def reload_config():
+    try:
+        subprocess.run(
+            ["/usr/libexec/case-os/mango-ipc", "dispatch", "reload_config"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def run_json(args, what, timeout=5):
+    try:
+        raw = subprocess.check_output(args, text=True, stderr=subprocess.DEVNULL, timeout=timeout)
+    except (OSError, subprocess.SubprocessError) as e:
+        fail(f"{what}: {e}")
+    try:
+        return json.loads(raw)
+    except ValueError:
+        fail(f"{what} returned invalid JSON")
+
+
+def parse_rule_line(line):
+    if not line.startswith("monitor_rule="):
+        return None
+    parts = (p.partition(":") for p in line[len("monitor_rule=") :].split(","))
+    return [(k.strip(), v.strip()) for k, sep, v in parts if sep and k.strip()]
+
+
+def rule_matches(fields, output):
+    for key, value in fields:
+        if key == "name":
+            try:
+                if not re.search(value, output.get("name") or ""):
+                    return False
+            except re.error:
+                return False
+        elif key in MATCH[1:] and output.get(key) != value:
+            return False
+    return True
+
+
+def own_rule_lines(lines, enabled, output):
+    own = []
+    for index, line in enumerate(lines):
+        fields = parse_rule_line(line)
+        if fields is None:
+            continue
+        hits = [o for o in enabled if rule_matches(fields, o)]
+        if len(hits) == 1 and hits[0] is output:
+            own.append((index, fields))
+    return own
+
+
+def usable(value):
+    return (
+        isinstance(value, str)
+        and bool(value)
+        and value == value.strip()
+        and not any(ch in value for ch in ",#$\n\r")
+    )
+
+
+def identity(output, enabled):
+    fields = [(k, output.get(k)) for k in ("make", "model", "serial") if usable(output.get(k))]
+    same = any(
+        o is not output
+        and o.get("make") == output.get("make")
+        and o.get("model") == output.get("model")
+        for o in enabled
+    )
+    if not fields or (not usable(output.get("serial")) and same):
+        fields.insert(0, ("name", f"^{output.get('name', '')}$"))
+    return fields
+
+
+def merge_nonmatch(own):
+    merged = {}
+    for _, fields in own:
+        merged.update((k, v) for k, v in fields if k not in MATCH)
+    return merged
+
+
+def rule_line(fields):
+    def field(k, v):
+        try:
+            return f"{k}:{'0' if k in ('x', 'y') and int(float(v)) < 0 else v}"
+        except (TypeError, ValueError):
+            return f"{k}:{v}"
+
+    return "monitor_rule=" + ",".join(field(k, v) for k, v in fields)
+
+
+def set_fields(enabled, output, new_fields):
+    path = conf_path()
+    existed, lines = read_conf()
+    if not existed:
+        lines = [HEADER]
+    own = own_rule_lines(lines, enabled, output)
+    ident = identity(output, enabled)
+    if own:
+        merged = merge_nonmatch(own)
+        merged.update((k, str(v)) for k, v in new_fields.items())
+        lines[own[0][0]] = rule_line(ident + list(merged.items()))
+        for index, _ in reversed(own[1:]):
+            del lines[index]
+    else:
+        fields = dict(ident)
+        fields["scale"] = f"{float(output.get('scale') or 1):g}"
+        transform = output.get("transform") or "normal"
+        if transform != "normal" and transform in RR:
+            fields["rr"] = str(RR[transform])
+        fields.update((k, str(v)) for k, v in new_fields.items())
+        lines.append(rule_line(list(fields.items())))
+    rewrite(path, lines)
+    if not existed:
+        reload_config()
+
+
+def current_mode(output):
+    modes = [m for m in (output.get("modes") or []) if isinstance(m, dict)]
+    return (
+        next((m for m in modes if m.get("current")), None)
+        or next((m for m in modes if m.get("preferred")), None)
+        or (modes[0] if modes else {})
+    )
+
+
+def suggested_scale(output):
+    mm = float((output.get("physical_size") or {}).get("width") or 0)
+    px = float(current_mode(output).get("width") or 0)
+    if mm <= 0 or px <= 0:
+        return None
+    return max(1.0, min(2.0, round((px * 25.4 / mm) / 110 * 4) / 4))
+
+
+def effective_scale(lines, enabled, output):
+    merged = merge_nonmatch(own_rule_lines(lines, enabled, output))
+    try:
+        return float(merged["scale"]) if "scale" in merged else float(output.get("scale") or 1.0)
+    except (TypeError, ValueError):
+        return 1.0
+
+
+def logical_size(lines, enabled, output):
+    mode = current_mode(output)
+    w, h = int(mode.get("width") or 0), int(mode.get("height") or 0)
+    if (output.get("transform") or "normal") in ROTATED:
+        w, h = h, w
+    scale = effective_scale(lines, enabled, output)
+    if scale <= 0:
+        scale = 1.0
+    return int(w / scale), int(h / scale)
+
+
+def place_positions(rel, fsize, osize):
+    fw, fh = fsize
+    ow, oh = osize
+    if rel == "left":
+        return (0, 0), (fw, 0)
+    if rel == "right":
+        return (ow, 0), (0, 0)
+    if fw <= ow:
+        return ((ow - fw) // 2, 0), (0, fh)
+    return (0, 0), ((fw - ow) // 2, fh)
+
+
+def place_pair(enabled, focused, other, rel):
+    _, lines = read_conf()
+    (fx, fy), (ox, oy) = place_positions(
+        rel, logical_size(lines, enabled, focused), logical_size(lines, enabled, other)
+    )
+    set_fields(enabled, focused, {"x": fx, "y": fy})
+    set_fields(enabled, other, {"x": ox, "y": oy})
+
+
+def do_scale(enabled, focused, value):
+    set_fields(enabled, focused, {"scale": value})
+    if len(enabled) != 2:
+        return
+    other = next(o for o in enabled if o is not focused)
+    _, lines = read_conf()
+    positions = []
+    for output in (focused, other):
+        merged = merge_nonmatch(own_rule_lines(lines, enabled, output))
+        if "x" not in merged or "y" not in merged:
+            return
+        try:
+            positions.append((int(merged["x"]), int(merged["y"])))
+        except (TypeError, ValueError):
+            return
+    (fx, fy), (ox, oy) = positions
+    if fy == oy:
+        place_pair(enabled, focused, other, "left" if fx <= ox else "right")
+    else:
+        pair = (focused, other) if fy < oy else (other, focused)
+        place_pair(enabled, pair[0], pair[1], "above")
+
+
+def load_outputs():
+    data = run_json(["wlr-randr", "--json"], "wlr-randr")
+    if not isinstance(data, list):
+        fail("wlr-randr returned unexpected data")
+    return [o for o in data if isinstance(o, dict) and o.get("enabled")]
+
+
+def focused_output(enabled, name=None):
+    if name is None:
+        data = run_json(["/usr/libexec/case-os/mango-ipc", "get", "all-monitors"], "mango-ipc")
+        mons = data.get("monitors", []) if isinstance(data, dict) else data
+        name = next(
+            (
+                m.get("name")
+                for m in (mons if isinstance(mons, list) else [])
+                if isinstance(m, dict) and m.get("active")
+            ),
+            None,
+        )
+        if not name:
+            fail("no focused monitor")
+    for output in enabled:
+        if output.get("name") == name:
+            return output
+    fail(f"no enabled output named {name}")
+
+
+def notify(message):
+    try:
+        subprocess.run(
+            ["notify-send", "Display", message],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def cmd_pick():
+    enabled = load_outputs()
+    focused = focused_output(enabled)
+    name = focused.get("name", "")
+    _, lines = read_conf()
+    current = effective_scale(lines, enabled, focused)
+    suggested = suggested_scale(focused)
+    rows = []
+    for value in SCALES:
+        cur = abs(current - float(value)) <= 0.01
+        sug = suggested is not None and abs(suggested - float(value)) <= 0.01
+        mark = ", ".join(n for n, on in (("current", cur), ("suggested", sug)) if on)
+        rows.append(f"scale {value}" + (f"  ({mark})" if mark else ""))
+    other = None
+    if len(enabled) == 2:
+        other = next(o for o in enabled if o is not focused)
+        other_name = other.get("name", "")
+        rows += [f"place {name} {d} {other_name}" for d in ("left of", "right of", "above")]
+    try:
+        result = subprocess.run(
+            [
+                "fuzzel",
+                "--dmenu",
+                "--index",
+                f"--prompt={name} > ",
+                "--width=44",
+                f"--lines={len(rows)}",
+            ],
+            input="\n".join(rows) + "\n",
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        fail(f"fuzzel: {e}")
+    try:
+        index = int(result.stdout.strip().splitlines()[0])
+    except (ValueError, IndexError):
+        return
+    if result.returncode != 0 or not 0 <= index < len(rows):
+        return
+    row = rows[index]
+    if row.startswith("scale "):
+        value = row.split()[1]
+        do_scale(enabled, focused, value)
+        notify(f"{name}: scale {value}")
+    elif row.startswith("place ") and other is not None:
+        tokens = row.split()
+        place_pair(enabled, focused, other, tokens[2])
+        notify(f"{name}: placed {' '.join(tokens[2:-1])} {tokens[-1]}")
+
+
+def main(argv):
+    output_name = None
+    rest = []
+    args = list(argv)
+    while args:
+        arg = args.pop(0)
+        if arg == "--output":
+            if not args:
+                fail("--output needs a name", 2)
+            output_name = args.pop(0)
+        elif arg.startswith("--output="):
+            output_name = arg.split("=", 1)[1]
+        else:
+            rest.append(arg)
+    if not rest:
+        cmd_pick()
+    elif rest == ["suggest"]:
+        enabled = load_outputs()
+        scale = suggested_scale(focused_output(enabled, output_name))
+        print("none" if scale is None else f"{scale:g}")
+    elif len(rest) == 2 and rest[0] == "scale":
+        if rest[1] not in SCALES:
+            fail(f"unknown scale {rest[1]!r}: use one of {' '.join(SCALES)}", 2)
+        enabled = load_outputs()
+        do_scale(enabled, focused_output(enabled, output_name), rest[1])
+    elif len(rest) == 2 and rest[0] == "place":
+        if rest[1] not in ("left", "right", "above"):
+            fail(f"unknown placement {rest[1]!r}: use left, right or above", 2)
+        enabled = load_outputs()
+        if len(enabled) != 2:
+            fail("place needs exactly two enabled outputs", 2)
+        output = focused_output(enabled, output_name)
+        place_pair(enabled, output, next(o for o in enabled if o is not output), rest[1])
+    else:
+        fail("usage: display [suggest|scale VALUE|place left|right|above] [--output NAME]", 2)
+
+
+if __name__ == "__main__":
+    try:
+        main(sys.argv[1:])
+    except SystemExit:
+        raise
+    except Exception as exc:
+        fail(str(exc))

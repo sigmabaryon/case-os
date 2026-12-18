@@ -601,6 +601,26 @@ desc = "Screenshot"
   cmd = "/usr/libexec/case-os/color-picker"
 
 [[leader]]
+key = "d"
+desc = "Display"
+  [[leader.submenu]]
+  key = "b"
+  desc = "Brightness up (focused monitor)"
+  cmd = "/usr/libexec/case-os/osd brightness up"
+  keep_open = true
+
+  [[leader.submenu]]
+  key = "B"
+  desc = "Brightness down (focused monitor)"
+  cmd = "/usr/libexec/case-os/osd brightness down"
+  keep_open = true
+
+  [[leader.submenu]]
+  key = "s"
+  desc = "Scale and position"
+  cmd = "/usr/libexec/case-os/display"
+
+[[leader]]
 key = "space"
 desc = "Application launcher"
 cmd = "fuzzel"

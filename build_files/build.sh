@@ -25,6 +25,7 @@ dnf5 install -y --setopt=install_weak_deps=False \
     SwayNotificationCenter fuzzel wiremix swappy \
     adw-gtk3-theme NetworkManager-tui playerctl \
     cliphist \
+    ddcutil \
     file ffmpeg-free 7zip jq poppler-utils fd-find ripgrep fzf zoxide ImageMagick wl-clipboard \
     bat btop eza gh lazygit \
     ibm-plex-sans-fonts ibm-plex-serif-fonts ibm-plex-mono-fonts \
@@ -92,6 +93,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/clip-picker /usr/libexec/case-os/window-picker /usr/libexec/case-os/wifi-picker \
     /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker \
     /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent \
+    /usr/libexec/case-os/brightness /usr/libexec/case-os/display \
     /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css
