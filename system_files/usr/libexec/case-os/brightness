@@ -1,0 +1,238 @@
+#!/usr/bin/env python3
+"""Brightness up/down on one output: the laptop panel through SwayOSD's backlight path, any other
+monitor over DDC/CI (ddcutil, VCP 0x10). A held key only moves a target; one worker per I2C bus
+writes the newest value, so key repeats never queue up I2C writes.
+
+    brightness up|down [OUTPUT|backlight]     default OUTPUT: the focused one (mango-ipc)
+"""
+
+import fcntl
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+
+ICON = "display-brightness-symbolic"
+
+def state_dir():
+    runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    path = os.path.join(runtime, "case-os-ddc")
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    os.chmod(path, 0o700)
+    return path
+
+def run(argv, timeout):
+    """Run a command, returning stdout on success or None on any failure."""
+    try:
+        res = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return res.stdout if res.returncode == 0 else None
+
+def read_int(path):
+    try:
+        with open(path) as f:
+            return int(f.read().strip())
+    except (OSError, ValueError):
+        return None
+
+def atomic_write(path, text):
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=".tmp-")
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+
+def focused_output():
+    raw = run(["/usr/libexec/case-os/mango-ipc", "get", "all-monitors"], 2)
+    try:
+        data = json.loads(raw) if raw is not None else None
+    except ValueError:
+        return None
+    monitors = data.get("monitors", []) if isinstance(data, dict) else data
+    if not isinstance(monitors, list):
+        return None
+    for mon in monitors:
+        if isinstance(mon, dict) and mon.get("active") and mon.get("name"):
+            return mon["name"]
+    return None
+
+def detect(state):
+    """Run ddcutil detect and rewrite buses.json; return output -> bus map."""
+    out = run(["ddcutil", "detect", "--terse"], 15)
+    buses = {}
+    for block in re.split(r"\n\s*\n", out) if out else []:
+        lines = block.splitlines()
+        if not lines or not re.match(r"^Display \d+", lines[0]):
+            continue
+        bus = conn = None
+        for line in lines[1:]:
+            m = re.search(r"I2C bus:\s*/dev/i2c-(\d+)", line)
+            if m:
+                bus = int(m.group(1))
+            m = re.search(r"DRM[ _]connector:\s*(\S+)", line)
+            if m:
+                conn = re.sub(r"^card\d+-", "", m.group(1))
+        if bus is not None and conn:
+            buses[conn] = bus
+    atomic_write(os.path.join(state, "buses.json"), json.dumps(buses))
+    return buses
+
+def load_buses(state):
+    try:
+        with open(os.path.join(state, "buses.json")) as f:
+            data = json.load(f)
+        if isinstance(data, dict):
+            return {str(k): int(v) for k, v in data.items()}
+    except (OSError, ValueError, TypeError):
+        pass
+    return None
+
+def find_bus(state, output):
+    buses = load_buses(state)
+    if buses is None or output not in buses:
+        buses = detect(state)
+    return buses.get(output)
+
+def getvcp(bus):
+    out = run(["ddcutil", "--bus", str(bus), "--brief", "getvcp", "10"], 5)
+    m = re.search(r"VCP\s+10\s+C\s+(\d+)\s+(\d+)", out) if out else None
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+def read_monitor(state, output, bus):
+    """Read monitor on bus, re-detecting once on failure. Returns (bus, cur, max)."""
+    vals = getvcp(bus)
+    if vals is None:
+        try:
+            os.unlink(os.path.join(state, "buses.json"))
+        except OSError:
+            pass
+        bus = find_bus(state, output)
+        vals = getvcp(bus) if bus is not None else None
+    return (bus, vals[0], vals[1]) if vals else None
+
+def no_control(output):
+    run([
+        "swayosd-client", "--monitor", output,
+        "--custom-message", f"No brightness control on {output}",
+        "--custom-icon", ICON,
+    ], 2)
+    print(f"brightness: no brightness control on {output}", file=sys.stderr)
+    return 0
+
+def update(state, output, delta):
+    """Read-modify-write the target under the per-bus RMW lock."""
+    bus = find_bus(state, output)
+    if bus is None:
+        return no_control(output)
+    preloaded = None
+    while True:
+        with open(os.path.join(state, f"bus-{bus}.rmw.lock"), "a") as rmw:
+            fcntl.flock(rmw, fcntl.LOCK_EX)
+            target_path = os.path.join(state, f"bus-{bus}.target")
+            max_path = os.path.join(state, f"bus-{bus}.max")
+            applied_path = os.path.join(state, f"bus-{bus}.applied")
+            current = max_val = None
+            from_monitor = False
+            if preloaded is not None:
+                current, max_val = preloaded
+                preloaded = None
+                from_monitor = True
+            else:
+                try:
+                    fresh = time.time() - os.stat(target_path).st_mtime < 10
+                except OSError:
+                    fresh = False
+                if fresh:
+                    current, max_val = read_int(target_path), read_int(max_path)
+            if current is None or max_val is None:
+                read = read_monitor(state, output, bus)
+                if read is None:
+                    return no_control(output)
+                new_bus, current, max_val = read
+                if new_bus != bus:
+                    bus, preloaded = new_bus, (current, max_val)
+                    continue
+                from_monitor = True
+            if from_monitor:
+                atomic_write(applied_path, f"{current}\n")
+                atomic_write(max_path, f"{max_val}\n")
+            if max_val <= 0:
+                return no_control(output)
+            new = max(0, min(current + delta, max_val))
+            atomic_write(target_path, f"{new}\n")
+
+            progress = f"{new / max_val:.2f}".rstrip("0").rstrip(".")
+            pct = round(100 * new / max_val)
+            run([
+                "swayosd-client", "--monitor", output,
+                "--custom-progress", progress, "--custom-icon", ICON,
+                "--custom-progress-text", f"{pct}%",
+            ], 2)
+        return worker(state, bus)
+
+def worker(state, bus):
+    target_path = os.path.join(state, f"bus-{bus}.target")
+    applied_path = os.path.join(state, f"bus-{bus}.applied")
+    with open(os.path.join(state, f"bus-{bus}.lock"), "a") as lock:
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return 0
+            while True:
+                target = read_int(target_path)
+                if target is None or target == read_int(applied_path):
+                    break
+                ok = run([
+                    "ddcutil", "--bus", str(bus), "--noverify",
+                    "--sleep-multiplier", "0.5", "setvcp", "10", str(target),
+                ], 5)
+                if ok is None:
+                    ok = run([
+                        "ddcutil", "--bus", str(bus), "--noverify",
+                        "setvcp", "10", str(target),
+                    ], 5)
+                if ok is not None:
+                    atomic_write(applied_path, f"{target}\n")
+                else:
+                    try:
+                        os.unlink(target_path)
+                    except OSError:
+                        pass
+                    break
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            target = read_int(target_path)
+            if target is None or target == read_int(applied_path):
+                return 0
+
+def main(argv):
+    if len(argv) < 2 or argv[1] not in ("up", "down"):
+        print("usage: brightness up|down [OUTPUT|backlight]", file=sys.stderr)
+        return 2
+    delta = 5 if argv[1] == "up" else -5
+    output = argv[2] if len(argv) > 2 and argv[2] else None
+    if output is None:
+        output = focused_output() or "backlight"
+
+    if output == "backlight":
+        argv = ["swayosd-client", "--brightness", f"{delta:+d}"]
+    elif re.match(r"^(eDP|LVDS|DSI)-", output):
+        argv = ["swayosd-client", "--monitor", output, "--brightness", f"{delta:+d}"]
+    else:
+        return update(state_dir(), output, delta)
+    try:
+        return subprocess.run(argv).returncode
+    except OSError:
+        return 127
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

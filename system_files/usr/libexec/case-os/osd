@@ -1,6 +1,6 @@
 #!/bin/sh
 # Volume, microphone, brightness, and lock-key OSD via SwayOSD.
-#   osd volume up|down|mute    osd mic    osd brightness up|down    osd capslock
+#   osd volume up|down|mute    osd mic    osd brightness up|down [OUTPUT|backlight]    osd capslock
 case "${1:-}" in
 volume)
     case "${2:-}" in
@@ -11,12 +11,9 @@ volume)
 mic)
     exec swayosd-client --input-volume mute-toggle ;;
 brightness)
-    case "${2:-}" in
-    up)   exec swayosd-client --brightness +5 ;;
-    down) exec swayosd-client --brightness -5 ;;
-    esac ;;
+    exec /usr/libexec/case-os/brightness "$2" ${3:+"$3"} ;;
 capslock)
     exec swayosd-client --caps-lock ;;
 esac
-echo "usage: osd volume up|down|mute | mic | brightness up|down | capslock" >&2
+echo "usage: osd volume up|down|mute | mic | brightness up|down [OUTPUT|backlight] | capslock" >&2
 exit 2

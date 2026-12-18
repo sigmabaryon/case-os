@@ -135,8 +135,8 @@
     "interval": 5,
     "format": " {}",
     "tooltip": false,
-    "on-scroll-up": "/usr/libexec/case-os/osd brightness up",
-    "on-scroll-down": "/usr/libexec/case-os/osd brightness down"
+    "on-scroll-up": "/usr/libexec/case-os/osd brightness up backlight",
+    "on-scroll-down": "/usr/libexec/case-os/osd brightness down backlight"
   },
   "battery": {
     "format": "{icon} {capacity}%",
