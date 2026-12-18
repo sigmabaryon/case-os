@@ -40,16 +40,25 @@ dnf5 -y copr enable scottames/ghostty
 dnf5 -y install ghostty
 dnf5 -y copr disable scottames/ghostty
 
-### SwayOSD, from the upstream author's COPR (replaces wob; adds icons and caps-lock feedback).
+### SwayOSD, from the upstream author's COPR (replaces wob; adds icons and caps lock feedback).
 dnf5 -y copr enable erikreider/swayosd
 dnf5 -y install --setopt=install_weak_deps=False swayosd
 dnf5 -y copr disable erikreider/swayosd
 # Guard only: no such files were found when this was re-checked (`rpm -ql swayosd` puts nothing in /),
 # but a stray file in / fails bootc container lint.
 rm -f /SwayOSD-*.tar.gz /swayosd.rpkg.spec
-# No icons are added: SwayOSD carries its own symbolic set (volume, microphone, brightness, and
-# caps/num/scroll-lock keycaps) in its GResource. Names linked into Adwaita here would shadow it,
-# which is how caps lock had become a padlock.
+# SwayOSD names its volume and microphone icons sink-volume-* and source-volume-*, which its
+# GResource does not carry and no icon theme has: without these links its popups show the
+# missing-image placeholder (seen in the VM). They point at Adwaita's own symbolic SVGs. The
+# lock-key icons are not linked: SwayOSD's GResource has those, and an Adwaita name would
+# shadow its keycap.
+icondir=/usr/share/icons/Adwaita/symbolic/status
+for lvl in high medium low muted overamplified; do
+    ln -sf "audio-volume-${lvl}-symbolic.svg" "$icondir/sink-volume-${lvl}-symbolic.svg"
+done
+for lvl in high medium low muted; do
+    ln -sf "microphone-sensitivity-${lvl}-symbolic.svg" "$icondir/source-volume-${lvl}-symbolic.svg"
+done
 
 # swaync's own stylesheet is kept under another name before system_files/ replaces style.css:
 # ours imports it and only changes the colours, so its layout rules stay upstream's.
@@ -119,7 +128,9 @@ grep -qx 'NotShowIn=.*;mango;' /etc/xdg/autostart/nm-applet.desktop || { echo "n
 for f in /usr/share/backgrounds/case-os/default.png /etc/xdg/swaync/style-upstream.css \
          /etc/xdg/fuzzel/fuzzel.ini /etc/xdg/wlr-which-key/config.yaml \
          "/usr/share/ghostty/themes/Dark Modern HC" /usr/libexec/lxqt-policykit-agent \
-         /usr/share/homebrew.tar.zst /etc/profile.d/brew.sh; do
+         /usr/share/homebrew.tar.zst /etc/profile.d/brew.sh \
+         /usr/share/icons/Adwaita/symbolic/status/sink-volume-high-symbolic.svg \
+         /usr/share/icons/Adwaita/symbolic/status/source-volume-high-symbolic.svg; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
 
