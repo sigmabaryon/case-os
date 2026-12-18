@@ -7,14 +7,15 @@ set -ouex pipefail
 # MangoWC replaces sway. sddm goes with it: on this base its greeter runs inside sway
 # (sddm-wayland-sway), so it cannot outlive sway. greetd + tuigreet is the login screen instead.
 dnf5 remove -y sway sway-config-fedora sway-systemd grimshot sddm sddm-wayland-sway
-# Zen (a Flatpak, installed on first boot) is the browser; swaync replaces dunst for notifications.
-dnf5 remove -y firefox firefox-langpacks dunst
+# Zen (a Flatpak, installed on first boot) is the browser; swaync replaces dunst for notifications;
+# fuzzel replaces rofi and wlogout as the single launcher and picker.
+dnf5 remove -y firefox firefox-langpacks dunst rofi rofi-themes
 
 dnf5 install -y --setopt=install_weak_deps=False \
     mango \
     greetd greetd-selinux tuigreet \
     cage gtkgreet gtklock wlopm \
-    SwayNotificationCenter wlogout wob \
+    SwayNotificationCenter wob fuzzel \
     adw-gtk3-theme NetworkManager-tui playerctl \
     cliphist \
     ibm-plex-sans-fonts ibm-plex-serif-fonts ibm-plex-mono-fonts \
@@ -42,12 +43,13 @@ python3 /ctx/gen-keys.py --check --root /ctx
 cp -avf /ctx/system_files/. /
 chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /usr/libexec/luks-disable-tpm2-autounlock.sh \
     /usr/libexec/case-os/osd /usr/libexec/case-os/lock /usr/libexec/case-os/power-menu \
-    /usr/libexec/case-os/tpm-enroll /usr/libexec/case-os/mango-ipc /usr/libexec/case-os/keys-picker
+    /usr/libexec/case-os/tpm-enroll /usr/libexec/case-os/mango-ipc /usr/libexec/case-os/keys-picker \
+    /usr/libexec/case-os/clip-picker /usr/libexec/case-os/window-picker /usr/libexec/case-os/wifi-picker
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css
 
 # Every file a config here points at must exist, or the screen it draws comes up broken.
 for f in /usr/share/backgrounds/case-os/default.png /etc/xdg/swaync/style-upstream.css \
-         /usr/share/wlogout/icons/{lock,logout,suspend,reboot,shutdown}.png \
+         /etc/xdg/fuzzel/fuzzel.ini /etc/xdg/wlr-which-key/config.yaml \
          "/usr/share/ghostty/themes/Dark Modern HC" /usr/libexec/lxqt-policykit-agent; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done

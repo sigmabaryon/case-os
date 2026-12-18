@@ -1,0 +1,5 @@
+#!/bin/sh
+# Clipboard history picker via cliphist + fuzzel.
+set -eu
+sel=$(cliphist list | fuzzel --dmenu --prompt="clipboard > " --width=64 --lines=12 || true)
+[ -n "$sel" ] && printf '%s\n' "$sel" | cliphist decode | wl-copy

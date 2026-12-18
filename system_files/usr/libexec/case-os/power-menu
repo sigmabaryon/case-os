@@ -1,20 +1,18 @@
 #!/bin/sh
-# wlogout as a row of square-ish buttons in the middle of the screen. Its margins are pixels, so
-# they are worked out from the focused-or-first output's logical size instead of being fixed.
-eval "$(wlr-randr --json 2>/dev/null | python3 -c '
-import json, sys
-try:
-    outs = [o for o in json.load(sys.stdin) if o.get("enabled")]
-    o = outs[0]
-    m = next(m for m in o["modes"] if m.get("current"))
-    s = o.get("scale") or 1
-    w, h = int(m["width"] / s), int(m["height"] / s)
-    if o.get("transform") in ("90", "270", "flipped-90", "flipped-270"):
-        w, h = h, w
-except Exception:
-    w, h = 1920, 1080
-side = max(40, (w - 5 * 190) // 2)
-top = max(40, (h - 200) // 2)
-print(f"side={side} top={top}")
-')"
-exec wlogout -p layer-shell -b 5 -c 12 -L "$side" -R "$side" -T "$top" -B "$top"
+# Power menu via fuzzel (replaces wlogout for a consistent keyboard-first UX).
+set -eu
+choice=$(printf '%s\n' \
+    "Lock" \
+    "Suspend" \
+    "Log out" \
+    "Reboot" \
+    "Power off" \
+    | fuzzel --dmenu --prompt="power > " --width=26 --lines=5 || true)
+
+case "$choice" in
+    "Lock")      exec /usr/libexec/case-os/lock ;;
+    "Suspend")   exec systemctl suspend ;;
+    "Log out")   exec /usr/libexec/case-os/mango-ipc dispatch quit ;;
+    "Reboot")    exec systemctl reboot ;;
+    "Power off") exec systemctl poweroff ;;
+esac

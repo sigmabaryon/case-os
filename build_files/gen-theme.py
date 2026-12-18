@@ -301,6 +301,40 @@ bar_color = {hex_bare(c['accent'])}ff
 """
 
 
+def render_fuzzel(pal, c) -> str:
+    return f"""# {pal['name']} config for fuzzel (launcher, clipboard, windows, power, Wi-Fi, keys).
+# {GENERATED}
+[main]
+font=IBM Plex Sans:size=12
+icon-theme=Adwaita
+icons-enabled=yes
+prompt="> "
+width=44
+lines=10
+horizontal-pad=16
+vertical-pad=12
+inner-pad=8
+line-height=22
+
+[colors]
+background={hex_bare(c['bg_dark'])}f5
+text={hex_bare(c['fg'])}ff
+prompt={hex_bare(c['accent_fg'])}ff
+placeholder={hex_bare(c['muted'])}ff
+input={hex_bare(c['fg_bright'])}ff
+match={hex_bare(c['accent_fg'])}ff
+selection={hex_bare(c['bg_list_active'])}ff
+selection-text={hex_bare(c['fg_bright'])}ff
+selection-match={hex_bare(c['accent_fg'])}ff
+counter={hex_bare(c['muted'])}ff
+border={hex_bare(c['border'])}ff
+
+[border]
+width=1
+radius=10
+"""
+
+
 def targets(pal, c):
     return {
         "system_files/usr/share/ghostty/themes/Dark Modern HC": render_ghostty(pal, c),
@@ -309,7 +343,7 @@ def targets(pal, c):
         "system_files/etc/xdg/swaync/style.css": render_swaync(pal, c),
         "system_files/etc/xdg/gtklock/colors.css": render_gtk_colors(pal, c, "gtklock"),
         "system_files/etc/greetd/colors.css": render_gtk_colors(pal, c, "gtkgreet"),
-        "system_files/etc/wlogout/colors.css": render_gtk_colors(pal, c, "wlogout"),
+        "system_files/etc/xdg/fuzzel/fuzzel.ini": render_fuzzel(pal, c),
         "system_files/etc/xdg/wob/wob.ini": render_wob(pal, c),
     }
 

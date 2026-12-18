@@ -1,0 +1,51 @@
+#!/bin/sh
+# Wi-Fi picker via nmcli + fuzzel, with nmtui fallback.
+set -eu
+
+if ! nmcli -t -f TYPE device status 2>/dev/null | grep -qx wifi; then
+    exec ghostty --class=org.case_os.popup --title="Network" -e nmtui
+fi
+
+list=$(nmcli -t -f IN-USE,SIGNAL,SECURITY,SSID device wifi list --rescan auto 2>/dev/null \
+    | awk -F: '$4 != "" && !seen[$4]++ {
+        mark = ($1 == "*" ? "* " : "  ");
+        sec = ($3 == "" || $3 == "--" ? "open" : $3);
+        printf "%s%3s%%  %-12s  %s\n", mark, $2, sec, $4
+    }')
+
+menu=$(printf '%s\nOpen nmtui (all connections)\n' "$list" | sed '/^$/d')
+choice=$(printf '%s\n' "$menu" | fuzzel --dmenu --prompt="wifi > " --width=56 --lines=12 || true)
+[ -n "$choice" ] || exit 0
+
+if [ "$choice" = "Open nmtui (all connections)" ]; then
+    exec ghostty --class=org.case_os.popup --title="Network" -e nmtui
+fi
+
+ssid=$(printf '%s\n' "$choice" | sed -E 's/^.{2}[ 0-9]{3}%  .{12}  //')
+[ -n "$ssid" ] || exit 0
+
+if nmcli -t -f NAME connection show | grep -Fxq "$ssid"; then
+    if nmcli connection up "$ssid" >/dev/null 2>&1; then
+        notify-send "Wi-Fi" "Connected to $ssid"
+    else
+        notify-send -u critical "Wi-Fi" "Failed to connect to $ssid"
+    fi
+    exit 0
+fi
+
+sec=$(printf '%s\n' "$choice" | awk '{ print $3 }')
+if [ "$sec" != "open" ]; then
+    pass=$(fuzzel --dmenu --password --prompt="passphrase ($ssid) > " --width=48 --lines=0 || true)
+    [ -n "$pass" ] || exit 0
+    if nmcli device wifi connect "$ssid" password "$pass" >/dev/null 2>&1; then
+        notify-send "Wi-Fi" "Connected to $ssid"
+    else
+        notify-send -u critical "Wi-Fi" "Failed to connect to $ssid"
+    fi
+else
+    if nmcli device wifi connect "$ssid" >/dev/null 2>&1; then
+        notify-send "Wi-Fi" "Connected to $ssid"
+    else
+        notify-send -u critical "Wi-Fi" "Failed to connect to $ssid"
+    fi
+fi

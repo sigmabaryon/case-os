@@ -37,7 +37,7 @@ def main():
     text = format_rows(active_mod())
     # Read-only cheatsheet: selecting or pressing Escape simply closes the popup.
     subprocess.run(
-        ["rofi", "-dmenu", "-i", "-p", "keys", "-theme", "/etc/mango/rofi.rasi"],
+        ["fuzzel", "--dmenu", "--prompt=keys > ", "--width=78", "--lines=18"],
         input=text,
         text=True,
         check=False,

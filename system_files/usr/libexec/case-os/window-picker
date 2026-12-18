@@ -1,0 +1,41 @@
+#!/usr/bin/env python3
+"""Window switcher using MangoWC 0.19.8 JSON IPC and fuzzel."""
+
+import json
+import subprocess
+import sys
+
+
+def main():
+    raw = subprocess.check_output(["/usr/libexec/case-os/mango-ipc", "get", "all-clients"], text=True)
+    data = json.loads(raw)
+    clients = data.get("clients", [])
+    if not clients:
+        return
+
+    lines = []
+    for c in clients:
+        tags = ",".join(str(t) for t in c.get("tags", [])) or "-"
+        appid = c.get("appid") or "window"
+        title = (c.get("title") or "").replace("\n", " ")
+        mark = "*" if c.get("is_focused") else " "
+        lines.append(f"{mark} [{tags}] {appid} — {title}")
+
+    proc = subprocess.run(
+        ["fuzzel", "--dmenu", "--index", "--prompt=windows > ", "--width=68", "--lines=12"],
+        input="\n".join(lines) + "\n",
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    choice = proc.stdout.strip()
+    if not choice.isdigit():
+        return
+    idx = int(choice)
+    if 0 <= idx < len(clients):
+        cid = clients[idx]["id"]
+        subprocess.run(["/usr/libexec/case-os/mango-ipc", "dispatch", "focusid", str(cid)], check=False)
+
+
+if __name__ == "__main__":
+    main()

@@ -38,6 +38,7 @@ $mod+d a f	Files (Thunar)	Leader → Apps
 $mod+d a o	1Password	Leader → Apps
 $mod+d b	Bluetooth	Leader
 $mod+d n	Network (nmtui)	Leader
+$mod+d W	Wi-Fi picker	Leader
 $mod+d x	Notifications	Leader
 $mod+d w	Window list	Leader
 $mod+d c	Clipboard history	Leader

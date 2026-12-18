@@ -83,7 +83,7 @@ group = "Apps"
 [[default]]
 mods = "$mod"
 key = "space"
-action = "spawn,rofi -show drun -theme /etc/mango/rofi.rasi"
+action = "spawn,fuzzel"
 desc = "Application launcher"
 group = "Apps"
 
@@ -345,7 +345,7 @@ group = "System"
 [[default]]
 mods = "$mod"
 key = "v"
-action = "spawn_shell,cliphist list | rofi -dmenu -theme /etc/mango/rofi.rasi | cliphist decode | wl-copy"
+action = "spawn,/usr/libexec/case-os/clip-picker"
 desc = "Clipboard history"
 group = "System"
 
@@ -392,6 +392,11 @@ desc = "Network (nmtui)"
 cmd = "ghostty --class=org.case_os.popup -e nmtui"
 
 [[leader]]
+key = "W"
+desc = "Wi-Fi picker"
+cmd = "/usr/libexec/case-os/wifi-picker"
+
+[[leader]]
 key = "x"
 desc = "Notifications"
 cmd = "swaync-client -t -sw"
@@ -399,17 +404,17 @@ cmd = "swaync-client -t -sw"
 [[leader]]
 key = "w"
 desc = "Window list"
-cmd = "rofi -show window -theme /etc/mango/rofi.rasi"
+cmd = "/usr/libexec/case-os/window-picker"
 
 [[leader]]
 key = "c"
 desc = "Clipboard history"
-cmd = "sh -c 'cliphist list | rofi -dmenu -theme /etc/mango/rofi.rasi | cliphist decode | wl-copy'"
+cmd = "/usr/libexec/case-os/clip-picker"
 
 [[leader]]
 key = "space"
 desc = "Application launcher"
-cmd = "rofi -show drun -theme /etc/mango/rofi.rasi"
+cmd = "fuzzel"
 
 [[leader]]
 key = "r"
