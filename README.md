@@ -19,6 +19,7 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Screenshots | `grim`, `slurp`, `swappy`, `/usr/libexec/case-os/color-picker` | Region, focused-window (via MangoWC IPC) and full-screen captures annotated in `swappy`, plus a zero-dependency colour picker (`slurp -p` + `grim` PPM + `wl-copy` + swatch notification) instead of `hyprpicker` so the Hyprland stack stays out of the image. |
 | Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The palette in `theme/dark-modern-hc.toml` is a copy of `~/Projects/case-osuse/theme/dark-modern-hc.toml`, so change both together. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
 | Apps | 1Password, Zen, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zen is installed from Flathub by `case-os-flatpaks.service` on the first boot with a network, and is the default browser. Firefox is removed. |
+| Tooling and updates | `/usr/bin/case-os`, `case-os-stage-updates.timer`, `xdg-desktop-portal-{wlr,gtk}`, `10-composefs.conf` | `case-os` CLI (`update`, `rollback`, `status`, `keys`, read-only `tpm`, `doctor`); daily update staging (`bootc upgrade --quiet`, never `--apply`/auto-reboot); `xdg-desktop-portal-wlr` configured with `fuzzel --dmenu` for screen sharing in Zen; `systemd-remount-fs.service` drop-in (`ConditionPathIsReadWrite=/`) skipping remount on read-only composefs roots. |
 | Network and containers | `tailscale`, `moby-engine`, `docker-compose` | All from Fedora's repositories. |
 
 ### Why this base and not the others
@@ -140,9 +141,10 @@ What it has shown, on 2026-12-18, with Secure Boot on and SELinux enforcing thro
 
 What it has not shown: the ISO (the VM installs by kickstart instead), real graphics (the VM
 renders in software, which `vm/ks.cfg` has to allow), suspend, or anything about the laptop's
-hardware. Two things seen and not explained: `systemd-remount-fs.service` fails on every boot,
-and the enrolment script cannot read back which key slot it used, so it skips marking the slot
-preferred.
+hardware. `systemd-remount-fs.service` previously failed on every boot because Anaconda writes a
+`btrfs` `/` line into `/etc/fstab` while composefs mounts `/` as a read-only overlay; the
+`10-composefs.conf` drop-in (`ConditionPathIsReadWrite=/`) skips it cleanly while
+`ostree-remount.service` handles `/sysroot`, `/etc` and `/var`.
 
 ## Install
 
@@ -169,9 +171,15 @@ machine that should ask for a PIN at every boot, like a laptop, creates that fil
 ## Update and roll back
 
 ```sh
-sudo bootc upgrade      # fetch the newest build; takes effect on the next boot
-sudo bootc rollback     # boot the previous image again
+case-os update          # stage the newest build (never reboots); or: sudo bootc upgrade
+case-os rollback        # queue the previous image for next boot
+case-os status          # booted/staged image, kernel, Secure Boot, SELinux, timer
+case-os keys [filter]   # print generated keybindings
+case-os tpm             # read-only LUKS + TPM seal state
+case-os doctor          # failed units, AVC denials since boot, portals, update timer
 ```
+`case-os-stage-updates.timer` stages updates daily with `bootc upgrade --quiet` without ever
+rebooting (both `bootc-fetch-apply-updates.timer` and `rpm-ostreed-automatic.timer` stay disabled).
 
 ## Not in the image yet
 

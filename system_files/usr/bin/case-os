@@ -1,0 +1,206 @@
+#!/bin/bash
+# case-os management CLI (in the spirit of Universal Blue's ujust).
+#   case-os update [--check]   stage the latest image (never reboots)
+#   case-os rollback           queue the previous image for next boot
+#   case-os status             image, kernel, Secure Boot, SELinux, failed units, update timer
+#   case-os keys [filter]      print generated keybindings (respects /etc/mango/local.conf)
+#   case-os tpm                read-only LUKS + TPM seal state
+#   case-os doctor             health check: failed units, AVC denials since boot, portals, timer
+set -euo pipefail
+
+usage() {
+    cat <<'EOF'
+Usage: case-os <command> [args]
+
+Commands:
+  update [--check]   Stage the latest image with bootc upgrade (never reboots)
+  rollback           Queue the previous image with bootc rollback
+  status             Show booted/staged image, kernel, Secure Boot, SELinux, timer
+  keys [filter]      Print generated keybindings (optionally filtered)
+  tpm                Inspect LUKS + TPM seal state (read-only)
+  doctor             Check failed units, SELinux AVCs since boot, portals, and update timer
+EOF
+}
+
+run_root() {
+    if [[ $EUID -eq 0 ]]; then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+cmd_update() {
+    if [[ ${1:-} == --check ]]; then
+        run_root bootc upgrade --check
+    else
+        run_root bootc upgrade
+        echo "Update staged (if available). Reboot manually when ready."
+    fi
+}
+
+cmd_rollback() {
+    run_root bootc rollback
+    echo "Rollback staged. Reboot manually when ready."
+}
+
+cmd_status() {
+    echo "=== Image ==="
+    bootc status --format=humanreadable 2>/dev/null || run_root bootc status
+    echo
+    echo "=== System ==="
+    printf "Kernel:      %s\n" "$(uname -r)"
+    printf "SELinux:     %s\n" "$(getenforce 2>/dev/null || echo unknown)"
+    printf "Secure Boot: %s\n" "$(mokutil --sb-state 2>/dev/null | tr '\n' ' ' || echo unknown)"
+    failed=$(systemctl --failed --no-legend --plain | wc -l)
+    printf "Failed:      %s system unit(s)\n" "$failed"
+    timer_next=$(systemctl show -p NextElapseUSecRealtime --value case-os-stage-updates.timer 2>/dev/null || true)
+    timer_state=$(systemctl is-enabled case-os-stage-updates.timer 2>/dev/null || echo disabled)
+    printf "Updates:     case-os-stage-updates.timer (%s; next: %s)\n" "$timer_state" "${timer_next:-n/a}"
+}
+
+cmd_keys() {
+    python3 - "${1:-}" <<'PY'
+import re, sys
+from pathlib import Path
+
+filt = (sys.argv[1] if len(sys.argv) > 1 else "").lower()
+mod = "Super"
+local = Path("/etc/mango/local.conf")
+if local.exists():
+    for line in local.read_text(encoding="utf-8", errors="ignore").splitlines():
+        m = re.match(r"^\s*var\s*=\s*mod\s*,\s*(\S+)", line)
+        if m:
+            val = m.group(1).strip().upper()
+            mod = {"ALT": "Alt", "SUPER": "Super", "CTRL": "Ctrl"}.get(val, val.title())
+
+rows = []
+for line in Path("/usr/share/case-os/keys.tsv").read_text(encoding="utf-8").splitlines():
+    if not line or line.startswith("#"):
+        continue
+    parts = line.split("\t")
+    if len(parts) < 3:
+        continue
+    chord = parts[0].replace("$mod", mod)
+    if filt and filt not in f"{chord} {parts[1]} {parts[2]}".lower():
+        continue
+    rows.append((chord, parts[1], parts[2]))
+
+if not rows:
+    sys.exit(0)
+wc = max(len(r[0]) for r in rows)
+wd = max(len(r[1]) for r in rows)
+for c, d, g in rows:
+    print(f"{c:<{wc}}  {d:<{wd}}  [{g}]")
+PY
+}
+
+cmd_tpm() {
+    echo "=== TPM / LUKS Seal State (read-only) ==="
+    printf "Secure Boot: %s\n" "$(mokutil --sb-state 2>/dev/null | tr '\n' ' ' || echo unknown)"
+    if [[ -e /etc/case-os/no-tpm-unlock ]]; then
+        echo "Auto-enroll: disabled (/etc/case-os/no-tpm-unlock exists)"
+    else
+        echo "Auto-enroll: enabled (case-os-tpm-enroll.service)"
+    fi
+    enroll_state=$(systemctl show -p Result,ActiveState,SubState --value case-os-tpm-enroll.service 2>/dev/null | tr '\n' ' ')
+    printf "Enroll unit: %s\n" "${enroll_state:-unknown}"
+
+    uuid=$(xargs -n1 -a /proc/cmdline | sed -n 's/^rd\.luks\.uuid=\(luks-\)\{0,1\}//p' | head -1)
+    if [[ -z $uuid ]]; then
+        echo "Root LUKS:   not encrypted (no rd.luks.uuid on kernel command line)"
+        return 0
+    fi
+    dev="/dev/disk/by-uuid/$uuid"
+    printf "Root LUKS:   %s\n" "$dev"
+    run_root cryptsetup luksDump --dump-json-metadata "$dev" | python3 -c '
+import json, sys
+meta = json.load(sys.stdin)
+tokens = [t for t in meta.get("tokens", {}).values() if t.get("type") == "systemd-tpm2"]
+if not tokens:
+    print("TPM2 tokens: none enrolled")
+else:
+    for i, t in enumerate(tokens):
+        slots = ",".join(t.get("keyslots", []))
+        pcrs = ",".join(str(p) for p in t.get("tpm2-pcrs", []))
+        pin = "yes" if t.get("tpm2-pin") else "no (TPM-only)"
+        print(f"TPM2 token {i}: keyslot={slots}  pcrs={pcrs}  pin={pin}")
+'
+}
+
+cmd_doctor() {
+    rc=0
+    echo "=== Failed systemd units (system) ==="
+    sys_failed=$(systemctl --failed --no-legend --plain)
+    if [[ -z $sys_failed ]]; then
+        echo "OK: 0 failed system units"
+    else
+        echo "$sys_failed"
+        rc=1
+    fi
+
+    if [[ -n ${XDG_RUNTIME_DIR:-} && -S ${XDG_RUNTIME_DIR}/systemd/private ]]; then
+        echo
+        echo "=== Failed systemd units (user) ==="
+        usr_failed=$(systemctl --user --failed --no-legend --plain || true)
+        if [[ -z $usr_failed ]]; then
+            echo "OK: 0 failed user units"
+        else
+            echo "$usr_failed"
+            rc=1
+        fi
+    fi
+
+    echo
+    echo "=== SELinux ==="
+    mode=$(getenforce 2>/dev/null || echo unknown)
+    echo "Mode: $mode"
+    [[ $mode == Enforcing ]] || rc=1
+    avc=$(run_root ausearch -m avc -ts boot 2>&1 || true)
+    if [[ $avc == *"<no matches>"* || -z $avc ]]; then
+        echo "OK: 0 AVC denials since boot"
+    else
+        echo "$avc"
+        rc=1
+    fi
+
+    echo
+    echo "=== Portals ==="
+    if [[ -f /usr/share/xdg-desktop-portal/mango-portals.conf ]]; then
+        echo "OK: /usr/share/xdg-desktop-portal/mango-portals.conf present"
+    else
+        echo "WARN: mango-portals.conf missing"
+        rc=1
+    fi
+    if [[ -n ${XDG_RUNTIME_DIR:-} && -S ${XDG_RUNTIME_DIR}/systemd/private ]]; then
+        for u in xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk; do
+            st=$(systemctl --user is-active "$u" 2>/dev/null || true)
+            printf "  %-28s %s\n" "$u" "${st:-inactive}"
+        done
+    else
+        echo "  (run inside graphical session to inspect user portal services)"
+    fi
+
+    echo
+    echo "=== Update staging timer ==="
+    st_stage=$(systemctl is-enabled case-os-stage-updates.timer 2>/dev/null || true)
+    st_apply=$(systemctl is-enabled bootc-fetch-apply-updates.timer 2>/dev/null || true)
+    st_stage=${st_stage:-disabled}
+    st_apply=${st_apply:-disabled}
+    echo "  case-os-stage-updates.timer:       $st_stage (stages only; never reboots)"
+    echo "  bootc-fetch-apply-updates.timer:   $st_apply (must stay disabled)"
+    [[ $st_stage == enabled && $st_apply != enabled ]] || rc=1
+
+    return "$rc"
+}
+
+case "${1:-}" in
+    update)   shift; cmd_update "$@" ;;
+    rollback) cmd_rollback ;;
+    status)   cmd_status ;;
+    keys)     shift; cmd_keys "$@" ;;
+    tpm)      cmd_tpm ;;
+    doctor)   cmd_doctor ;;
+    -h|--help|"") usage ;;
+    *) echo "case-os: unknown command: $1" >&2; usage >&2; exit 2 ;;
+esac

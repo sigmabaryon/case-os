@@ -69,7 +69,8 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/tpm-enroll /usr/libexec/case-os/mango-ipc /usr/libexec/case-os/keys-picker \
     /usr/libexec/case-os/clip-picker /usr/libexec/case-os/window-picker /usr/libexec/case-os/wifi-picker \
     /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker \
-    /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent
+    /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent \
+    /usr/bin/case-os
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css
 
 # Every file a config here points at must exist, or the screen it draws comes up broken.
@@ -137,5 +138,5 @@ grep -q '^GPGKey=' /etc/flatpak/remotes.d/flathub.flatpakrepo
 
 ### Services
 # greetd.service carries Alias=display-manager.service, so enabling it makes it the login screen.
-systemctl enable greetd.service tailscaled.service docker.socket case-os-flatpaks.service case-os-tpm-enroll.service swayosd-libinput-backend.service
+systemctl enable greetd.service tailscaled.service docker.socket case-os-flatpaks.service case-os-tpm-enroll.service swayosd-libinput-backend.service case-os-stage-updates.timer
 systemctl set-default graphical.target

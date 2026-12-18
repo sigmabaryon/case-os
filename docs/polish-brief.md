@@ -55,9 +55,29 @@ Fedora 45 packages: fuzzel, wiremix, swappy, kanshi, wdisplays, papirus-icon-the
 11. **File managers (decided: yazi + Thunar).**
     - Add **yazi**. Fedora 45 doesn't package it, so install a pinned GitHub release in a build stage and check its sha256.
     - Bind it to `$mod+e`, running in the floating Ghostty popup.
-    - Ship a default config in `/etc/skel` or yazi's system config path. Check in the VM that image previews render in Ghostty.
+    - Install yazi's preview tools from Fedora: `file`, `ffmpeg-free`, `7zip`, `jq`, `poppler-utils`, `fd-find`, `ripgrep`, `fzf`, `zoxide`, `ImageMagick`, `wl-clipboard`. Check each with dnf first and skip any that aren't packaged.
+    - Ship **no yazi config**, neither in the image nor in `/etc/skel`. It comes from the dotfiles (`yazi/` in case-osuse). Check in the VM that yazi starts and previews an image with its default config.
     - Keep Thunar as the graphical fallback on `$mod+Shift+e`.
     - Make sure the which-key menu, the keys cheatsheet and the README all list both.
+12. **External monitor brightness (ddcutil).**
+    - Install Fedora's `ddcutil` (3.0.2). It needs no setup: it loads `i2c-dev` through `modules-load.d`, and its udev rule tags the GPU's I²C buses `uaccess`, so the logged-in user can use them. Do not add an i2c group, and do not use the out-of-tree `ddcci` kernel driver, which would break with Secure Boot.
+    - Extend `/usr/libexec/case-os/osd brightness up|down` to act on the **focused output**:
+      - An internal panel (`eDP-*`) keeps the current backlight path.
+      - Any other output goes through ddcutil, changing VCP 0x10 by ±5.
+    - Map an output to its bus once, with `ddcutil detect --terse`; its `DRM connector: cardN-DP-1` line names the output. Cache the mapping in `$XDG_RUNTIME_DIR`. Redo the detection only when a lookup misses, because detection takes about a second.
+    - Make each call fast: `--bus N --noverify`, plus a lower `--sleep-multiplier` if the monitor tolerates it.
+    - Coalesce held-key repeats: write the target value to a file and have a single worker apply only the newest value, so a held key never queues up I²C writes.
+    - Show the result in the SwayOSD popup (its custom-progress mode, if this version has one).
+    - Add `$mod+d d b` / `B` (brightness up/down on the focused monitor), because desktop keyboards have no brightness keys.
+    - The VM has no DDC bus. Check there only that internal-panel brightness still works and that an external output fails quietly. Write down that real monitors are untested.
+13. **Easy screen scaling.** MangoWC already re-applies `monitor_rule` lines on every hotplug, matched by make, model and serial. It also reloads itself whenever a sourced file changes (`auto_reload_config=1`, documented in 0.19.8's `docs/configuration/miscellaneous.md`). So the user-owned file *is* the setting. Do not add kanshi or wdisplays.
+    - Add `source_optional=~/.config/mango/monitors.conf` to the key/config source, after `local.conf`.
+    - Add `/usr/libexec/case-os/display`, a fuzzel picker opened with `$mod+d d s`. It applies to the focused output and offers scale 1, 1.25, 1.5, 1.75 and 2, marking a suggested value worked out from the EDID physical size in `wlr-randr --json` (aim for about 110 logical PPI, rounded to 0.25).
+    - Choosing a scale rewrites that monitor's single `monitor_rule` line in `monitors.conf`. Keep the line's other fields. Match on make, model and serial rather than the connector name, so a monitor keeps its scale whichever port it is plugged into.
+    - The same picker also offers "place left / right / above the other monitor", which writes `x`/`y`. Positions are never negative (XWayland's click bug, documented in `monitors.md`).
+    - First check in the VM that a `monitor_rule` with only matching fields plus `scale` keeps the monitor's preferred mode. If it doesn't, write the current width, height and refresh into the line too.
+    - Check whether anything in the image runs under XWayland at a fractional scale (`xlsclients` while 1Password is open). If it does, fix that app to run natively on Wayland rather than changing `xwayland_ignore_scale`.
+    - List the new keys in the which-key menu (a `d` display group under the leader), the generated cheatsheet and the README.
 
 Prefer, in order: a Fedora package, then an official or long-lived COPR (disable it again after installing, as `build.sh` does for Ghostty), then a pinned upstream release built or fetched in a separate Containerfile stage and verified by checksum. Never `curl | sh`. Every package you add, remove or build must be listed in the README with one line on why.
 
