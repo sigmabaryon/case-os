@@ -6,7 +6,7 @@
 swaybg -m fill -i /usr/share/backgrounds/case-os/default.png &
 waybar &
 swaync &                              # notifications and the notification centre
-/usr/libexec/case-os/osd daemon &     # the volume and brightness bar
+swayosd-server &                      # volume, brightness and caps-lock OSD
 /usr/libexec/lxqt-policykit-agent &
 nm-applet --indicator &               # network menu in the tray
 wl-paste --watch cliphist store &

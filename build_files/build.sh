@@ -15,7 +15,7 @@ dnf5 install -y --setopt=install_weak_deps=False \
     mango \
     greetd greetd-selinux tuigreet \
     cage gtkgreet gtklock wlopm \
-    SwayNotificationCenter wob fuzzel wiremix \
+    SwayNotificationCenter fuzzel wiremix \
     adw-gtk3-theme NetworkManager-tui playerctl \
     cliphist \
     ibm-plex-sans-fonts ibm-plex-serif-fonts ibm-plex-mono-fonts \
@@ -29,6 +29,28 @@ dnf5 install -y --setopt=install_weak_deps=False \
 dnf5 -y copr enable scottames/ghostty
 dnf5 -y install ghostty
 dnf5 -y copr disable scottames/ghostty
+
+### SwayOSD, from the upstream author's COPR (replaces wob; adds icons and caps-lock feedback).
+dnf5 -y copr enable erikreider/swayosd
+dnf5 -y install --setopt=install_weak_deps=False swayosd
+dnf5 -y copr disable erikreider/swayosd
+# Remove stray source/spec files that the COPR RPM drops into / so bootc container lint passes.
+rm -f /SwayOSD-*.tar.gz /swayosd.rpkg.spec
+# The COPR RPM omits SwayOSD's custom symbolic icon names; map them to Adwaita's symbolic SVGs.
+icondir=/usr/share/icons/Adwaita/symbolic/status
+for lvl in high medium low muted overamplified; do
+    ln -sf "audio-volume-${lvl}-symbolic.svg" "$icondir/sink-volume-${lvl}-symbolic.svg"
+done
+for lvl in high medium low muted; do
+    ln -sf "microphone-sensitivity-${lvl}-symbolic.svg" "$icondir/source-volume-${lvl}-symbolic.svg"
+done
+for key in caps num scroll; do
+    ln -sf "changes-prevent-symbolic.svg" "$icondir/${key}-lock-symbolic.svg"
+done
+for lvl in high medium off; do
+    ln -sf "keyboard-brightness-symbolic.svg" "$icondir/keyboard-brightness-${lvl}-symbolic.svg"
+done
+gtk-update-icon-cache -f /usr/share/icons/Adwaita
 
 # swaync's own stylesheet is kept under another name before system_files/ replaces style.css:
 # ours imports it and only changes the colours, so its layout rules stay upstream's.
@@ -112,5 +134,5 @@ grep -q '^GPGKey=' /etc/flatpak/remotes.d/flathub.flatpakrepo
 
 ### Services
 # greetd.service carries Alias=display-manager.service, so enabling it makes it the login screen.
-systemctl enable greetd.service tailscaled.service docker.socket case-os-flatpaks.service case-os-tpm-enroll.service
+systemctl enable greetd.service tailscaled.service docker.socket case-os-flatpaks.service case-os-tpm-enroll.service swayosd-libinput-backend.service
 systemctl set-default graphical.target

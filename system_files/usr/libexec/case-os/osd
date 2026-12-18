@@ -1,34 +1,22 @@
 #!/bin/sh
-# Volume and brightness keys, with the new level shown as a bar by wob.
-#   osd daemon                     start wob reading the session's pipe (from the session autostart)
-#   osd volume up|down|mute        osd mic       osd brightness up|down
-pipe="${XDG_RUNTIME_DIR:?}/wob.pipe"
-case "$1" in
-daemon)
-    rm -f "$pipe"; mkfifo "$pipe"
-    # tail -f keeps the pipe open, so wob does not exit after the first value. wob does not look in
-    # /etc/xdg on its own, so the system config is named unless the user has one.
-    cfg=/etc/xdg/wob/wob.ini
-    [ -f "${XDG_CONFIG_HOME:-$HOME/.config}/wob/wob.ini" ] && cfg="${XDG_CONFIG_HOME:-$HOME/.config}/wob/wob.ini"
-    exec sh -c "tail -f '$pipe' | wob -c '$cfg'" ;;
+# Volume, microphone, brightness, and lock-key OSD via SwayOSD.
+#   osd volume up|down|mute    osd mic    osd brightness up|down    osd capslock
+case "${1:-}" in
 volume)
-    case "$2" in
-    up)   wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+ ;;
-    down) wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%- ;;
-    mute) wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle ;;
-    esac
-    out=$(wpctl get-volume @DEFAULT_AUDIO_SINK@)          # "Volume: 0.45" or "Volume: 0.45 [MUTED]"
-    case "$out" in *MUTED*) level=0 ;; *) level=$(echo "$out" | awk '{ printf "%d", $2 * 100 }') ;; esac ;;
+    case "${2:-}" in
+    up)   exec swayosd-client --output-volume +5 --max-volume 100 ;;
+    down) exec swayosd-client --output-volume -5 --max-volume 100 ;;
+    mute) exec swayosd-client --output-volume mute-toggle ;;
+    esac ;;
 mic)
-    exec wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle ;;
+    exec swayosd-client --input-volume mute-toggle ;;
 brightness)
-    case "$2" in
-    up)   brightnessctl -q set 5%+ ;;
-    down) brightnessctl -q set 5%- ;;
-    esac
-    level=$(brightnessctl -m | cut -d, -f4 | tr -d %) ;;
-*)  echo "usage: osd daemon | volume up|down|mute | mic | brightness up|down" >&2; exit 2 ;;
+    case "${2:-}" in
+    up)   exec swayosd-client --brightness +5 ;;
+    down) exec swayosd-client --brightness -5 ;;
+    esac ;;
+capslock)
+    exec swayosd-client --caps-lock ;;
 esac
-# A pipe with no reader blocks the writer, so a missing daemon costs a second, never a hang.
-[ -p "$pipe" ] && [ -n "$level" ] && timeout 1 sh -c "echo $level > '$pipe'"
-exit 0
+echo "usage: osd volume up|down|mute | mic | brightness up|down | capslock" >&2
+exit 2

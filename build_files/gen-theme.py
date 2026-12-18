@@ -283,21 +283,55 @@ def render_swaync(pal, c) -> str:
 """
 
 
-def render_wob(pal, c) -> str:
-    return f"""# Volume and brightness bar, fed by /usr/libexec/case-os/osd. Colours are RRGGBBAA.
-# {GENERATED}
-timeout = 1200
-max = 100
-width = 320
-height = 34
-border_offset = 0
-border_size = 1
-bar_padding = 6
-anchor = bottom
-margin = 96
-background_color = {hex_bare(c['bg_dark'])}ee
-border_color = {hex_bare(c['border'])}ff
-bar_color = {hex_bare(c['accent'])}ff
+def render_swayosd(pal, c) -> str:
+    return f"""/* {pal['name']} stylesheet for SwayOSD. */
+/* {GENERATED} */
+window#osd {{
+  padding: 12px 20px;
+  border-radius: 12px;
+  border: 1px solid {c['border']};
+  background: {rgba_css(c['bg_dark'], 0.94)};
+}}
+
+window#osd #container {{
+  margin: 0;
+  padding: 0;
+}}
+
+window#osd image,
+window#osd label {{
+  color: {c['fg']};
+  font-family: "IBM Plex Sans", "BlexMono Nerd Font";
+  font-size: 13px;
+  font-weight: 500;
+}}
+
+window#osd progressbar:disabled,
+window#osd image:disabled {{
+  opacity: 0.45;
+}}
+
+window#osd progressbar {{
+  min-height: 8px;
+  min-width: 180px;
+  border-radius: 999px;
+  background: transparent;
+  border: none;
+}}
+
+window#osd progressbar trough {{
+  min-height: 8px;
+  border-radius: 999px;
+  border: none;
+  background: {c['bg_surface']};
+}}
+
+window#osd progressbar progress {{
+  min-height: 8px;
+  border-radius: 999px;
+  border: none;
+  background: {c['accent']};
+}}
 """
 
 
@@ -344,7 +378,7 @@ def targets(pal, c):
         "system_files/etc/xdg/gtklock/colors.css": render_gtk_colors(pal, c, "gtklock"),
         "system_files/etc/greetd/colors.css": render_gtk_colors(pal, c, "gtkgreet"),
         "system_files/etc/xdg/fuzzel/fuzzel.ini": render_fuzzel(pal, c),
-        "system_files/etc/xdg/wob/wob.ini": render_wob(pal, c),
+        "system_files/etc/xdg/swayosd/style.css": render_swayosd(pal, c),
     }
 
 

@@ -1,0 +1,5 @@
+[server]
+style = "/etc/xdg/swayosd/style.css"
+top_margin = 0.85
+show_percentage = true
+max_volume = 100
