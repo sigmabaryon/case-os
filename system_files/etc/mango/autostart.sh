@@ -5,7 +5,7 @@
 
 swaybg -m fill -i /usr/share/backgrounds/case-os/default.png &
 waybar &
-swaync &                              # notifications and the notification centre
+# swaync is not started here: Fedora's swaync.service starts it with the graphical session (build.sh).
 swayosd-server &                      # volume, brightness and caps-lock OSD
 /usr/libexec/lxqt-policykit-agent &
 nm-applet --indicator &               # network menu in the tray

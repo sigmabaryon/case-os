@@ -197,4 +197,8 @@ systemctl enable greetd.service tailscaled.service docker.socket case-os-flatpak
 systemctl preset brew-setup.service brew-update.timer brew-upgrade.timer
 # Puts the wheel users in the docker group (usr/libexec/case-os/groups).
 systemctl enable case-os-groups.service
+# swaync runs as Fedora's user unit, started with graphical-session.target (which MangoWC's
+# mango-session.target reaches) and D-Bus activated otherwise. Starting it from autostart.sh as
+# well raced the activation, and the copy that lost left swaync.service failed.
+systemctl --global enable swaync.service
 systemctl set-default graphical.target
