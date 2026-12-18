@@ -1,7 +1,8 @@
 #!/bin/bash
 # Everything this image changes relative to Fedora Sway Atomic. Every package below comes from
-# Fedora's own repositories except Ghostty and SwayOSD, which come from COPRs, and starship, yazi,
-# bluetui, wlr-which-key and the gtklock modules, which are pinned releases in Containerfile stages.
+# Fedora's own repositories except Ghostty, SwayOSD and Sunshine, which come from COPRs,
+# intel-media-driver and ffmpeg, which come from RPM Fusion, and starship, yazi, bluetui,
+# wlr-which-key and the gtklock modules, which are pinned releases in Containerfile stages.
 set -ouex pipefail
 
 ### Compositor and login screen
@@ -23,7 +24,7 @@ dnf5 install -y --setopt=install_weak_deps=False \
     greetd greetd-selinux \
     cage gtkgreet gtklock wlopm \
     SwayNotificationCenter fuzzel wiremix swappy \
-    adw-gtk3-theme NetworkManager-tui playerctl \
+    adw-gtk3-theme NetworkManager-tui playerctl libva-utils \
     cliphist \
     ddcutil \
     file ffmpeg-free 7zip jq poppler-utils fd-find ripgrep fzf zoxide ImageMagick wl-clipboard \
@@ -33,6 +34,32 @@ dnf5 install -y --setopt=install_weak_deps=False \
     tailscale \
     moby-engine docker-compose docker-buildx \
     git just
+
+### Full codecs from RPM Fusion, for remote desktop and for media in general. Fedora's
+# libva-intel-media-driver is built with H.264 and HEVC compiled out (encode and decode), and
+# Sunshine refuses a VA-API encoder without H.264; ffmpeg-free has no H.264 or HEVC decoders
+# (yazi's video previews). RPM Fusion's intel-media-driver and ffmpeg replace them, Fedora's own
+# libva stays. The swap keeps every package that linked the -free libraries (gstreamer1-plugin-libav,
+# libheif-ffmpeg, libchromaprint), which move to ffmpeg-libs; Thunar's thumbnailer (tumbler) has no
+# ffmpeg plugin here, so it is untouched. No GStreamer freeworld plugins. negativo17 (Universal
+# Blue's choice) was declined for RPM Fusion. The release packages are removed again afterwards,
+# like the COPRs below, so nothing else can ever come from RPM Fusion; a rebuild re-fetches them.
+FEDORA_RELEASE=$(rpm -E %fedora)
+dnf5 -y install \
+    "https://mirrors.rpmfusion.org/free/fedora/rpmfusion-free-release-${FEDORA_RELEASE}.noarch.rpm" \
+    "https://mirrors.rpmfusion.org/nonfree/fedora/rpmfusion-nonfree-release-${FEDORA_RELEASE}.noarch.rpm"
+dnf5 -y swap libva-intel-media-driver intel-media-driver
+dnf5 -y swap ffmpeg-free ffmpeg --allowerasing
+dnf5 -y remove rpmfusion-free-release rpmfusion-nonfree-release
+rpm -q intel-media-driver ffmpeg ffmpeg-libs libva
+# (Not `! cmd`: set -e ignores a negated command, so it would never stop the build.)
+if rpm -q libva-intel-media-driver || rpm -q ffmpeg-free; then echo "Fedora's codec packages are still installed" >&2; exit 1; fi
+if grep -rlis rpmfusion /etc/yum.repos.d/; then echo "an RPM Fusion repository is still configured" >&2; exit 1; fi
+# The list is captured first: grep -q stops reading at its match, and pipefail would then count
+# ffmpeg's SIGPIPE as a failure.
+decoders=$(ffmpeg -hide_banner -decoders)
+grep -qE '^ V\S* h264 ' <<<"$decoders" || { echo "ffmpeg: no h264 decoder" >&2; exit 1; }
+grep -qE '^ V\S* hevc ' <<<"$decoders" || { echo "ffmpeg: no hevc decoder" >&2; exit 1; }
 
 ### Ghostty, from the COPR the Ghostty documentation points Fedora users to. The repository is
 # switched off again so nothing else can ever be pulled from it.
@@ -63,6 +90,21 @@ done
 # the cache never looks stale: without a rebuild the links above are invisible (seen in the VM).
 gtk-update-icon-cache -f /usr/share/icons/Adwaita
 grep -q sink-volume-high /usr/share/icons/Adwaita/icon-theme.cache || { echo "icon cache lacks sink-volume" >&2; exit 1; }
+
+### Sunshine, the remote-desktop host that Moonlight connects to, from LizardByte's own COPR
+# (Fedora does not package it). Every case-os machine carries it and every one can be a host, but
+# it stays off until `case-os remote-host enable <user>`: the RPM ships no preset, so its user
+# unit is not enabled, and our drop-in in /usr/lib/systemd/user also requires /etc/case-os/remote-host.
+# The Flatpak was declined: on Wayland it captures only through the portal, which asks a chooser
+# nobody is at the host to answer.
+dnf5 -y copr enable lizardbyte/stable
+dnf5 -y install --setopt=install_weak_deps=False Sunshine
+dnf5 -y copr disable lizardbyte/stable
+# The RPM gives /usr/bin/sunshine cap_sys_admin,cap_sys_nice=p, for KMS capture. case-os captures a
+# MangoWC output through wlroots screencopy, which needs neither KMS nor CAP_SYS_ADMIN, so only
+# cap_sys_nice (encoder thread priority) is kept.
+setcap cap_sys_nice+p /usr/bin/sunshine
+[[ $(getcap /usr/bin/sunshine) == "/usr/bin/sunshine cap_sys_nice=p" ]] || { echo "sunshine: unexpected file capabilities" >&2; exit 1; }
 
 # swaync's own stylesheet is kept under another name before system_files/ replaces style.css:
 # ours imports it and only changes the colours, so its layout rules stay upstream's.
@@ -107,6 +149,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker \
     /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent \
     /usr/libexec/case-os/brightness /usr/libexec/case-os/display \
+    /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight \
     /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css
@@ -117,7 +160,9 @@ chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet
 # Print Settings stays too (system-config-printer from a terminal), as do Thunar's two extra entries.
 # xfce4-panel cannot be removed, because Thunar links its libxfce4panel, so its "Panel" entry is hidden.
 # btop's entry is a terminal app, which fuzzel has no terminal configured to open; it runs from a shell.
-for f in foot footclient foot-server system-config-printer thunar-bulk-rename thunar-settings panel-preferences btop; do
+# Sunshine's three launcher entries are hidden because `case-os remote-host` is how it is turned on,
+# and a launcher-started Sunshine would run outside its unit.
+for f in foot footclient foot-server system-config-printer thunar-bulk-rename thunar-settings panel-preferences btop dev.lizardbyte.app.Sunshine dev.lizardbyte.app.Sunshine.kwin dev.lizardbyte.app.Sunshine.terminal; do
     desktop-file-edit --set-key=NoDisplay --set-value=true "/usr/share/applications/$f.desktop"
 done
 
@@ -134,9 +179,14 @@ for f in /usr/share/backgrounds/case-os/default.png /etc/xdg/swaync/style-upstre
          "/usr/share/ghostty/themes/Dark Modern HC" /usr/libexec/lxqt-policykit-agent \
          /usr/share/homebrew.tar.zst /etc/profile.d/brew.sh \
          /usr/share/icons/Adwaita/symbolic/status/sink-volume-high-symbolic.svg \
-         /usr/share/icons/Adwaita/symbolic/status/source-volume-high-symbolic.svg; do
+         /usr/share/icons/Adwaita/symbolic/status/source-volume-high-symbolic.svg \
+         /usr/lib/firewalld/zones/tailscale.xml /usr/lib/firewalld/services/sunshine.xml \
+         /usr/share/case-os/sunshine/sunshine.conf /usr/share/case-os/sunshine/apps.json; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
+# The tailscale0 zone and the Sunshine service (system_files/usr/lib/firewalld) must load.
+firewall-offline-cmd --check-config
+[[ $(firewall-offline-cmd --get-zone-of-interface=tailscale0) == tailscale ]] || { echo "firewalld: tailscale0 is not in the tailscale zone" >&2; exit 1; }
 
 ### Theme defaults: compile the dconf system database, register the fonts.
 dconf update
@@ -174,6 +224,10 @@ set_opt gap_inner_vertical 6
 set_opt gap_outer_horizontal 8
 set_opt gap_outer_vertical 8
 cat /tmp/mango.conf /ctx/mango-keys.conf > "$cfg"
+# Touch from Moonlight's Android client on a window without wl_touch (Ghostty, most GTK3 apps)
+# becomes pointer clicks instead of being dropped; harmless on a machine with no touchscreen.
+# Not in the packaged file, so it is appended rather than set with set_opt.
+printf '\n# Touch on windows without touch support becomes pointer input.\ntouch_enable_mouse_emulation=1\n' >> "$cfg"
 
 ### 1Password, with BlueBuild's installer script unmodified. It needs /opt to be a real directory
 # inside the image, which the Containerfile arranges before this script runs.
