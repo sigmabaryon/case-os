@@ -1,0 +1,15 @@
+# System defaults for GTK and libadwaita apps, compiled into /etc/dconf/db/local by build.sh.
+# A user's own setting (gsettings set ...) still wins.
+[org/gnome/desktop/interface]
+color-scheme='prefer-dark'
+gtk-theme='adw-gtk3-dark'
+icon-theme='Adwaita'
+cursor-theme='Adwaita'
+cursor-size=24
+font-name='IBM Plex Sans 11'
+document-font-name='IBM Plex Sans 11'
+monospace-font-name='BlexMono Nerd Font 11'
+clock-format='24h'
+
+[org/gnome/desktop/wm/preferences]
+button-layout=''

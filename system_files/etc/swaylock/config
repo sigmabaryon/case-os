@@ -1,0 +1,24 @@
+# Lock screen. swaylock's default is a blank flat colour with nothing on it until a key is
+# pressed, which reads as a dead screen. This keeps the ring visible while idle, in the bar's palette.
+color=181818
+indicator-idle-visible
+show-failed-attempts
+font=IBM Plex Sans
+indicator-radius=70
+indicator-thickness=6
+inside-color=1f1f1f
+inside-clear-color=1f1f1f
+inside-ver-color=1f1f1f
+inside-wrong-color=1f1f1f
+ring-color=7f7f7f
+ring-clear-color=cb8a08
+ring-ver-color=0078d4
+ring-wrong-color=ff5553
+key-hl-color=0078d4
+bs-hl-color=cb8a08
+line-uses-inside
+separator-color=00000000
+text-color=d4d4d4
+text-clear-color=d4d4d4
+text-ver-color=d4d4d4
+text-wrong-color=ff5553

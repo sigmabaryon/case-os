@@ -1,0 +1,5 @@
+{ "label" : "lock",     "action" : "/usr/libexec/case-os/lock",       "text" : "Lock",      "keybind" : "l" }
+{ "label" : "logout",   "action" : "loginctl terminate-session $XDG_SESSION_ID","text" : "Log out",   "keybind" : "e" }
+{ "label" : "suspend",  "action" : "systemctl suspend",                "text" : "Suspend",   "keybind" : "s" }
+{ "label" : "reboot",   "action" : "systemctl reboot",                 "text" : "Reboot",    "keybind" : "r" }
+{ "label" : "shutdown", "action" : "systemctl poweroff",               "text" : "Power off", "keybind" : "o" }

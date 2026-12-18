@@ -1,0 +1,10 @@
+# QEMU in a container, for a host that has docker and KVM but no virtualisation packages.
+# Nothing is installed on the host; deleting the image and .build/vm/ removes every trace.
+FROM quay.io/fedora/fedora:45
+RUN dnf5 install -y --setopt=install_weak_deps=False \
+        qemu-system-x86-core qemu-img qemu-device-display-virtio-vga qemu-device-display-virtio-gpu \
+        edk2-ovmf swtpm swtpm-tools cpio gzip curl socat ImageMagick python3 \
+        qemu-ui-gtk qemu-ui-opengl qemu-device-display-virtio-vga-gl qemu-device-display-virtio-gpu-gl \
+        qemu-ui-spice-core qemu-char-spice qemu-audio-spice \
+        mesa-dri-drivers mesa-libEGL mesa-libgbm adwaita-icon-theme wayland-utils dejavu-sans-fonts \
+    && dnf5 clean all

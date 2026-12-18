@@ -1,0 +1,11 @@
+/* Dark Modern HC. gtkgreet draws one centred box over the wallpaper given with -b. */
+* { font-family: "IBM Plex Sans"; font-size: 15px; }
+window { background-size: cover; background-position: center; }
+box#body { padding: 36px 44px; background-color: rgba(20, 20, 20, 0.72); border: 1px solid rgba(255, 255, 255, 0.07); border-radius: 14px; }
+label { color: #cccccc; }
+label#clock { font-size: 64px; font-weight: 300; color: #ffffff; margin-bottom: 18px; }
+entry { min-height: 34px; padding: 0 12px; color: #e5e5e5; background: rgba(31, 31, 31, 0.92); border: 1px solid #3c3c3c; border-radius: 8px; box-shadow: none; caret-color: #0078d4; }
+entry:focus { border-color: #0078d4; }
+button { padding: 4px 16px; color: #ffffff; background: #0078d4; border: none; border-radius: 8px; box-shadow: none; }
+button:hover { background: #1c94fc; }
+combobox button { color: #cccccc; background: rgba(31, 31, 31, 0.92); border: 1px solid #3c3c3c; }

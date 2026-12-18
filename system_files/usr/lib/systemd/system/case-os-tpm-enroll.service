@@ -1,0 +1,21 @@
+# Seals the root disk to the TPM on a boot where it was unlocked with the passphrase. See
+# /usr/libexec/case-os/tpm-enroll. It has to run within about 2.5 minutes of the unlock, while
+# the passphrase is still in the kernel keyring, so it runs as early as /usr is mounted.
+[Unit]
+Description=Seal the root disk's key to the TPM
+ConditionSecurity=tpm2
+ConditionPathExists=!/etc/case-os/no-tpm-unlock
+DefaultDependencies=no
+After=local-fs.target cryptsetup.target
+Before=sysinit.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/case-os/tpm-enroll
+# The kernel keyring the cached passphrase lives in is root's user keyring; this keeps the
+# service on it rather than a private session keyring.
+KeyringMode=inherit
+
+[Install]
+WantedBy=sysinit.target

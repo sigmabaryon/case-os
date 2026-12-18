@@ -1,0 +1,34 @@
+# Installer ISO settings for bootc-image-builder (type anaconda-iso).
+# Shape taken from Universal Blue's image-template (disk_config/iso-kde.toml): the variant for a
+# desktop with no first-boot wizard, so Anaconda itself creates the user and sets the timezone.
+#
+# The image is embedded in the ISO, so the install needs no network. The %post line points the
+# installed system at the registry, which is where `bootc upgrade` then looks for new builds.
+#
+# Storage is deliberately left to the installer screen: pick the disk and tick "Encrypt my data".
+# A kickstart that wiped a disk unasked would do it on whatever machine the stick is booted on.
+
+[customizations.installer.kickstart]
+contents = """
+# Boot to the graphical login. A kickstart install in the test VM came up on a console login
+# without this (Anaconda had set multi-user.target), so the ISO says it outright.
+xconfig --startxonboot
+
+%post
+bootc switch --mutate-in-place --transport registry ghcr.io/sigmabaryon/case-os:latest
+%end
+"""
+
+[customizations.installer.modules]
+enable = [
+  "org.fedoraproject.Anaconda.Modules.Storage",
+  "org.fedoraproject.Anaconda.Modules.Runtime",
+  "org.fedoraproject.Anaconda.Modules.Network",
+  "org.fedoraproject.Anaconda.Modules.Security",
+  "org.fedoraproject.Anaconda.Modules.Services",
+  "org.fedoraproject.Anaconda.Modules.Users",
+  "org.fedoraproject.Anaconda.Modules.Timezone"
+]
+disable = [
+  "org.fedoraproject.Anaconda.Modules.Subscription",
+]

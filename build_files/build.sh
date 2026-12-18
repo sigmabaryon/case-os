@@ -1,0 +1,114 @@
+#!/bin/bash
+# Everything this image changes relative to Fedora Sway Atomic. Every package below comes from
+# Fedora's own repositories except Ghostty, which Fedora does not package.
+set -ouex pipefail
+
+### Compositor and login screen
+# MangoWC replaces sway. sddm goes with it: on this base its greeter runs inside sway
+# (sddm-wayland-sway), so it cannot outlive sway. greetd + tuigreet is the login screen instead.
+dnf5 remove -y sway sway-config-fedora sway-systemd grimshot sddm sddm-wayland-sway
+# Zen (a Flatpak, installed on first boot) is the browser; swaync replaces dunst for notifications.
+dnf5 remove -y firefox firefox-langpacks dunst
+
+dnf5 install -y --setopt=install_weak_deps=False \
+    mango \
+    greetd greetd-selinux tuigreet \
+    cage gtkgreet gtklock wlopm \
+    SwayNotificationCenter wlogout wob \
+    adw-gtk3-theme NetworkManager-tui playerctl \
+    cliphist \
+    ibm-plex-sans-fonts ibm-plex-serif-fonts ibm-plex-mono-fonts \
+    chezmoi \
+    tailscale \
+    moby-engine docker-compose docker-buildx \
+    git just
+
+### Ghostty, from the COPR the Ghostty documentation points Fedora users to. The repository is
+# switched off again so nothing else can ever be pulled from it.
+dnf5 -y copr enable scottames/ghostty
+dnf5 -y install ghostty
+dnf5 -y copr disable scottames/ghostty
+
+# swaync's own stylesheet is kept under another name before system_files/ replaces style.css:
+# ours imports it and only changes the colours, so its layout rules stay upstream's.
+cp /etc/xdg/swaync/style.css /etc/xdg/swaync/style-upstream.css
+
+### Files from system_files/. Copied after the packages, so a config file of ours replaces the
+# packaged one instead of the package writing an .rpmnew beside it.
+cp -avf /ctx/system_files/. /
+chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /usr/libexec/luks-disable-tpm2-autounlock.sh \
+    /usr/libexec/case-os/osd /usr/libexec/case-os/lock /usr/libexec/case-os/power-menu \
+    /usr/libexec/case-os/tpm-enroll
+chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css
+
+# Every file a config here points at must exist, or the screen it draws comes up broken.
+for f in /usr/share/backgrounds/case-os/default.png /etc/xdg/swaync/style-upstream.css \
+         /usr/share/wlogout/icons/{lock,logout,suspend,reboot,shutdown}.png \
+         "/usr/share/ghostty/themes/Dark Modern HC" /usr/libexec/lxqt-policykit-agent; do
+    [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
+done
+
+### Theme defaults: compile the dconf system database, register the fonts.
+dconf update
+fc-cache -s
+
+### swaync: notifications in the top right, below the bar, with media controls in the centre.
+python3 - <<'PY'
+import json
+p = '/etc/xdg/swaync/config.json'
+c = json.load(open(p))
+c.update({'positionX': 'right', 'positionY': 'top', 'timeout': 6, 'timeout-low': 4,
+          'control-center-margin-top': 8, 'control-center-margin-right': 8,
+          'control-center-margin-bottom': 8, 'control-center-width': 420,
+          'notification-window-width': 420, 'widgets': ['inhibitors', 'title', 'dnd', 'mpris', 'notifications']})
+json.dump(c, open(p, 'w'), indent=2)
+PY
+
+### MangoWC's system default config: the packaged file with its keyboard binds taken out, a few
+# settings changed, and build_files/mango-keys.conf appended. Starting from the packaged file
+# keeps every other option at the name and default this version of MangoWC expects. A user's own
+# ~/.config/mango/config.conf replaces all of it.
+cfg=/etc/mango/config.conf
+grep -v -E '^bind[a-z]*=' "$cfg" > /tmp/mango.conf
+set_opt() {    # change one existing option; fail the build if upstream renamed or dropped it
+    [[ $(grep -c -E "^$1 *=" /tmp/mango.conf) -eq 1 ]] || { echo "mango option $1: expected exactly once" >&2; exit 1; }
+    sed -i -E "s|^$1 *=.*|$1=$2|" /tmp/mango.conf
+}
+# No animations: a key press shows its result at once. Thin, slightly rounded borders in the palette's colours.
+set_opt animations 0
+set_opt layer_animations 0
+set_opt border_px 2
+set_opt border_radius 8
+set_opt gap_inner_horizontal 6
+set_opt gap_inner_vertical 6
+set_opt gap_outer_horizontal 8
+set_opt gap_outer_vertical 8
+set_opt root_color 0x141414ff
+set_opt border_color 0x2b2b2bff
+set_opt focus_color 0x0078d4ff
+set_opt urgent_color 0xff5553ff
+cat /tmp/mango.conf /ctx/mango-keys.conf > "$cfg"
+
+### 1Password, with BlueBuild's installer script unmodified. It needs /opt to be a real directory
+# inside the image, which the Containerfile arranges before this script runs.
+/ctx/1password.sh
+# Two things that script does not cover, found by building with dnf in a container:
+# - The package's own scripts add its groups to /etc/group with the next free ids, 1000 to 1002
+#   here, which are the ids the first real user gets. They are removed so that the fixed ids in
+#   sysusers.d are what gets created at boot.
+# - 1Password 8.12 added a third group, for its MCP helpers. It gets a fixed id the same way.
+GID_ONEPASSWORDMCP=1700
+chgrp "$GID_ONEPASSWORDMCP" /opt/1Password/1password-mcp /opt/1Password/pam-mcp
+chmod 2755 /opt/1Password/1password-mcp /opt/1Password/pam-mcp
+echo "g onepassword-mcp $GID_ONEPASSWORDMCP" > /usr/lib/sysusers.d/onepassword-mcp.conf
+for g in onepassword onepassword-cli onepassword-mcp; do groupdel "$g"; done
+
+### Flathub as a system remote. Apps themselves are installed per user.
+mkdir -p /etc/flatpak/remotes.d
+curl -fsSL -o /etc/flatpak/remotes.d/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo
+grep -q '^GPGKey=' /etc/flatpak/remotes.d/flathub.flatpakrepo
+
+### Services
+# greetd.service carries Alias=display-manager.service, so enabling it makes it the login screen.
+systemctl enable greetd.service tailscaled.service docker.socket case-os-flatpaks.service case-os-tpm-enroll.service
+systemctl set-default graphical.target

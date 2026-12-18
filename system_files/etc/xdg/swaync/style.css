@@ -1,0 +1,37 @@
+/* The packaged stylesheet, kept as style-upstream.css by build.sh, recoloured to Dark Modern HC
+   through the variables it already defines. Importing keeps every layout rule upstream maintains. */
+@import url("style-upstream.css");
+
+:root {
+  --cc-bg: rgba(24, 24, 24, 0.97);
+  --noti-border-color: #2b2b2b;
+  --noti-bg: 31, 31, 31;
+  --noti-bg-alpha: 0.97;
+  --noti-bg-darker: #181818;
+  --noti-bg-hover: #282828;
+  --noti-bg-focus: #2b2b2b;
+  --noti-close-bg: #37373d;
+  --noti-close-bg-hover: #4a4a50;
+  --text-color: #e5e5e5;
+  --text-color-disabled: #7f7f7f;
+  --bg-selected: #0078d4;
+  --border-radius: 10px;
+  --font-size-body: 13px;
+  --font-size-summary: 14px;
+  --notification-icon-size: 48px;
+}
+@define-color cc-bg rgba(24, 24, 24, 0.97);
+@define-color noti-border-color #2b2b2b;
+@define-color noti-bg rgba(31, 31, 31, 0.97);
+@define-color noti-bg-opaque #1f1f1f;
+@define-color noti-bg-darker #181818;
+@define-color noti-bg-hover #282828;
+@define-color noti-bg-focus #2b2b2b;
+@define-color noti-close-bg #37373d;
+@define-color noti-close-bg-hover #4a4a50;
+@define-color text-color #e5e5e5;
+@define-color text-color-disabled #7f7f7f;
+@define-color bg-selected #0078d4;
+
+* { font-family: "IBM Plex Sans", "BlexMono Nerd Font"; }
+.notification-row .notification-background .notification.critical { border: 1px solid #ff5553; }

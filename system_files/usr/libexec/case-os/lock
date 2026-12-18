@@ -1,0 +1,3 @@
+#!/bin/sh
+# Lock the session with gtklock, unless it is already locked.
+pgrep -u "$(id -u)" -x gtklock >/dev/null || exec gtklock -d

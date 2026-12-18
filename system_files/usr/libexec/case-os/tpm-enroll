@@ -1,0 +1,46 @@
+#!/bin/bash
+# Seal the root disk's key to the TPM, with no PIN, so later boots unlock with no prompt.
+# Run at boot by case-os-tpm-enroll.service; nobody runs it by hand.
+#
+# It only acts on a boot where the disk was unlocked with the passphrase: systemd-cryptsetup
+# leaves that passphrase in root's kernel keyring (key "cryptsetup") for about 2.5 minutes,
+# which is what this reads. On the first boot after install that seals the disk; after a
+# Secure Boot change the TPM refuses, the passphrase is typed again, and this re-seals.
+#
+# The seal is PCRs 7 and 14: the Secure Boot state and the shim's key list. Image updates do
+# not change them. It leaves alone a TPM + PIN unlock enrolled by hand, a machine with Secure
+# Boot off, and any machine with /etc/case-os/no-tpm-unlock.
+set -euo pipefail
+
+uuid=$(xargs -n1 -a /proc/cmdline | sed -n 's/^rd\.luks\.uuid=\(luks-\)\{0,1\}//p' | head -1)
+[[ -n $uuid ]] || { echo "root disk is not encrypted: nothing to do"; exit 0; }
+dev=/dev/disk/by-uuid/$uuid
+
+if [[ $(mokutil --sb-state 2>/dev/null) != *"SecureBoot enabled"* ]]; then
+    echo "Secure Boot is off: not sealing, the seal would break when it is turned on"; exit 0
+fi
+
+pw=$(keyctl pipe %user:cryptsetup 2>/dev/null | tr '\0' '\n' | head -n1 || true)
+[[ -n $pw ]] || { echo "the disk was not unlocked with its passphrase this boot: nothing to do"; exit 0; }
+
+tokens() {    # one line per TPM token: "<keyslots> <pin true|false>"
+    cryptsetup luksDump --dump-json-metadata "$dev" | python3 -c '
+import json, sys
+for t in json.load(sys.stdin).get("tokens", {}).values():
+    if t.get("type") == "systemd-tpm2":
+        print(",".join(t.get("keyslots", [])), str(t.get("tpm2-pin", False)).lower())'
+}
+
+if tokens | grep -q ' true$'; then
+    echo "a TPM + PIN unlock was enrolled by hand: leaving it alone"; exit 0
+fi
+if [[ -n $(tokens) ]]; then
+    echo "the TPM unlock did not work this boot (Secure Boot or firmware changed?): re-sealing"
+    systemd-cryptenroll --wipe-slot=tpm2 "$dev"
+fi
+
+PASSWORD="$pw" systemd-cryptenroll --tpm2-device=auto --tpm2-pcrs=7+14 "$dev"
+for slots in $(tokens | cut -d' ' -f1 | tr ',' ' '); do
+    cryptsetup config --key-slot "$slots" --priority prefer "$dev"
+done
+echo "sealed to the TPM: the next boot unlocks without a prompt"

@@ -1,0 +1,9 @@
+# Login screen: greetd runs gtkgreet, a GTK greeter, fullscreen inside cage (a kiosk compositor).
+# The session list is /etc/greetd/environments. If this screen ever fails to come up, greetd
+# retries it; Ctrl+Alt+F2 still gives a text login.
+[terminal]
+vt = 1
+
+[default_session]
+command = "env GTK_THEME=adw-gtk3-dark XCURSOR_THEME=Adwaita cage -s -d -- gtkgreet -s /etc/greetd/gtkgreet.css -b /usr/share/backgrounds/case-os/default.png -c mango"
+user = "greetd"

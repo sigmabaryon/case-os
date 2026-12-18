@@ -1,0 +1,179 @@
+# case-os
+
+A bootable container image: Fedora Sway Atomic 45 with MangoWC in place of sway, built into an
+installer ISO. The laptop and the desktop it remotes into both install this one image.
+
+Nothing here is installed by hand on the machine. A change is an edit to `build_files/build.sh` or
+`system_files/`, a rebuild, and `bootc upgrade`.
+
+## What the image is
+
+| Layer | What it is | Why |
+| --- | --- | --- |
+| Base | `quay.io/fedora/fedora-sway-atomic:45` | Fedora's maintained wlroots desktop: audio, portals, polkit agent, network, firmware, `tuned-ppd`, `thermald`, `intel_lpmd`, `systemd-resolved`. SELinux enforcing. The kernel is signed by Fedora, so Secure Boot works with no key to enrol. Updates are whole images and the previous one stays in the boot menu, which is the rollback. |
+| Compositor | `mango` 0.19.8, Fedora's package | Tiled layouts with nothing off screen, key modes built in, monitor rules by name, virtual outputs for remote streaming, plain-text config. Fedora's packaged version, not upstream's tip, which releases several times a week. |
+| Login | `greetd` running `gtkgreet` inside `cage`, all Fedora packages | A graphical login over the wallpaper. sddm on this base draws its greeter inside sway, so it could not stay once sway was gone. |
+| Lock and idle | `gtklock`, `swayidle`, `wlopm` | Clock and date over the wallpaper; after 15 s without input only the clock stays, which is the screensaver. Dims at 4 min, locks at 5, screens off at 6, and always locks before sleep. Not in a VM. |
+| Bar, notifications, menus | `waybar` (in `/etc/xdg/waybar`), `swaync`, `wlogout`, `wob`, `rofi` | Pill-shaped modules with Nerd Font icons; a notification centre with do-not-disturb and media controls; a power menu; a volume and brightness bar. All Dark Modern HC, the dotfiles' palette. |
+| Network and Bluetooth | `nm-applet`, `nmtui`, `nm-connection-editor`, `blueman` | Tray menus for both, and the bar's network and Bluetooth modules open `nmtui` and the Bluetooth manager. |
+| Theme | `adw-gtk3-dark`, Adwaita icons and cursor, IBM Plex, BlexMono Nerd Font | Set as dconf system defaults and GTK3's `settings.ini`; Qt follows GTK. The font and Ghostty's theme come from the dotfiles project. New accounts get Ghostty, fontconfig and Flatpak defaults from `/etc/skel`. |
+| Apps | 1Password, Zen, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zen is installed from Flathub by `case-os-flatpaks.service` on the first boot with a network, and is the default browser. Firefox is removed. |
+| Network and containers | `tailscale`, `moby-engine`, `docker-compose` | All from Fedora's repositories. |
+
+### Why this base and not the others
+
+- **Not secureblue.** Its hardening sits on the hot path (a hardened allocator in every process,
+  kernel allocator checks, forced CPU mitigations) and its kernel is its own build, enrolled by
+  hand at first boot. With those removed for speed, what is left is a handful of files, and the
+  one that matters here — the TPM enrolment script — is copied in.
+- **Not a bare `fedora-bootc`.** That starts with no desktop plumbing at all.
+- **Not traditional Fedora.** It has no supported way to boot the system as it was before an update.
+
+### What is weaker than the Tumbleweed install it replaces
+
+Disk unlock is the TPM alone, bound to Secure Boot state (PCRs 7 and 14), sealed automatically on
+the first boot. Fedora's initramfs is not signed, so someone who can modify `/boot` while the
+machine is unattended is not stopped by the seal, and someone who has the whole machine gets as
+far as the login screen. A disk taken out of the machine stays locked.
+
+## Layout
+
+| Path | What it holds | Origin |
+| --- | --- | --- |
+| `Containerfile`, `Justfile`, `.github/workflows/`, `disk_config/disk.toml`, `image-template.env` | build, sign, and disk-image scaffolding | Universal Blue `image-template`, commit `43906e4` |
+| `build_files/build.sh` | every package and service change | ours |
+| `build_files/mango-keys.conf` | the keymap, appended to MangoWC's packaged config after its own key binds are removed | ours |
+| `build_files/1password.sh` | 1Password install for an image-based system | BlueBuild `modules`, commit `15f6d53`, unmodified, Apache-2.0 |
+| `system_files/etc/mango/`, `system_files/etc/greetd/` | session autostart, bar, login screen | ours; bar modules as MangoWC documents them |
+| `system_files/usr/libexec/case-os/tpm-enroll`, `case-os-tpm-enroll.service` | automatic TPM sealing at boot | ours |
+| `system_files/usr/libexec/luks-*-tpm2-autounlock.sh` | optional TPM + PIN enrolment and removal | secureblue, unmodified, Apache-2.0 header kept |
+| `disk_config/iso.toml` | installer settings | shape from the template's KDE variant |
+
+## Keys
+
+Everything the window manager takes is on `Super`; `Alt` and `Ctrl` are left to applications.
+The modifier is one variable, `mod`; a machine can change it in `/etc/mango/local.conf`.
+
+| Key | Does |
+| --- | --- |
+| `Super+Return`, `Super+Shift+Return` | Ghostty, foot |
+| `Super+Space` | launcher |
+| `Super+q` | close the window |
+| `Super+h/j/k/l` or arrows | focus; with `Shift`, swap with the neighbour |
+| `Super+1..9` | show a tag; with `Shift`, send the window there |
+| `Super+,` `Super+.` | focus the other monitor; with `Shift`, send the window there |
+| `Super+f`, `Super+m`, `Super+Shift+Space` | fullscreen, maximise, float |
+| `Super+n`, `Super+-`, `Super+=` | next layout, narrower or wider main area |
+| `Super+v`, `Print` | clipboard history, region screenshot to the clipboard |
+| `Super+Escape` | lock |
+| `Super+d` | the leader key |
+
+`Super+x` opens the notification centre. The bar's icons are clickable: Bluetooth, network, volume,
+the bell and the power button each open their tool.
+
+After `Super+d` the bar lists what the next key does: `a` apps (terminal, Zen, files,
+1Password), `b` Bluetooth, `n` network, `x` notifications, `w` window list, `c` clipboard, `Space`
+launcher, `p` power (lock, suspend, reboot, power off, log out, `m` the power menu), `r` reload
+the config, `Escape` to leave.
+
+## Build
+
+The `Justfile` is the template's and expects podman. On a machine with only docker:
+
+```sh
+docker build --network=host -t case-os:latest .
+```
+
+## Installer ISO
+
+The ISO is made by `bootc-image-builder`, which has to run as root with full device access.
+
+- **On GitHub:** run the *Build disk images* workflow (`.github/workflows/build-disk.yml`). It
+  builds from the published `ghcr.io/<owner>/case-os:latest` and attaches the ISO to the run.
+- **On a machine with podman and sudo:** `just build-iso`; the result is
+  `output/bootiso/install.iso`.
+
+Neither has been run yet. A first attempt on the Tumbleweed laptop with docker stopped at
+`docker run --privileged`, which docker refused because it could not open `/dev/accel`.
+
+## Test VM
+
+`vm/vm` runs a case-os VM on a host that has docker and KVM but no virtualisation packages: QEMU,
+Secure Boot firmware and a virtual TPM all run inside a container, and the VM's disk and state
+are under `.build/vm/`.
+
+```sh
+docker build --network=host -t case-os-vm-runner:latest -f vm/Containerfile vm    # once
+docker run -d --name case-os-registry --network host \
+    -e REGISTRY_HTTP_ADDR=127.0.0.1:5000 -v case-os-registry-data:/var/lib/registry registry:2
+docker tag case-os:latest localhost:5000/case-os:latest && docker push localhost:5000/case-os:latest
+
+vm/vm install     # Fedora's network installer + vm/ks.cfg; wipes the VM disk; about 3 minutes
+vm/vm start       # the VM opens in a window of its own, drawn with the host GPU
+vm/vm start vnc   # or headless, viewed at vnc://127.0.0.1:5901
+```
+
+In the window, `Ctrl+Alt+G` grabs and releases the keyboard. The window needs this session's
+Wayland socket and the GPU's render node, which SELinux denies a confined container, so that one
+container runs with labelling off (still as the ordinary user, with no added capabilities).
+
+The VM's user is `case`; its password and its disk passphrase are both `case-os-vm`. In the VM
+the window-manager keys are on `Alt`, not `Super` (`/etc/mango/local.conf` sets `var=mod,ALT`):
+the desktop the viewer runs on keeps `Super` for itself. The VM also never idle-locks. After a
+rebuild, push the image again and run `sudo bootc upgrade` inside the VM.
+
+What it has shown, on 2026-12-18, with Secure Boot on and SELinux enforcing throughout:
+
+- The image installs onto an encrypted btrfs disk and boots through Fedora's signed chain with no
+  key enrolment.
+- greetd and tuigreet come up, MangoWC starts with the bar, Ghostty and foot open and tile, and
+  there were no SELinux denials.
+- `luks-enable-tpm2-autounlock.sh` enrols TPM + PIN against PCRs 7 and 14, and the next boot
+  unlocks with the PIN alone. With the TPM replaced, the PIN is refused and the boot asks for the
+  passphrase instead.
+- `bootc upgrade` takes a rebuilt image and keeps the previous one as the rollback.
+
+What it has not shown: the ISO (the VM installs by kickstart instead), real graphics (the VM
+renders in software, which `vm/ks.cfg` has to allow), suspend, or anything about the laptop's
+hardware. Two things seen and not explained: `systemd-remount-fs.service` fails on every boot,
+and the enrolment script cannot read back which key slot it used, so it skips marking the slot
+preferred.
+
+## Install
+
+1. Write `output/case-os.iso` to a USB stick and boot it. Secure Boot can stay on.
+2. On the installer's storage screen pick the disk and tick **Encrypt my data**. Create the user.
+3. On the first boot, type the disk passphrase once.
+
+That is all. During that first boot `case-os-tpm-enroll.service` seals the disk's key to the TPM,
+so every later boot unlocks with no prompt, which is what a machine reached only remotely needs.
+It reads the passphrase systemd-cryptsetup leaves in root's kernel keyring for about two and a
+half minutes after an unlock, so it acts only on a boot where the passphrase was typed. The seal
+is PCRs 7 and 14, the Secure Boot state and the shim's key list, which image updates do not move.
+If Secure Boot keys or settings change, the TPM refuses, the boot asks for the passphrase, and the
+same service re-seals: nothing is ever run by hand. The passphrase stays valid throughout.
+
+The trade: anyone holding the whole machine boots it to the login screen without a prompt. The
+disk taken out and read elsewhere, or booted with a different Secure Boot setup, stays locked.
+
+It does nothing with Secure Boot off (the seal would break the day it is turned on), on a disk
+with a TPM + PIN unlock enrolled by hand, or on a machine with `/etc/case-os/no-tpm-unlock`. A
+machine that should ask for a PIN at every boot, like a laptop, creates that file and runs
+`sudo /usr/libexec/luks-enable-tpm2-autounlock.sh` (secureblue's script) once.
+
+## Update and roll back
+
+```sh
+sudo bootc upgrade      # fetch the newest build; takes effect on the next boot
+sudo bootc rollback     # boot the previous image again
+```
+
+## Not in the image yet
+
+- Zed, Zen and the command-line tools from mise. Those install per user, so they belong to the
+  dotfiles, not the image.
+- A published build. `disk_config/iso.toml` points installed machines at
+  `ghcr.io/sigmabaryon/case-os:latest`; until the repository is on GitHub with the signing secret
+  set, nothing is there and `bootc upgrade` has nothing to fetch.
+- The user's own keymap, theme and tools. Those are dotfiles, applied with chezmoi; the image only
+  carries defaults good enough for a first login.

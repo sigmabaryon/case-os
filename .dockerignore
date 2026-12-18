@@ -1,0 +1,6 @@
+# Kept out of the image build context: build outputs and the test VM.
+output/
+.build/
+vm/
+_build*
+*.iso

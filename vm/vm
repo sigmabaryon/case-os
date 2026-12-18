@@ -1,0 +1,58 @@
+#!/bin/bash
+# A case-os test VM on a host that has docker and KVM but no virtualisation packages.
+# QEMU, the UEFI firmware and the virtual TPM all run inside the runner container; the disk and
+# every other piece of VM state is under .build/vm/.
+#
+#   vm/vm install      install case-os from the registry on 127.0.0.1:5000 (wipes the VM disk)
+#   vm/vm start        boot the installed VM in a window of its own (Ctrl+Alt+G grabs the keyboard)
+#   vm/vm start vnc    boot it headless instead; view it at vnc://127.0.0.1:5901
+#   vm/vm stop         ask the guest to power off, then remove the container
+#   vm/vm screenshot   write .build/vm/screen.png (vnc mode only)
+#   vm/vm type TEXT    type TEXT and Enter into the VM (lower-case letters, digits, '-')
+#   vm/vm key KEYS     send one key or chord in QEMU's names, e.g. ret, alt-ret, ctrl-alt-f2
+#   vm/vm serial LINE  send LINE and Enter to the guest's serial console (log: .build/vm/serial-run.log)
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+state=$repo/.build/vm
+name=case-os-vm
+image=case-os-vm-runner:latest
+
+mkdir -p "$state"
+runner() {    # $1 = extra docker flag (-d or --rm), $2 = guest.sh mode, $3 = window or vnc
+    cp "$repo/vm/ks.cfg" "$repo/vm/guest.sh" "$state/"
+    local display=()
+    if [[ ${3:-vnc} == window ]]; then
+        # QEMU's window needs this session's Wayland socket and the GPU's render node. SELinux
+        # lets a confined container reach neither, so labelling is switched off for this one
+        # container; it still runs as the ordinary user with no added capabilities.
+        display=(--security-opt label=disable -e VM_DISPLAY=window -e HOME=/tmp
+            -e XDG_RUNTIME_DIR=/tmp/xdg -e WAYLAND_DISPLAY=wayland-0 -e GDK_BACKEND=wayland
+            -v "$XDG_RUNTIME_DIR/${WAYLAND_DISPLAY:-wayland-0}:/tmp/xdg/wayland-0"
+            --device /dev/dri --group-add "$(getent group render | cut -d: -f3)")
+    fi
+    # Host networking because docker's bridge has no route out on this laptop; QEMU's own
+    # user-mode network is what the guest sees. :Z relabels .build/vm for the container.
+    docker run "$1" --name "$name" --user "$(id -u):$(id -g)" --network host "${display[@]}" \
+        --device /dev/kvm -v "$state:/state:Z" --entrypoint /bin/bash "$image" /state/guest.sh "$2"
+}
+monitor() { docker exec -i "$name" socat - UNIX-CONNECT:/state/monitor.sock >/dev/null; }
+
+case "${1:-}" in
+install)    docker rm -f "$name" >/dev/null 2>&1 || true; runner --rm install ;;
+start)      docker rm -f "$name" >/dev/null 2>&1 || true; runner -d run "${2:-window}" ;;
+stop)       echo system_powerdown | monitor || true; sleep 15; docker rm -f "$name" >/dev/null 2>&1 || true ;;
+screenshot) # Only in vnc mode: with the GPU-drawn window QEMU has no framebuffer of its own to dump.
+            rm -f "$state/screen.ppm" "$state/screen.png"
+            echo "screendump /state/screen.ppm" | monitor; sleep 1
+            [[ -s $state/screen.ppm ]] || { echo "no screenshot: the VM is in window mode (use 'vm/vm start vnc')" >&2; exit 1; }
+            docker exec "$name" magick /state/screen.ppm /state/screen.png; echo "$state/screen.png" ;;
+key)        echo "sendkey $2" | monitor ;;
+type)       text=$2
+            for ((i = 0; i < ${#text}; i++)); do
+                c=${text:i:1}; [[ $c == - ]] && c=minus; [[ $c == ' ' ]] && c=spc
+                echo "sendkey $c" | monitor; sleep 0.05
+            done
+            echo "sendkey ret" | monitor ;;
+serial)     printf '%s\n' "$2" | docker exec -i "$name" socat - UNIX-CONNECT:/state/serial.sock >/dev/null ;;
+*)          sed -n '2,15p' "$0"; exit 2 ;;
+esac

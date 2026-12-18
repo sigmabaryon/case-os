@@ -1,0 +1,179 @@
+// Status bar for case-os's MangoWC session. The mango/* modules are Waybar's own (Fedora 45's
+// waybar 0.16.0). mango/keymode is the legend for the leader key: in each mode it lists the keys
+// that mode takes. A user's ~/.config/waybar/config.jsonc replaces this file.
+{
+  "layer": "top",
+  "position": "top",
+  "height": 30,
+  "margin-top": 6,
+  "margin-left": 8,
+  "margin-right": 8,
+  "spacing": 6,
+  "modules-left": [
+    "mango/workspaces",
+    "mango/layout",
+    "mango/keymode",
+    "mango/window"
+  ],
+  "modules-center": [
+    "clock"
+  ],
+  "modules-right": [
+    "tray",
+    "group/system",
+    "custom/notification",
+    "custom/power"
+  ],
+  "group/system": {
+    "orientation": "horizontal",
+    "modules": [
+      "idle_inhibitor",
+      "power-profiles-daemon",
+      "bluetooth",
+      "network",
+      "wireplumber",
+      "backlight",
+      "battery"
+    ]
+  },
+  "mango/workspaces": {
+    "format": "{icon}",
+    "hide-empty": true,
+    "on-click": "activate",
+    "on-click-right": "toggle",
+    "overview-label": "overview"
+  },
+  "mango/layout": {
+    "format": "{}",
+    "tooltip": false
+  },
+  "mango/keymode": {
+    "format": "{}",
+    "format-default": "",
+    "format-leader": "a apps  b bluetooth  n network  x alerts  w windows  c clipboard  ␣ launch  p power  r reload",
+    "format-apps": "t terminal  b browser  f files  o 1Password",
+    "format-power": "l lock  s suspend  r reboot  o power off  e log out  m menu"
+  },
+  "mango/window": {
+    "format": "{}",
+    "max-length": 60,
+    "icon": false
+  },
+  "clock": {
+    "format": "  {:%a %d %b   %H:%M}",
+    "tooltip-format": "<tt>{calendar}</tt>",
+    "calendar": {
+      "mode": "month",
+      "weeks-pos": "left",
+      "format": {
+        "months": "<b>{}</b>",
+        "weeks": "<span color='#7f7f7f'>{}</span>",
+        "weekdays": "<span color='#9d9d9d'>{}</span>",
+        "today": "<span color='#6caffe'><b><u>{}</u></b></span>"
+      }
+    }
+  },
+  "tray": {
+    "spacing": 8,
+    "icon-size": 15
+  },
+  "idle_inhibitor": {
+    "format": "{icon}",
+    "format-icons": {
+      "activated": "",
+      "deactivated": ""
+    },
+    "tooltip-format-activated": "staying awake",
+    "tooltip-format-deactivated": "idle lock on"
+  },
+  "power-profiles-daemon": {
+    "format": "{icon}",
+    "tooltip-format": "power profile: {profile}",
+    "format-icons": {
+      "default": "",
+      "performance": "",
+      "balanced": "",
+      "power-saver": ""
+    }
+  },
+  "bluetooth": {
+    "format": "",
+    "format-off": " off",
+    "format-disabled": "",
+    "format-connected": " {device_alias}",
+    "tooltip-format-connected": "{device_enumerate}",
+    "tooltip-format-enumerate-connected": "{device_alias}  {device_address}",
+    "on-click": "blueman-manager",
+    "on-click-right": "rfkill toggle bluetooth"
+  },
+  "network": {
+    "format-wifi": "  {essid}",
+    "format-ethernet": "  wired",
+    "format-linked": "  no address",
+    "format-disconnected": "  offline",
+    "tooltip-format-wifi": "{essid}  {signalStrength}%\n{ipaddr}/{cidr} on {ifname}",
+    "tooltip-format-ethernet": "{ipaddr}/{cidr} on {ifname}",
+    "max-length": 24,
+    "on-click": "ghostty --class=org.case_os.popup -e nmtui",
+    "on-click-right": "nm-connection-editor"
+  },
+  "wireplumber": {
+    "format": "{icon}  {volume}%",
+    "format-muted": "  muted",
+    "format-icons": [
+      "",
+      "",
+      ""
+    ],
+    "on-click": "pavucontrol",
+    "on-click-right": "/usr/libexec/case-os/osd volume mute",
+    "scroll-step": 5
+  },
+  "backlight": {
+    "format": "  {percent}%",
+    "on-scroll-up": "/usr/libexec/case-os/osd brightness up",
+    "on-scroll-down": "/usr/libexec/case-os/osd brightness down"
+  },
+  "battery": {
+    "format": "{icon}  {capacity}%",
+    "format-charging": "  {capacity}%",
+    "format-plugged": "  {capacity}%",
+    "format-icons": [
+      "",
+      "",
+      "",
+      "",
+      ""
+    ],
+    "states": {
+      "warning": 25,
+      "critical": 10
+    },
+    "tooltip-format": "{timeTo}, {power:.1f} W"
+  },
+  "custom/notification": {
+    "tooltip": false,
+    "format": "{icon}",
+    "return-type": "json",
+    "escape": true,
+    "format-icons": {
+      "notification": "<sup>•</sup>",
+      "none": "",
+      "dnd-notification": "<sup>•</sup>",
+      "dnd-none": "",
+      "inhibited-notification": "<sup>•</sup>",
+      "inhibited-none": "",
+      "dnd-inhibited-notification": "<sup>•</sup>",
+      "dnd-inhibited-none": ""
+    },
+    "exec-if": "which swaync-client",
+    "exec": "swaync-client -swb",
+    "on-click": "swaync-client -t -sw",
+    "on-click-right": "swaync-client -d -sw"
+  },
+  "custom/power": {
+    "format": "",
+    "tooltip": false,
+    "on-click": "/usr/libexec/case-os/power-menu"
+  }
+}

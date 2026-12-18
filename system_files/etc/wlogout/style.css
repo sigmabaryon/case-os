@@ -1,0 +1,16 @@
+/* Dark Modern HC. The icons are the ones the wlogout package ships. */
+* { background-image: none; box-shadow: none; font-family: "IBM Plex Sans"; font-size: 15px; }
+window { background-color: rgba(14, 14, 14, 0.82); }
+button {
+  padding-top: 110px;
+  margin: 8px; border-radius: 14px; border: 1px solid #2b2b2b;
+  color: #cccccc; background-color: rgba(31, 31, 31, 0.95);
+  background-repeat: no-repeat; background-position: center 38%; background-size: 34%;
+}
+button:focus, button:hover { background-color: #0078d4; border-color: #0078d4; color: #ffffff; outline-style: none; }
+#shutdown:focus, #shutdown:hover { background-color: #c42b1c; border-color: #c42b1c; }
+#lock     { background-image: image(url("/usr/share/wlogout/icons/lock.png")); }
+#logout   { background-image: image(url("/usr/share/wlogout/icons/logout.png")); }
+#suspend  { background-image: image(url("/usr/share/wlogout/icons/suspend.png")); }
+#reboot   { background-image: image(url("/usr/share/wlogout/icons/reboot.png")); }
+#shutdown { background-image: image(url("/usr/share/wlogout/icons/shutdown.png")); }

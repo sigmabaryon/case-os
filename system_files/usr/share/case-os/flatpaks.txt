@@ -1,0 +1,2 @@
+# Flathub apps installed system-wide on first boot, one id per line.
+app.zen_browser.zen

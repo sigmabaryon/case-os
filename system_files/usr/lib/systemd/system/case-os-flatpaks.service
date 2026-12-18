@@ -1,0 +1,19 @@
+# Installs the apps in /usr/share/case-os/flatpaks.txt from Flathub once, after the first boot that
+# has a network. Flatpak installs live in /var, which image updates never touch, so this is how an
+# image-based system ships them. It retries every two minutes until it succeeds.
+[Unit]
+Description=Install case-os's Flatpak apps
+Wants=network-online.target
+After=network-online.target flatpak-add-fedora-repos.service
+ConditionPathExists=!/var/lib/case-os/flatpaks-installed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/sh -c 'grep -v -E "^(#|$)" /usr/share/case-os/flatpaks.txt | xargs flatpak install --system --noninteractive --or-update flathub'
+ExecStartPost=/usr/bin/mkdir -p /var/lib/case-os
+ExecStartPost=/usr/bin/touch /var/lib/case-os/flatpaks-installed
+Restart=on-failure
+RestartSec=120
+
+[Install]
+WantedBy=multi-user.target
