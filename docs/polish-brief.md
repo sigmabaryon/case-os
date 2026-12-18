@@ -52,6 +52,12 @@ Fedora 45 packages: fuzzel, wiremix, swappy, kanshi, wdisplays, papirus-icon-the
     - Updates: `bootc-fetch-apply-updates.timer` and `rpm-ostreed-automatic.timer` are both disabled. Add a timer that *stages* updates without rebooting; the node is a remote desktop and must never reboot itself.
     - Check that the portals are right for MangoWC (wlr for screenshot/screencast, gtk for file chooser), so screen sharing works in Zen.
     - Find out why `systemd-remount-fs.service` fails on every boot.
+11. **File managers (decided: yazi + Thunar).**
+    - Add **yazi**. Fedora 45 doesn't package it, so install a pinned GitHub release in a build stage and check its sha256.
+    - Bind it to `$mod+e`, running in the floating Ghostty popup.
+    - Ship a default config in `/etc/skel` or yazi's system config path. Check in the VM that image previews render in Ghostty.
+    - Keep Thunar as the graphical fallback on `$mod+Shift+e`.
+    - Make sure the which-key menu, the keys cheatsheet and the README all list both.
 
 Prefer, in order: a Fedora package, then an official or long-lived COPR (disable it again after installing, as `build.sh` does for Ghostty), then a pinned upstream release built or fetched in a separate Containerfile stage and verified by checksum. Never `curl | sh`. Every package you add, remove or build must be listed in the README with one line on why.
 
