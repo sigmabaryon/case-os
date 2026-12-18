@@ -37,7 +37,7 @@ def main():
     text = format_rows(active_mod())
     # Read-only cheatsheet: selecting or pressing Escape simply closes the popup.
     subprocess.run(
-        ["fuzzel", "--dmenu", "--prompt=keys > ", "--width=78", "--lines=18"],
+        ["fuzzel", "--dmenu", "--prompt=keys > ", "--width=78", "--lines=18", "--font=BlexMono Nerd Font:size=11"],
         input=text,
         text=True,
         check=False,

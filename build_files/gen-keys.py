@@ -9,6 +9,7 @@ Needs only the Python 3.11+ standard library (tomllib).
 """
 
 import argparse
+import html
 import sys
 import tomllib
 from pathlib import Path
@@ -101,42 +102,50 @@ def yaml_str(s: str) -> str:
     return f'"{escaped}"'
 
 
-def render_menu_items(items: list, indent: int) -> list[str]:
+def render_menu_items(items: list, indent: int, fg: str, control: str) -> list[str]:
     pad = " " * indent
     out = []
     for item in items:
+        desc = html.escape(item["desc"], quote=False)
+        if "submenu" in item:
+            markup = f"<span foreground='{control}' weight='bold'>{desc}</span>"
+        else:
+            markup = f"<span foreground='{fg}'>{desc}</span>"
         out.append(f"{pad}- key: {yaml_str(item['key'])}")
-        out.append(f"{pad}  desc: {yaml_str(item['desc'])}")
+        out.append(f"{pad}  desc: {yaml_str(markup)}")
         if "submenu" in item:
             out.append(f"{pad}  submenu:")
-            out.extend(render_menu_items(item["submenu"], indent + 4))
+            out.extend(render_menu_items(item["submenu"], indent + 4, fg, control))
         else:
             out.append(f"{pad}  cmd: {yaml_str(item['cmd'])}")
     return out
 
 
 def render_which_key(cfg: dict, pal: dict) -> str:
-    bg = pal["base"]["bg_dark"].lower()
+    bg = pal["base"]["bg_popup"].lower()
+    accent_fg = pal["ui"]["accent_fg"].lower()
     fg = pal["base"]["fg"].lower()
+    control = pal["syntax"]["control"].lower()
     border = pal["ui"]["border"].lower()
+    subtle = pal["ui"]["subtle"].lower()
     lines = [
         f"# {GENERATED}",
         f'font: "BlexMono Nerd Font 12"',
-        f'background: "{bg}f0"',
-        f'color: "{fg}"',
+        f'background: "{bg}f5"',
+        f'color: "{accent_fg}"',
         f'border: "{border}"',
-        'separator: "  →  "',
+        f'separator: "<span foreground=\'{subtle}\'>  →  </span>"',
         "border_width: 1",
-        "corner_r: 10",
-        "padding: 16",
+        "corner_r: 12",
+        "padding: 18",
         "rows_per_column: 10",
-        "column_padding: 28",
+        "column_padding: 32",
         "anchor: center",
         "inhibit_compositor_keyboard_shortcuts: true",
         "auto_kbd_layout: true",
         "menu:",
     ]
-    lines.extend(render_menu_items(cfg.get("leader", []), 2))
+    lines.extend(render_menu_items(cfg.get("leader", []), 2, fg, control))
     return "\n".join(lines) + "\n"
 
 

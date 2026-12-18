@@ -111,6 +111,10 @@ PAIRS = [
     ("fg", "bg_list_inactive", 4.5),
     ("fg", "bg_popup", 4.5),
     ("accent_fg", "bg_popup", 4.5),
+    ("control", "bg_popup", 4.5),
+    ("fg_dim", "bg_popup", 4.5),
+    ("muted", "bg_popup", 3.0),
+    ("subtle", "bg_popup", 3.0),
     ("fg", "bg_surface", 4.5),
     ("fg_dim", "bg_surface", 4.5),
     ("muted", "bg_surface", 3.0),
@@ -242,14 +246,14 @@ def render_gtk_colors(pal, c, comment: str) -> str:
 
 
 def render_swaync(pal, c) -> str:
-    r, g, b = rgb(c["bg"])
+    r, g, b = rgb(c["bg_popup"])
     return f"""/* {pal['name']} stylesheet for swaync. Imports upstream layout rules from style-upstream.css. */
 /* {GENERATED} */
 @import url("style-upstream.css");
 
 :root {{
   --cc-bg: {rgba_css(c['bg_dark'], 0.97)};
-  --noti-border-color: {c['bg_surface']};
+  --noti-border-color: {c['border']};
   --noti-bg: {r}, {g}, {b};
   --noti-bg-alpha: 0.97;
   --noti-bg-darker: {c['bg_dark']};
@@ -266,9 +270,9 @@ def render_swaync(pal, c) -> str:
   --notification-icon-size: 48px;
 }}
 @define-color cc-bg {rgba_css(c['bg_dark'], 0.97)};
-@define-color noti-border-color {c['bg_surface']};
-@define-color noti-bg {rgba_css(c['bg'], 0.97)};
-@define-color noti-bg-opaque {c['bg']};
+@define-color noti-border-color {c['border']};
+@define-color noti-bg {rgba_css(c['bg_popup'], 0.97)};
+@define-color noti-bg-opaque {c['bg_popup']};
 @define-color noti-bg-darker {c['bg_dark']};
 @define-color noti-bg-hover {c['bg_cursorline']};
 @define-color noti-bg-focus {c['bg_surface']};
@@ -280,6 +284,12 @@ def render_swaync(pal, c) -> str:
 
 * {{ font-family: "IBM Plex Sans", "BlexMono Nerd Font"; }}
 .notification-row .notification-background .notification.critical {{ border: 1px solid {c['red']}; }}
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary {{ color: {c['fg_bright']}; }}
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .time {{ color: {c['muted']}; font-weight: normal; font-size: 12px; }}
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .body {{ color: {c['fg_dim']}; }}
+.notification-row .notification-background .notification.critical .notification-default-action .notification-content .text-box .summary {{ color: {c['bright_red']}; }}
+.widget-title > label {{ color: {c['fg_bright']}; font-weight: 600; }}
+.widget-dnd switch:checked {{ background: {c['accent']}; }}
 """
 
 
@@ -287,10 +297,10 @@ def render_swayosd(pal, c) -> str:
     return f"""/* {pal['name']} stylesheet for SwayOSD. */
 /* {GENERATED} */
 window#osd {{
-  padding: 12px 20px;
-  border-radius: 12px;
+  padding: 10px 16px;
+  border-radius: 14px;
   border: 1px solid {c['border']};
-  background: {rgba_css(c['bg_dark'], 0.94)};
+  background: {rgba_css(c['bg_popup'], 0.96)};
 }}
 
 window#osd #container {{
@@ -298,9 +308,17 @@ window#osd #container {{
   padding: 0;
 }}
 
-window#osd image,
+window#osd image {{
+  color: {c['fg_bright']};
+  -gtk-icon-size: 20px;
+  font-family: "IBM Plex Sans", "BlexMono Nerd Font";
+  font-size: 13px;
+  font-weight: 500;
+}}
+
 window#osd label {{
-  color: {c['fg']};
+  color: {c['fg_dim']};
+  font-feature-settings: "tnum";
   font-family: "IBM Plex Sans", "BlexMono Nerd Font";
   font-size: 13px;
   font-weight: 500;
@@ -323,7 +341,7 @@ window#osd progressbar trough {{
   min-height: 8px;
   border-radius: 999px;
   border: none;
-  background: {c['bg_surface']};
+  background: {c['bg_list_inactive']};
 }}
 
 window#osd progressbar progress {{
@@ -343,15 +361,17 @@ font=IBM Plex Sans:size=12
 icon-theme=Adwaita
 icons-enabled=yes
 prompt="> "
+placeholder=search
+match-counter=yes
 width=44
 lines=10
-horizontal-pad=16
-vertical-pad=12
-inner-pad=8
-line-height=22
+horizontal-pad=18
+vertical-pad=14
+inner-pad=10
+line-height=24
 
 [colors]
-background={hex_bare(c['bg_dark'])}f5
+background={hex_bare(c['bg_popup'])}f5
 text={hex_bare(c['fg'])}ff
 prompt={hex_bare(c['accent_fg'])}ff
 placeholder={hex_bare(c['muted'])}ff
@@ -361,11 +381,13 @@ selection={hex_bare(c['bg_list_active'])}ff
 selection-text={hex_bare(c['fg_bright'])}ff
 selection-match={hex_bare(c['accent_fg'])}ff
 counter={hex_bare(c['muted'])}ff
+message={hex_bare(c['fg_dim'])}ff
 border={hex_bare(c['border'])}ff
 
 [border]
 width=1
-radius=10
+radius=12
+selection-radius=6
 """
 
 

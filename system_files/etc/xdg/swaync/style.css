@@ -4,8 +4,8 @@
 
 :root {
   --cc-bg: rgba(24, 24, 24, 0.97);
-  --noti-border-color: #2b2b2b;
-  --noti-bg: 31, 31, 31;
+  --noti-border-color: #454545;
+  --noti-bg: 37, 37, 38;
   --noti-bg-alpha: 0.97;
   --noti-bg-darker: #181818;
   --noti-bg-hover: #282828;
@@ -21,9 +21,9 @@
   --notification-icon-size: 48px;
 }
 @define-color cc-bg rgba(24, 24, 24, 0.97);
-@define-color noti-border-color #2b2b2b;
-@define-color noti-bg rgba(31, 31, 31, 0.97);
-@define-color noti-bg-opaque #1f1f1f;
+@define-color noti-border-color #454545;
+@define-color noti-bg rgba(37, 37, 38, 0.97);
+@define-color noti-bg-opaque #252526;
 @define-color noti-bg-darker #181818;
 @define-color noti-bg-hover #282828;
 @define-color noti-bg-focus #2b2b2b;
@@ -35,3 +35,9 @@
 
 * { font-family: "IBM Plex Sans", "BlexMono Nerd Font"; }
 .notification-row .notification-background .notification.critical { border: 1px solid #ff5553; }
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary { color: #ffffff; }
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .time { color: #858585; font-weight: normal; font-size: 12px; }
+.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .body { color: #9d9d9d; }
+.notification-row .notification-background .notification.critical .notification-default-action .notification-content .text-box .summary { color: #ff7d77; }
+.widget-title > label { color: #ffffff; font-weight: 600; }
+.widget-dnd switch:checked { background: #0078d4; }
