@@ -1,5 +1,4 @@
-/* Dark Modern HC (tokens from generated colors.css). Each group of modules is a pill floating over
-   the wallpaper; the accent is the palette's blue. */
+/* Dark Modern HC (tokens from generated colors.css). Consistent floating pills over the wallpaper. */
 @import "colors.css";
 
 * {
@@ -9,9 +8,22 @@
   border: none;
   border-radius: 0;
 }
-window#waybar { background: transparent; color: @fg; }
-tooltip { background: @bg; border: 1px solid @border_subtle; border-radius: 8px; }
-tooltip label { color: @fg; padding: 2px 4px; }
+
+window#waybar {
+  background: transparent;
+  color: @fg;
+}
+
+tooltip {
+  background: @bg;
+  border: 1px solid @border;
+  border-radius: 8px;
+}
+
+tooltip label {
+  color: @fg;
+  padding: 2px 4px;
+}
 
 #workspaces, #layout, #window, #clock, #tray, #system, #custom-notification, #custom-power {
   background: @bg_dark_alpha;
@@ -19,21 +31,79 @@ tooltip label { color: @fg; padding: 2px 4px; }
   border-radius: 8px;
   padding: 0 12px;
 }
-#workspaces { padding: 3px; }
-#workspaces button { padding: 0 9px; color: @bright_black; background: transparent; border-radius: 6px; }
-#workspaces button:hover { background: @bg_surface; color: @fg; box-shadow: none; }
-#workspaces button.active { color: @fg_bright; background: @accent; }
-#workspaces button.urgent { color: @bg; background: @red; }
-#layout { color: @bright_black; font-family: "BlexMono Nerd Font"; }
-#window { color: @fg_white; }
-#keymode { padding: 0 12px; color: @bg_dark; background: @yellow; border-radius: 8px; font-size: 12px; font-weight: 600; }
-#clock { color: @fg_bright_white; font-weight: 500; }
 
-#system { padding: 0 4px; }
-#idle_inhibitor, #power-profiles-daemon, #bluetooth, #network, #wireplumber, #backlight, #battery {
+#workspaces {
+  padding: 3px;
+}
+
+#workspaces button {
   padding: 0 9px;
+  color: @bright_black;
+  background: transparent;
+  border-radius: 6px;
+}
+
+#workspaces button:hover {
+  background: @bg_surface;
+  color: @fg;
+  box-shadow: none;
+}
+
+#workspaces button.active {
+  color: @fg_bright;
+  background: @accent;
+}
+
+#workspaces button.urgent {
+  color: @bg;
+  background: @red;
+}
+
+#layout {
+  color: @fg_dim;
+  font-family: "BlexMono Nerd Font";
+  padding: 0 11px;
+}
+
+#layout:hover {
+  background: @bg_surface;
+  color: @fg;
+}
+
+#window {
   color: @fg_white;
 }
+
+#keymode {
+  padding: 0 12px;
+  color: @bg_dark;
+  background: @yellow;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+#clock {
+  color: @fg_bright_white;
+  font-weight: 500;
+  padding: 0 14px;
+}
+
+#system {
+  padding: 3px 4px;
+}
+
+#idle_inhibitor, #power-profiles-daemon, #bluetooth, #network, #wireplumber, #custom-backlight, #battery {
+  padding: 0 9px;
+  color: @fg_white;
+  border-radius: 6px;
+}
+
+#idle_inhibitor:hover, #power-profiles-daemon:hover, #bluetooth:hover, #network:hover, #wireplumber:hover, #custom-backlight:hover {
+  background: @bg_surface;
+  color: @fg_bright;
+}
+
 #idle_inhibitor.activated { color: @yellow; }
 #power-profiles-daemon.performance { color: @yellow; }
 #power-profiles-daemon.power-saver { color: @green; }
@@ -42,7 +112,20 @@ tooltip label { color: @fg; padding: 2px 4px; }
 #battery.charging, #battery.plugged { color: @green; }
 #battery.warning:not(.charging) { color: @yellow; }
 #battery.critical:not(.charging) { color: @red; }
-#custom-notification { padding: 0 12px; }
-#custom-power { color: @bright_red; padding: 0 13px; }
-#custom-power:hover, #custom-notification:hover, #clock:hover { background: @bg_surface; }
-#tray > .needs-attention { background: @red; }
+
+#custom-notification {
+  padding: 0 12px;
+}
+
+#custom-power {
+  color: @bright_red;
+  padding: 0 13px;
+}
+
+#custom-power:hover, #custom-notification:hover, #clock:hover {
+  background: @bg_surface;
+}
+
+#tray > .needs-attention {
+  background: @red;
+}
