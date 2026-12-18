@@ -352,8 +352,36 @@ group = "System"
 [[default]]
 mods = "NONE"
 key = "Print"
-action = "spawn_shell,grim -g \"$(slurp)\" - | wl-copy"
+action = "spawn,/usr/libexec/case-os/screenshot region"
 desc = "Region screenshot to clipboard"
+group = "Screenshots"
+
+[[default]]
+mods = "$mod"
+key = "Print"
+action = "spawn,/usr/libexec/case-os/screenshot region-edit"
+desc = "Region screenshot (annotate in swappy)"
+group = "Screenshots"
+
+[[default]]
+mods = "$mod+CTRL"
+key = "Print"
+action = "spawn,/usr/libexec/case-os/screenshot window"
+desc = "Focused window screenshot (swappy)"
+group = "Screenshots"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "Print"
+action = "spawn,/usr/libexec/case-os/screenshot full"
+desc = "Full-screen screenshot (swappy)"
+group = "Screenshots"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "c"
+action = "spawn,/usr/libexec/case-os/color-picker"
+desc = "Pick colour from screen to clipboard"
 group = "Screenshots"
 
 # ---- Leader menu (wlr-which-key on $mod+d) ----
@@ -415,6 +443,34 @@ cmd = "/usr/libexec/case-os/window-picker"
 key = "c"
 desc = "Clipboard history"
 cmd = "/usr/libexec/case-os/clip-picker"
+
+[[leader]]
+key = "s"
+desc = "Screenshot"
+  [[leader.submenu]]
+  key = "r"
+  desc = "Region to clipboard"
+  cmd = "/usr/libexec/case-os/screenshot region"
+
+  [[leader.submenu]]
+  key = "a"
+  desc = "Region (annotate in swappy)"
+  cmd = "/usr/libexec/case-os/screenshot region-edit"
+
+  [[leader.submenu]]
+  key = "w"
+  desc = "Focused window (swappy)"
+  cmd = "/usr/libexec/case-os/screenshot window"
+
+  [[leader.submenu]]
+  key = "f"
+  desc = "Full screen (swappy)"
+  cmd = "/usr/libexec/case-os/screenshot full"
+
+  [[leader.submenu]]
+  key = "c"
+  desc = "Colour picker"
+  cmd = "/usr/libexec/case-os/color-picker"
 
 [[leader]]
 key = "space"

@@ -1,0 +1,10 @@
+[Default]
+save_dir=$HOME/Pictures/Screenshots
+save_filename_format=case-os-%Y%m%d-%H%M%S.png
+show_panel=false
+line_size=3
+text_size=18
+text_font=IBM Plex Sans
+paint_mode=brush
+early_exit=true
+fill_shape=false

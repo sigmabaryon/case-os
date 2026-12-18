@@ -16,7 +16,7 @@ dnf5 install -y --setopt=install_weak_deps=False \
     mango \
     greetd greetd-selinux \
     cage gtkgreet gtklock wlopm \
-    SwayNotificationCenter fuzzel wiremix \
+    SwayNotificationCenter fuzzel wiremix swappy \
     adw-gtk3-theme NetworkManager-tui playerctl \
     cliphist \
     ibm-plex-sans-fonts ibm-plex-serif-fonts ibm-plex-mono-fonts \
@@ -67,7 +67,8 @@ cp -avf /ctx/system_files/. /
 chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /usr/libexec/luks-disable-tpm2-autounlock.sh \
     /usr/libexec/case-os/osd /usr/libexec/case-os/lock /usr/libexec/case-os/power-menu \
     /usr/libexec/case-os/tpm-enroll /usr/libexec/case-os/mango-ipc /usr/libexec/case-os/keys-picker \
-    /usr/libexec/case-os/clip-picker /usr/libexec/case-os/window-picker /usr/libexec/case-os/wifi-picker
+    /usr/libexec/case-os/clip-picker /usr/libexec/case-os/window-picker /usr/libexec/case-os/wifi-picker \
+    /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css
 
 # Every file a config here points at must exist, or the screen it draws comes up broken.

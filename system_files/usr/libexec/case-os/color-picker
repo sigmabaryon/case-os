@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Wayland colour picker without the Hyprland stack: slurp -p + grim PPM + wl-copy + swatch toast."""
+
+import binascii
+import os
+import struct
+import subprocess
+import sys
+import zlib
+
+
+def write_swatch_png(path: str, r: int, g: int, b: int, size: int = 32):
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", binascii.crc32(tag + data) & 0xFFFFFFFF)
+
+    row = b"\x00" + bytes([r, g, b]) * size
+    raw = zlib.compress(row * size)
+    ihdr = struct.pack(">IIBBBBB", size, size, 8, 2, 0, 0, 0)
+    png = b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", ihdr) + chunk(b"IDAT", raw) + chunk(b"IEND", b"")
+    with open(path, "wb") as f:
+        f.write(png)
+
+
+def parse_ppm_rgb(data: bytes) -> tuple[int, int, int]:
+    # P6\n<w> <h>\n<maxval>\n<rgb bytes>
+    pos = 0
+    tokens = []
+    while len(tokens) < 4:
+        while pos < len(data) and data[pos] in b" \t\r\n":
+            pos += 1
+        if pos < len(data) and data[pos] == ord("#"):
+            while pos < len(data) and data[pos] != ord("\n"):
+                pos += 1
+            continue
+        start = pos
+        while pos < len(data) and data[pos] not in b" \t\r\n":
+            pos += 1
+        tokens.append(data[start:pos])
+    # Single whitespace byte separates header from binary pixel data
+    pos += 1
+    return data[pos], data[pos + 1], data[pos + 2]
+
+
+def main():
+    sel = subprocess.run(
+        ["slurp", "-p", "-b", "#00000000", "-c", "#0078d4ff", "-w", "1"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    geom = sel.stdout.strip()
+    if not geom:
+        return
+    ppm = subprocess.check_output(["grim", "-g", geom, "-t", "ppm", "-"])
+    r, g, b = parse_ppm_rgb(ppm)
+    hx = f"#{r:02x}{g:02x}{b:02x}"
+    subprocess.run(["wl-copy", "-n"], input=hx, text=True, check=False)
+    swatch = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "case-os-color-swatch.png")
+    write_swatch_png(swatch, r, g, b)
+    subprocess.run(["notify-send", "-i", swatch, "Color picked", f"{hx}  rgb({r}, {g}, {b})"], check=False)
+
+
+if __name__ == "__main__":
+    main()

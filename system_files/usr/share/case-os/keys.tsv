@@ -30,6 +30,10 @@ $mod+`	Toggle workspace overview	Layout
 $mod+x	Toggle notification centre	System
 $mod+v	Clipboard history	System
 Print	Region screenshot to clipboard	Screenshots
+$mod+Print	Region screenshot (annotate in swappy)	Screenshots
+$mod+Ctrl+Print	Focused window screenshot (swappy)	Screenshots
+$mod+Shift+Print	Full-screen screenshot (swappy)	Screenshots
+$mod+Shift+c	Pick colour from screen to clipboard	Screenshots
 $mod+1..9	Switch to tag 1..9	Tags
 $mod+Shift+1..9	Move window to tag 1..9	Tags
 $mod+d a t	Terminal (Ghostty)	Leader → Apps
@@ -43,6 +47,11 @@ $mod+d W	Wi-Fi picker	Leader
 $mod+d x	Notifications	Leader
 $mod+d w	Window list	Leader
 $mod+d c	Clipboard history	Leader
+$mod+d s r	Region to clipboard	Leader → Screenshot
+$mod+d s a	Region (annotate in swappy)	Leader → Screenshot
+$mod+d s w	Focused window (swappy)	Leader → Screenshot
+$mod+d s f	Full screen (swappy)	Leader → Screenshot
+$mod+d s c	Colour picker	Leader → Screenshot
 $mod+d Space	Application launcher	Leader
 $mod+d r	Reload MangoWC config	Leader
 $mod+d p l	Lock screen	Leader → Power

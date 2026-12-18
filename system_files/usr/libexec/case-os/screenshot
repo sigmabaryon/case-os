@@ -1,0 +1,47 @@
+#!/bin/sh
+# Screenshot helper using grim, slurp, MangoWC IPC, and swappy.
+#   screenshot region        select region -> clipboard
+#   screenshot region-edit   select region -> swappy annotation
+#   screenshot window        focused window -> swappy annotation
+#   screenshot full          full screen -> swappy annotation
+set -eu
+
+mkdir -p "${HOME}/Pictures/Screenshots"
+slurp_opts="-d -b #18181888 -c #0078d4ff -s #0078d422 -w 1"
+
+case "${1:-region}" in
+region)
+    geom=$(slurp $slurp_opts || true)
+    [ -n "$geom" ] || exit 0
+    grim -g "$geom" - | wl-copy
+    notify-send "Screenshot" "Region copied to clipboard"
+    ;;
+region-edit)
+    geom=$(slurp $slurp_opts || true)
+    [ -n "$geom" ] || exit 0
+    grim -g "$geom" - | swappy -f -
+    ;;
+window)
+    geom=$(/usr/libexec/case-os/mango-ipc get focusing-client 2>/dev/null | python3 -c '
+import json, sys
+try:
+    c = json.load(sys.stdin)
+    if all(k in c for k in ("x", "y", "width", "height")):
+        print(f"{int(c[\"x\"])},{int(c[\"y\"])} {int(c[\"width\"])}x{int(c[\"height\"])}")
+except Exception:
+    pass
+')
+    if [ -z "$geom" ]; then
+        notify-send "Screenshot" "No focused window to capture"
+        exit 1
+    fi
+    grim -g "$geom" - | swappy -f -
+    ;;
+full)
+    grim - | swappy -f -
+    ;;
+*)
+    echo "usage: screenshot region | region-edit | window | full" >&2
+    exit 2
+    ;;
+esac
