@@ -1,0 +1,125 @@
+#!/bin/sh
+# The virtual output Sunshine streams, and Sunshine's per-user config. Modelled on Bazzite's
+# sunshine-start-vmon: create a headless MangoWC output, size it to the Moonlight client before
+# each stream, and lock the graphical session when the stream ends. Sunshine's own config lives
+# in the user's config directory and is seeded from /usr/share/case-os/sunshine only when missing.
+
+set -eu
+
+OUT=HEADLESS-1
+
+usage() {
+    cat >&2 <<EOF
+usage: $0 seed|ensure|fit|lock
+       $0 scale <height> [width]
+EOF
+    exit 2
+}
+
+config_dir() {
+    printf '%s' "${XDG_CONFIG_HOME:-$HOME/.config}/sunshine"
+}
+
+seed() {
+    dir=$(config_dir)
+    mkdir -p "$dir"
+    for f in sunshine.conf apps.json; do
+        if [ ! -e "$dir/$f" ]; then
+            cp "/usr/share/case-os/sunshine/$f" "$dir/$f"
+        fi
+    done
+}
+
+# "Listed" means wlr-randr reports an output with our name.
+is_listed() {
+    wlr-randr --json 2>/dev/null | jq -e --arg n "$OUT" 'any(.[]; .name == $n)' >/dev/null 2>&1
+}
+
+wait_for_randr() {
+    i=0
+    while ! wlr-randr --json >/dev/null 2>&1; do
+        i=$((i + 1))
+        if [ "$i" -ge 50 ]; then
+            echo "stream-output: compositor did not answer wlr-randr within 10 seconds" >&2
+            return 1
+        fi
+        sleep 0.2
+    done
+}
+
+# Ensure the virtual output exists, taking a lock so two callers starting at once cannot create
+# two outputs. Reused by fit so the output is there before it is resized.
+ensure_output() {
+    exec 9>"${XDG_RUNTIME_DIR:?}/case-os-stream-output.lock"
+    flock 9
+    wait_for_randr || return 1
+    if is_listed; then
+        return 0
+    fi
+    /usr/libexec/case-os/mango-ipc dispatch create_virtual_output >/dev/null 2>&1 || true
+    i=0
+    while ! is_listed; do
+        i=$((i + 1))
+        if [ "$i" -ge 50 ]; then
+            echo "stream-output: virtual output $OUT did not appear" >&2
+            return 1
+        fi
+        sleep 0.1
+    done
+}
+
+# Scale for a client height (and optional width): the per-host override file wins if it has a
+# line for WxH, otherwise H/1080 rounded to the nearest 0.25 and clamped to [1, 2].
+scale_for() {
+    h=$1
+    w=${2:-}
+    if [ -n "$w" ]; then
+        cfg=${XDG_CONFIG_HOME:-$HOME/.config}/case-os/stream-scale
+        if [ -f "$cfg" ]; then
+            s=$(awk -v "target=${w}x${h}" '
+                /^[[:space:]]*#/ { next }
+                $1 == target { print $2; exit }
+            ' "$cfg")
+            if [ -n "$s" ]; then
+                printf '%s\n' "$s"
+                return 0
+            fi
+        fi
+    fi
+    awk -v h="$h" 'BEGIN {
+        s = h / 1080
+        s = int(s * 4 + 0.5) / 4
+        if (s < 1) s = 1
+        if (s > 2) s = 2
+        printf "%g\n", s
+    }'
+}
+
+fit() {
+    W=${SUNSHINE_CLIENT_WIDTH:?}
+    H=${SUNSHINE_CLIENT_HEIGHT:?}
+    FPS=${SUNSHINE_CLIENT_FPS:?}
+    S=$(scale_for "$H" "$W")
+    ensure_output
+    wlr-randr --output "$OUT" --custom-mode "${W}x${H}@${FPS}Hz" --scale "$S"
+    printf '%s: %sx%s@%s scale %s\n' "$OUT" "$W" "$H" "$FPS" "$S"
+}
+
+lock() {
+    loginctl lock-session "$(loginctl show-user "$(id -un)" -p Display --value)"
+}
+
+[ $# -ge 1 ] || usage
+
+case "$1" in
+    seed) seed ;;
+    ensure) ensure_output ;;
+    fit) fit ;;
+    lock) lock ;;
+    scale)
+        [ $# -ge 2 ] || usage
+        [ $# -le 3 ] || usage
+        scale_for "$2" "${3:-}"
+        ;;
+    *) usage ;;
+esac

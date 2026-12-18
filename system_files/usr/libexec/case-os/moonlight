@@ -1,0 +1,13 @@
+#!/bin/sh
+# The remote-desktop client, Moonlight from Flathub.
+set -eu
+
+if ! flatpak info com.moonlight_stream.Moonlight >/dev/null 2>&1; then
+    notify-send "Moonlight is not installed yet" "case-os-flatpaks.service installs it once the machine has a network."
+    exit 1
+fi
+
+if [ -n "${CASE_OS_REMOTE:-}" ]; then
+    exec flatpak run com.moonlight_stream.Moonlight stream "$CASE_OS_REMOTE" Desktop
+fi
+exec flatpak run com.moonlight_stream.Moonlight

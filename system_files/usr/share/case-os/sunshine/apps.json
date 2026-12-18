@@ -1,0 +1,15 @@
+{
+  "env": {},
+  "apps": [
+    {
+      "name": "Desktop",
+      "image-path": "desktop.png",
+      "prep-cmd": [
+        {
+          "do": "/usr/libexec/case-os/stream-output fit",
+          "undo": "/usr/libexec/case-os/stream-output lock"
+        }
+      ]
+    }
+  ]
+}

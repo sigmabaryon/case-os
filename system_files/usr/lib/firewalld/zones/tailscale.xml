@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- libvirt ships its zone in /usr/lib/firewalld/zones the same way. -->
+<zone>
+  <short>Tailscale</short>
+  <description>The tailnet interface: ssh and Sunshine's streaming ports are open to tailnet peers only; the LAN stays in the default public zone and never sees Sunshine.</description>
+  <interface name="tailscale0"/>
+  <service name="ssh"/>
+  <service name="sunshine"/>
+</zone>
