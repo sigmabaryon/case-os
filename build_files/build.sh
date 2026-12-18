@@ -205,4 +205,7 @@ systemctl enable case-os-groups.service
 # mango-session.target reaches) and D-Bus activated otherwise. Starting it from autostart.sh as
 # well raced the activation, and the copy that lost left swaync.service failed.
 systemctl --global enable swaync.service
+# grub2-tools' user timer marks the boot successful in /boot/grub2/grubenv two minutes into each
+# session. /boot is read-only on an image-based system, so it can only fail, every session.
+systemctl --global mask grub-boot-success.timer
 systemctl set-default graphical.target
