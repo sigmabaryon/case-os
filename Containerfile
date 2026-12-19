@@ -24,7 +24,7 @@ RUN curl -fsSL -o /bluetui \
     && echo "45df073c86b6e09fe5cb605532aa05e05632ff820ab48489001c5e758ec021a4  /bluetui" | sha256sum -c - \
     && chmod 0755 /bluetui
 
-# calinator v0.2.8 (not packaged in Fedora 45): pinned upstream release tarball verified by SHA-256; the binary, its desktop entry and its icon.
+# calinator v0.2.8 (not packaged in Fedora 45): pinned upstream release tarball verified by SHA-256; the binary and its icon (the desktop entry is ours, in system_files).
 FROM quay.io/fedora/fedora:45 AS calinator-fetch
 RUN curl -fsSL -o /tmp/calinator.tar.gz \
         https://github.com/smanookian/calinator/releases/download/v0.2.8/calinator-x86_64-linux.tar.gz \
