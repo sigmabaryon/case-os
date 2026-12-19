@@ -1,44 +1,27 @@
 #!/bin/sh
-# Toggle the battery charge limit (case-os battery-limit on|off) and show its status.
+# Toggle the battery charge limit (case-os battery-limit toggle) via pkexec and show the result.
 set -eu
 
-# Parses the first line of status output; must match `case-os battery-limit status`.
-is_limit_on() {
-    first_line=$(printf '%s\n' "$1" | head -n 1 | tr '[:upper:]' '[:lower:]')
-    printf '%s\n' "$first_line" | grep -Eq '(^|[^a-z])on([^a-z]|$)'
-}
-
 rc=0
-status=$(case-os battery-limit status 2>&1) || rc=$?
+out=$(case-os battery-limit available 2>&1) || rc=$?
 if [ "$rc" -ne 0 ]; then
     if [ "$rc" -eq 2 ]; then
-        case "$status" in
+        case "$out" in
             *"unknown command"*)
                 notify-send -a "Battery" "Battery charge limit" "Battery charge limit is not available on this image" >/dev/null 2>&1 || true
                 exit 0
                 ;;
         esac
     fi
-    notify-send -a "Battery" -u critical "Battery charge limit" "$status" >/dev/null 2>&1 || true
-    exit 1
+    notify-send -a "Battery" "Battery charge limit" "This machine has no battery charge limit" >/dev/null 2>&1 || true
+    exit 0
 fi
 
-if is_limit_on "$status"; then
-    if ! err=$(case-os battery-limit off 2>&1); then
-        notify-send -a "Battery" -u critical "Battery charge limit" "${err:-Could not turn off the battery charge limit}" >/dev/null 2>&1 || true
-        exit 1
-    fi
+if out=$(case-os battery-limit toggle 2>&1); then
+    line=$(printf '%s\n' "$out" | head -n 1)
+    notify-send -a "Battery" "Battery charge limit" "$line" >/dev/null 2>&1 || true
+    pkill -RTMIN+10 waybar || true
 else
-    if ! err=$(case-os battery-limit on 2>&1); then
-        notify-send -a "Battery" -u critical "Battery charge limit" "${err:-Could not turn on the battery charge limit}" >/dev/null 2>&1 || true
-        exit 1
-    fi
-fi
-
-if ! status=$(case-os battery-limit status 2>&1); then
-    notify-send -a "Battery" -u critical "Battery charge limit" "$status" >/dev/null 2>&1 || true
+    notify-send -a "Battery" -u critical "Battery charge limit" "${out:-Could not toggle the battery charge limit}" >/dev/null 2>&1 || true
     exit 1
 fi
-line=$(printf '%s\n' "$status" | head -n 1)
-notify-send -a "Battery" "Battery charge limit" "$line" >/dev/null 2>&1 || true
-exit 0

@@ -1,7 +1,7 @@
 #!/bin/sh
 # Print the latest SELinux alerts (sealert) or this boot's AVC denials for a terminal.
 if command -v sealert >/dev/null 2>&1; then
-    output=$(sealert -l "*" 2>/dev/null || true)
+    output=$(sealert -l "*" 2>/dev/null | tail -n 200 || true)
     if [ -n "$output" ]; then
         printf '%s\n' "$output"
     else

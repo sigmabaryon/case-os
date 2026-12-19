@@ -18,7 +18,7 @@ STATE_LAST_PRUNE=$STATE_DIR/last-prune
 STATE_LAST_CHECK=$STATE_DIR/last-check
 STATE_RUNNING=$STATE_DIR/running
 STATE_LAST_ERROR=$STATE_DIR/last-error
-WAYBAR_SIGNAL=10
+WAYBAR_SIGNAL=11
 
 log_msg() { printf 'case-os backup: %s\n' "$*" >&2; }
 

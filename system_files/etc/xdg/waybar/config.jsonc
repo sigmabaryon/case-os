@@ -222,7 +222,7 @@
     "exec": "/usr/libexec/case-os/backup bar",
     "return-type": "json",
     "interval": 60,
-    "signal": 10,
+    "signal": 11,
     "format": "{}",
     "on-click": "ghostty --class=org.case_os.popup --title=Backup -e /usr/libexec/case-os/hold case-os backup status"
   },
