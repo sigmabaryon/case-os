@@ -1,0 +1,17 @@
+# Updates installed system Flatpaks daily. Apps live in /var, which image updates never touch;
+# case-os-flatpaks.service only installs the list on first boot and when the list changes, so
+# this keeps the installed ones current. ExecCondition skips the run cleanly off AC or on a
+# metered or offline network.
+[Unit]
+Description=Update system Flatpaks
+Wants=network-online.target
+After=network-online.target case-os-flatpaks.service
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/libexec/case-os/update-conditions
+ExecStart=/usr/libexec/case-os/update-apps system
+# Updates can outlast systemd's 90 s default; each command finishes on its own.
+TimeoutStartSec=infinity
+Nice=10
+IOSchedulingClass=idle

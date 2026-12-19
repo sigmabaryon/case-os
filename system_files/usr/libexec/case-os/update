@@ -1,0 +1,192 @@
+#!/bin/bash
+# Update everything now, or report update state.
+#   update           stage the image, update system Flatpaks and (as this user) user Flatpaks,
+#                    Homebrew and the user's own mise tools; prints booted/staged image state.
+#   update --check   bootc upgrade --check only.
+#   update --status  read-only report of each part's stamp, timer next runs and staged image.
+set -uo pipefail
+
+run_root() {
+    if (( EUID == 0 )); then
+        "$@"
+    else
+        sudo "$@"
+    fi
+}
+
+format_age() {
+    local time=$1 now age
+    now=$(date +%s)
+    if [[ ! $time =~ ^[0-9]+$ ]]; then
+        printf 'unknown'
+        return
+    fi
+    age=$(( now - time ))
+    (( age < 0 )) && age=0
+    if (( age < 60 )); then
+        printf '%ds' "$age"
+    elif (( age < 3600 )); then
+        printf '%dm' $((age / 60))
+    elif (( age < 86400 )); then
+        printf '%dh %dm' $((age / 3600)) $(((age % 3600) / 60))
+    else
+        printf '%dd %dh' $((age / 86400)) $(((age % 86400) / 3600))
+    fi
+}
+
+stamp_age_result_detail() {
+    local file=$1 time='' result='' detail='' line
+    if [[ ! -r $file ]]; then
+        printf 'never\tnever\tno stamp yet'
+        return
+    fi
+    while IFS= read -r line || [[ -n $line ]]; do
+        case $line in
+            time=*) time=${line#time=} ;;
+            result=*) result=${line#result=} ;;
+            detail=*) detail=${line#detail=} ;;
+        esac
+    done < "$file"
+    printf '%s\t%s\t%s' "$(format_age "${time-}")" "${result:-unknown}" "${detail-}"
+}
+
+next_run() {
+    local scope=$1 unit=$2 value
+    if [[ $scope == user ]]; then
+        value=$(systemctl --user show -p NextElapseUSecRealtime --value "$unit" 2>/dev/null || true)
+    else
+        value=$(systemctl show -p NextElapseUSecRealtime --value "$unit" 2>/dev/null || true)
+    fi
+    printf '%s' "${value:-n/a}"
+}
+
+image_part() {
+    local unit=case-os-stage-updates.service
+    local start result status epoch
+    start=$(systemctl show -p ExecMainStartTimestamp --value "$unit" 2>/dev/null || true)
+    result=$(systemctl show -p Result --value "$unit" 2>/dev/null || true)
+    status=$(systemctl show -p ExecMainStatus --value "$unit" 2>/dev/null || true)
+    if [[ -z $start ]]; then
+        printf 'never\tnever\tno run recorded'
+        return
+    fi
+    epoch=$(date -d "$start" +%s 2>/dev/null || true)
+    if [[ -n $epoch ]]; then
+        start=$(format_age "$epoch")
+    fi
+    local detail=
+    if [[ -n $status && $status != 0 ]]; then
+        detail="exit status $status"
+    fi
+    printf '%s\t%s\t%s' "$start" "${result:-unknown}" "$detail"
+}
+
+print_bootc_json() {
+    local raw=$1
+    local booted staged booted_version staged_version
+    booted=$(jq -r '.status.booted.image.image.image // "none"' <<<"$raw" 2>/dev/null || echo none)
+    staged=$(jq -r '.status.staged.image.image.image // "none"' <<<"$raw" 2>/dev/null || echo none)
+    booted_version=$(jq -r '.status.booted.image.version // empty' <<<"$raw" 2>/dev/null || true)
+    staged_version=$(jq -r '.status.staged.image.version // empty' <<<"$raw" 2>/dev/null || true)
+    if [[ -n $booted_version ]]; then
+        booted="$booted ($booted_version)"
+    fi
+    if [[ -n $staged_version ]]; then
+        staged="$staged ($staged_version)"
+    fi
+    printf 'Booted image: %s\n' "$booted"
+    if [[ $staged == none || -z $staged ]]; then
+        printf 'Staged image: none\n'
+        printf 'Update staged: no (no reboot needed for an update)\n'
+    else
+        printf 'Staged image: %s\n' "$staged"
+        printf 'Update staged: yes (reboot to apply)\n'
+    fi
+}
+
+print_image_state() {
+    local raw
+    raw=$(bootc status --format=json 2>/dev/null || true)
+    if [[ -z $raw ]] || ! jq -e . >/dev/null 2>&1 <<<"$raw"; then
+        echo "Image state unavailable (bootc status failed)"
+        return
+    fi
+    print_bootc_json "$raw"
+}
+
+warn_if_metered() {
+    local metered
+    metered=$(busctl --system get-property org.freedesktop.NetworkManager \
+        /org/freedesktop/NetworkManager org.freedesktop.NetworkManager Metered 2>/dev/null || true)
+    case ${metered##* } in
+        1|3)
+            echo "Warning: NetworkManager reports a metered connection; updates may use data." >&2
+            ;;
+    esac
+}
+
+cmd_update_status() {
+    local user_dir="${XDG_STATE_HOME:-$HOME/.local/state}/case-os/updates"
+    local line name last result detail
+    echo "=== Update parts ==="
+    printf '%-15s %-12s %-8s %s\n' "part" "last run" "result" "detail"
+    line=$(image_part)
+    IFS=$'\t' read -r last result detail <<<"$line"
+    printf '%-15s %-12s %-8s %s\n' "image" "$last" "$result" "$detail"
+    line=$(stamp_age_result_detail /var/lib/case-os/updates/flatpak-system)
+    IFS=$'\t' read -r last result detail <<<"$line"
+    printf '%-15s %-12s %-8s %s\n' "flatpak-system" "$last" "$result" "$detail"
+    for name in flatpak-user brew mise; do
+        line=$(stamp_age_result_detail "$user_dir/$name")
+        IFS=$'\t' read -r last result detail <<<"$line"
+        printf '%-15s %-12s %-8s %s\n' "$name" "$last" "$result" "$detail"
+    done
+
+    echo
+    echo "=== Timer next runs ==="
+    printf '  %-30s %s\n' "case-os-stage-updates.timer" "$(next_run system case-os-stage-updates.timer)"
+    printf '  %-30s %s\n' "case-os-update-flatpaks.timer" "$(next_run system case-os-update-flatpaks.timer)"
+    printf '  %-30s %s\n' "case-os-update-user.timer" "$(next_run user case-os-update-user.timer)"
+
+    echo
+    echo "=== Image update ==="
+    print_image_state
+}
+
+cmd_update() {
+    local arg=${1:-}
+    case $arg in
+        --check)
+            run_root bootc upgrade --check
+            return
+            ;;
+        --status)
+            cmd_update_status
+            return
+            ;;
+        "")
+            ;;
+        *)
+            echo "case-os: usage: case-os update [--check|--status]" >&2
+            return 2
+            ;;
+    esac
+
+    warn_if_metered
+    local rc=0
+    run_root bootc upgrade || rc=1
+    if (( EUID == 0 )); then
+        echo "Skipping user updates (Flatpaks, Homebrew, mise): run 'case-os update' without sudo to update them." >&2
+        run_root /usr/libexec/case-os/update-apps system || rc=1
+    else
+        run_root /usr/libexec/case-os/update-apps system || rc=1
+        /usr/libexec/case-os/update-apps user || rc=1
+    fi
+
+    echo
+    echo "=== Image state ==="
+    print_image_state
+    return "$rc"
+}
+
+cmd_update "$@"

@@ -1,0 +1,292 @@
+#!/bin/bash
+# Update Flatpaks, Homebrew and mise tools, one part at a time, and write each part's run stamp.
+# Usage:
+#   update-apps system   root: system Flatpaks, stamp /var/lib/case-os/updates/flatpak-system
+#   update-apps user     the user's own Flatpaks, Homebrew and mise tools, stamps under
+#                        ${XDG_STATE_HOME:-$HOME/.local/state}/case-os/updates/
+#
+# Stamps are key=value lines written atomically: time=<unix epoch finished>, result=ok|failed|
+# skipped, detail=<one line, may be empty>. A failing part never stops the next one; the user
+# parts send one notification naming every failed part.
+set -uo pipefail
+
+usage() {
+    echo "usage: update-apps system|user" >&2
+    exit 2
+}
+
+write_stamp() {
+    local dir=$1 name=$2 result=$3 detail=$4 file tmp
+    file="$dir/$name"
+    if ! mkdir -p "$dir"; then
+        echo "update-apps: cannot create $dir" >&2
+        return 1
+    fi
+    detail=${detail//$'\n'/ }
+    detail=${detail//$'\r'/ }
+    detail=${detail//$'\t'/ }
+    if ! tmp=$(mktemp "$dir/.$name.XXXXXX"); then
+        return 1
+    fi
+    if ! printf 'time=%s\nresult=%s\ndetail=%s\n' "$(date +%s)" "$result" "$detail" > "$tmp"; then
+        rm -f "$tmp"
+        return 1
+    fi
+    # Readable by unprivileged `case-os update --status` for the system stamp.
+    chmod 0644 "$tmp"
+    if ! mv -f "$tmp" "$file"; then
+        rm -f "$tmp"
+        return 1
+    fi
+}
+
+last_line() {
+    local text=$1 line last='' line_trimmed
+    while IFS= read -r line; do
+        line_trimmed=${line//[[:space:]]/}
+        if [[ -n $line_trimmed ]]; then
+            last=$line
+        fi
+    done <<<"$text"
+    printf '%s' "$last"
+}
+
+failure_detail() {
+    local what=$1 rc=$2 output=$3 last
+    last=$(last_line "$output")
+    if [[ -n $last ]]; then
+        printf '%s exited %s: %s' "$what" "$rc" "$last"
+    else
+        printf '%s exited %s' "$what" "$rc"
+    fi
+}
+
+run_system() {
+    local out rc detail result
+    out=$(flatpak update --system --noninteractive -y 2>&1)
+    rc=$?
+    if [[ -n $out ]]; then
+        printf '%s\n' "$out"
+    fi
+    if (( rc == 0 )); then
+        result=ok
+        detail=
+    else
+        result=failed
+        detail=$(failure_detail "flatpak update --system" "$rc" "$out")
+        echo "update-apps: $detail" >&2
+    fi
+    write_stamp /var/lib/case-os/updates flatpak-system "$result" "$detail" ||
+        echo "update-apps: failed to write flatpak-system stamp" >&2
+
+    if (( rc != 0 )); then
+        if [[ -x /usr/libexec/case-os/notify-session ]]; then
+            /usr/libexec/case-os/notify-session -u critical -a case-os \
+                "System Flatpak update failed" \
+                "case-os update --status shows the result." || true
+        else
+            logger -p user.err -t case-os-update "$detail" 2>/dev/null || true
+        fi
+    fi
+    return "$rc"
+}
+
+failed_parts=()
+
+record_failure() {
+    failed_parts+=("$1")
+}
+
+run_flatpak_user() {
+    local dir=$1 out rc list detail result
+    list=$(flatpak list --user --columns=application 2>&1)
+    rc=$?
+    if (( rc != 0 )); then
+        detail=$(failure_detail "flatpak list --user" "$rc" "$list")
+        echo "update-apps: $detail" >&2
+        write_stamp "$dir" flatpak-user failed "$detail" ||
+            echo "update-apps: failed to write flatpak-user stamp" >&2
+        record_failure flatpak-user
+        return 1
+    fi
+    if [[ -z ${list//[[:space:]]/} ]]; then
+        write_stamp "$dir" flatpak-user skipped "no user Flatpaks" ||
+            echo "update-apps: failed to write flatpak-user stamp" >&2
+        return 0
+    fi
+    out=$(flatpak update --user --noninteractive -y 2>&1)
+    rc=$?
+    if [[ -n $out ]]; then
+        printf '%s\n' "$out"
+    fi
+    if (( rc == 0 )); then
+        result=ok
+        detail=
+    else
+        result=failed
+        detail=$(failure_detail "flatpak update --user" "$rc" "$out")
+        echo "update-apps: $detail" >&2
+        record_failure flatpak-user
+    fi
+    write_stamp "$dir" flatpak-user "$result" "$detail" ||
+        echo "update-apps: failed to write flatpak-user stamp" >&2
+    [[ $result == ok ]]
+}
+
+run_brew() {
+    local dir=$1
+    local brew=/home/linuxbrew/.linuxbrew/bin/brew
+    local prefix=/home/linuxbrew/.linuxbrew
+    local out rc detail result
+    if [[ ! -e $brew ]]; then
+        write_stamp "$dir" brew skipped "Homebrew is not installed" ||
+            echo "update-apps: failed to write brew stamp" >&2
+        return 0
+    fi
+    if [[ ! -O $prefix ]]; then
+        write_stamp "$dir" brew skipped "Homebrew prefix is not owned by this user" ||
+            echo "update-apps: failed to write brew stamp" >&2
+        return 0
+    fi
+    local -a brew_env=(
+        "HOME=$HOME"
+        "HOMEBREW_CELLAR=$prefix/Cellar"
+        "HOMEBREW_PREFIX=$prefix"
+        "HOMEBREW_REPOSITORY=$prefix/Homebrew"
+        "HOMEBREW_NO_ENV_HINTS=1"
+        "HOMEBREW_NO_AUTO_UPDATE=1"
+        "HOMEBREW_NO_ANALYTICS=1"
+        "NONINTERACTIVE=1"
+    )
+
+    out=$(env "${brew_env[@]}" "$brew" update 2>&1)
+    rc=$?
+    if [[ -n $out ]]; then
+        printf '%s\n' "$out"
+    fi
+    if (( rc != 0 )); then
+        detail=$(failure_detail "brew update" "$rc" "$out")
+        echo "update-apps: $detail" >&2
+        write_stamp "$dir" brew failed "$detail" ||
+            echo "update-apps: failed to write brew stamp" >&2
+        record_failure brew
+        return 1
+    fi
+
+    out=$(env "${brew_env[@]}" "$brew" upgrade 2>&1)
+    rc=$?
+    if [[ -n $out ]]; then
+        printf '%s\n' "$out"
+    fi
+    if (( rc == 0 )); then
+        result=ok
+        detail=
+    else
+        result=failed
+        detail=$(failure_detail "brew upgrade" "$rc" "$out")
+        echo "update-apps: $detail" >&2
+        record_failure brew
+    fi
+    write_stamp "$dir" brew "$result" "$detail" ||
+        echo "update-apps: failed to write brew stamp" >&2
+    [[ $result == ok ]]
+}
+
+run_mise() {
+    local dir=$1
+    local mise=/usr/bin/mise
+    local out rc listing tools_json detail result
+    if [[ ! -x $mise ]]; then
+        write_stamp "$dir" mise skipped "mise is not installed" ||
+            echo "update-apps: failed to write mise stamp" >&2
+        return 0
+    fi
+
+    # Run from the user's home so only the system and user global configs load, not a project's.
+    listing=$(cd "$HOME" && "$mise" ls --current --json 2>/dev/null)
+    rc=$?
+    if (( rc != 0 )); then
+        detail=$(failure_detail "mise ls --current --json" "$rc" "$listing")
+        echo "update-apps: $detail" >&2
+        write_stamp "$dir" mise failed "$detail" ||
+            echo "update-apps: failed to write mise stamp" >&2
+        record_failure mise
+        return 1
+    fi
+    tools_json=$(jq -r 'to_entries[]
+        | select(any(.value[]; (.source.path // "") != "/etc/mise/config.toml"))
+        | .key' <<<"$listing" 2>/dev/null)
+    rc=$?
+    if (( rc != 0 )); then
+        detail="mise ls returned unexpected JSON"
+        echo "update-apps: $detail" >&2
+        write_stamp "$dir" mise failed "$detail" ||
+            echo "update-apps: failed to write mise stamp" >&2
+        record_failure mise
+        return 1
+    fi
+    local -a tools=()
+    local tool
+    while IFS= read -r tool; do
+        [[ -n $tool ]] && tools+=("$tool")
+    done <<<"$tools_json"
+    if (( ${#tools[@]} == 0 )); then
+        write_stamp "$dir" mise skipped "no tools of your own" ||
+            echo "update-apps: failed to write mise stamp" >&2
+        return 0
+    fi
+
+    # Never --bump: it is only the user's tools, upgraded within the versions their config asks
+    # for; tools that come only from /etc/mise/config.toml stay as the image configures them.
+    out=$(cd "$HOME" && timeout --kill-after=10 3600 "$mise" -C "$HOME" --yes upgrade "${tools[@]}" 2>&1)
+    rc=$?
+    if [[ -n $out ]]; then
+        printf '%s\n' "$out"
+    fi
+    if (( rc == 124 || rc == 137 )); then
+        result=failed
+        detail="mise upgrade timed out"
+        record_failure mise
+    elif (( rc == 0 )); then
+        result=ok
+        detail=
+    else
+        result=failed
+        detail=$(failure_detail "mise upgrade" "$rc" "$out")
+        record_failure mise
+    fi
+    if [[ -n $detail ]]; then
+        echo "update-apps: $detail" >&2
+    fi
+    write_stamp "$dir" mise "$result" "$detail" ||
+        echo "update-apps: failed to write mise stamp" >&2
+    [[ $result == ok ]]
+}
+
+run_user() {
+    if (( EUID == 0 )); then
+        echo "update-apps: refusing to run user updates as root" >&2
+        exit 1
+    fi
+    local dir="${XDG_STATE_HOME:-$HOME/.local/state}/case-os/updates"
+    run_flatpak_user "$dir" || true
+    run_brew "$dir" || true
+    run_mise "$dir" || true
+
+    if (( ${#failed_parts[@]} > 0 )); then
+        local failed_names
+        failed_names=$(printf '%s, ' "${failed_parts[@]}")
+        failed_names=${failed_names%, }
+        notify-send -u critical -a case-os \
+            "case-os update failed: $failed_names" \
+            "Run case-os update --status for details." || true
+        return 1
+    fi
+    return 0
+}
+
+case ${1:-} in
+    system) run_system ;;
+    user) run_user ;;
+    *) usage ;;
+esac

@@ -1,6 +1,6 @@
 #!/bin/bash
 # case-os management CLI (in the spirit of Universal Blue's ujust).
-#   case-os update [--check]   stage the latest image (never reboots)
+#   case-os update [--check|--status]  stage the latest image and update apps now; --check and --status are read-only
 #   case-os rollback           queue the previous image for next boot
 #   case-os status             image, kernel, Secure Boot, SELinux, failed units, update timer
 #   case-os keys [filter]      print generated keybindings (respects /etc/mango/local.conf)
@@ -16,7 +16,7 @@ usage() {
 Usage: case-os <command> [args]
 
 Commands:
-  update [--check]   Stage the latest image with bootc upgrade (never reboots)
+  update [--check|--status]  Stage the image and update apps now; --check asks bootc, --status reports runs
   rollback           Queue the previous image with bootc rollback
   status             Show booted/staged image, kernel, Secure Boot, SELinux, timer
   keys [filter]      Print generated keybindings (optionally filtered)
@@ -37,12 +37,7 @@ run_root() {
 }
 
 cmd_update() {
-    if [[ ${1:-} == --check ]]; then
-        run_root bootc upgrade --check
-    else
-        run_root bootc upgrade
-        echo "Update staged (if available). Reboot manually when ready."
-    fi
+    /usr/libexec/case-os/update "$@"
 }
 
 cmd_rollback() {

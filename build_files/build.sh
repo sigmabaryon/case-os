@@ -660,6 +660,69 @@ mise_config=$(HOME="$home" mise -C / config ls) || { echo "mise config ls failed
 rm -rf "$home"
 grep -q '/etc/mise/config.toml' <<<"$mise_config" || { echo "mise: system config not listed" >&2; exit 1; }
 
+### Automatic app updates: Flatpaks (system and per user), Homebrew and the user's own mise tools.
+# Both timers are gated by update-conditions (AC, unmetered, online); case-os-update-user.timer
+# runs in each real user's manager and replaces ublue's brew timers, which ran as User=1000 with
+# no AC or metered check. brew-setup.service stays. See "Flatpak, Homebrew and mise" in README.md.
+chmod 0755 /usr/libexec/case-os/update /usr/libexec/case-os/update-apps /usr/libexec/case-os/update-conditions
+for f in /usr/libexec/case-os/update /usr/libexec/case-os/update-apps /usr/libexec/case-os/update-conditions; do
+    bash -n "$f"
+done
+for f in /usr/lib/systemd/system/case-os-update-flatpaks.service \
+         /usr/lib/systemd/system/case-os-update-flatpaks.timer \
+         /usr/lib/systemd/user/case-os-update-user.service \
+         /usr/lib/systemd/user/case-os-update-user.timer; do
+    [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
+done
+systemctl enable case-os-update-flatpaks.timer
+systemctl --global enable case-os-update-user.timer
+systemctl disable brew-update.timer brew-upgrade.timer
+for t in brew-update.timer brew-upgrade.timer; do
+    state=$(systemctl is-enabled "$t" 2>/dev/null || true)
+    [[ $state == disabled ]] || { echo "brew timer $t is $state, expected disabled" >&2; exit 1; }
+done
+# Self-test update-conditions' AC logic against fake power_supply trees. CASE_OS_UPDATE_IGNORE_NM=1
+# keeps NetworkManager out of the build container.
+T=$(mktemp -d)
+mk_supply() {
+    local root=$1 name=$2 type=$3 online=${4:-} scope=${5:-}
+    mkdir -p "$root/class/power_supply/$name"
+    printf '%s\n' "$type" > "$root/class/power_supply/$name/type"
+    if [[ -n $online ]]; then
+        printf '%s\n' "$online" > "$root/class/power_supply/$name/online"
+    fi
+    if [[ -n $scope ]]; then
+        printf '%s\n' "$scope" > "$root/class/power_supply/$name/scope"
+    fi
+}
+check_conditions() {
+    local label=$1 root=$2 expected=$3 out status
+    status=0
+    out=$(CASE_OS_SYSFS="$root" CASE_OS_UPDATE_IGNORE_NM=1 /usr/libexec/case-os/update-conditions 2>&1) || status=$?
+    if [[ $status -ne $expected ]]; then
+        echo "update-conditions: $label exited $status, expected $expected ($out)" >&2
+        rm -rf "$T"
+        exit 1
+    fi
+    if [[ $expected -ne 0 && -z $out ]]; then
+        echo "update-conditions: $label printed no skip reason" >&2
+        rm -rf "$T"
+        exit 1
+    fi
+}
+mk_supply "$T/ac" AC Mains 1
+mk_supply "$T/battery" BAT0 Battery
+mk_supply "$T/battery-offline" BAT0 Battery
+mk_supply "$T/battery-offline" AC Mains 0
+mk_supply "$T/usb" usb USB 1 System
+mkdir -p "$T/desktop/class/power_supply"
+check_conditions "AC online" "$T/ac" 0
+check_conditions "battery only" "$T/battery" 1
+check_conditions "battery with AC offline" "$T/battery-offline" 1
+check_conditions "desktop with no supplies" "$T/desktop" 0
+check_conditions "USB-C charger" "$T/usb" 0
+rm -rf "$T"
+
 ### Flathub as a system remote. Apps themselves are installed per user.
 mkdir -p /etc/flatpak/remotes.d
 curl -fsSL -o /etc/flatpak/remotes.d/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo
@@ -700,7 +763,7 @@ jq -e . /usr/share/case-os/claude/themes/vscode-dark-modern.json >/dev/null
 # greetd.service carries Alias=display-manager.service, so enabling it makes it the login screen.
 systemctl enable greetd.service tailscaled.service docker.socket case-os-flatpaks.service case-os-tpm-enroll.service swayosd-libinput-backend.service case-os-stage-updates.timer
 # Homebrew's units, enabled by the preset that comes with them (ublue-os/brew's README).
-systemctl preset brew-setup.service brew-update.timer brew-upgrade.timer
+systemctl preset brew-setup.service
 # Puts the wheel users in the docker group (usr/libexec/case-os/groups).
 systemctl enable case-os-groups.service
 # PCI runtime PM on laptops only; the unit's battery condition leaves desktops and remote hosts

@@ -1,0 +1,15 @@
+# Updates the account's own Flatpaks, Homebrew and mise tools daily. Each part writes its own
+# stamp and runs independently; the service is never run as root. ExecCondition skips the run
+# cleanly off AC or on a metered or offline network.
+[Unit]
+Description=Update user Flatpaks, Homebrew and mise tools
+ConditionUser=!@system
+
+[Service]
+Type=oneshot
+ExecCondition=/usr/libexec/case-os/update-conditions
+ExecStart=/usr/libexec/case-os/update-apps user
+# Updates can outlast systemd's 90 s default; mise has its own timeout.
+TimeoutStartSec=infinity
+Nice=10
+IOSchedulingClass=idle
