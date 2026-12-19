@@ -7,9 +7,13 @@ COPY theme /theme
 
 # wlr-which-key v1.3.0 (not packaged in Fedora 45): built from pinned upstream tarball verified by SHA-256.
 FROM quay.io/fedora/fedora:45 AS wlr-which-key-builder
-RUN dnf5 install -y --setopt=install_weak_deps=False \
-        cargo rust pkg-config pango-devel cairo-devel cairo-gobject-devel glib2-devel libxkbcommon-devel curl tar gzip \
-    && dnf5 clean all
+# Drop mirrors slower than minrate for timeout seconds and try the next one.
+RUN mkdir -p /etc/dnf/libdnf5.conf.d && printf '[main]\nminrate=200k\ntimeout=20\nmax_parallel_downloads=10\n' > /etc/dnf/libdnf5.conf.d/90-case-os-mirrors.conf
+# Shared libdnf5 cache: metadata is fetched once per build across stages and builds. No
+# `dnf5 clean all`: the cache lives in the mount, not the stage layer, and must persist.
+RUN --mount=type=cache,id=case-os-dnf,dst=/var/cache/libdnf5,sharing=locked \
+    dnf5 install -y --setopt=install_weak_deps=False \
+        cargo rust pkg-config pango-devel cairo-devel cairo-gobject-devel glib2-devel libxkbcommon-devel curl tar gzip
 WORKDIR /src
 RUN curl -fsSL -o wlr-which-key.tar.gz \
         https://github.com/MaxVerevkin/wlr-which-key/archive/refs/tags/v1.3.0.tar.gz \
@@ -33,7 +37,10 @@ RUN curl -fsSL -o /tmp/calinator.tar.gz \
 
 # yazi v26.9.1 (not packaged in Fedora 45): pinned upstream musl zip verified by SHA-256; binaries only (config lives in dotfiles).
 FROM quay.io/fedora/fedora:45 AS yazi-fetch
-RUN dnf5 install -y --setopt=install_weak_deps=False curl unzip && dnf5 clean all
+RUN mkdir -p /etc/dnf/libdnf5.conf.d && printf '[main]\nminrate=200k\ntimeout=20\nmax_parallel_downloads=10\n' > /etc/dnf/libdnf5.conf.d/90-case-os-mirrors.conf
+# Shared libdnf5 cache, as in wlr-which-key-builder; no `dnf5 clean all` so it persists.
+RUN --mount=type=cache,id=case-os-dnf,dst=/var/cache/libdnf5,sharing=locked \
+    dnf5 install -y --setopt=install_weak_deps=False curl unzip
 RUN curl -fsSL -o /tmp/yazi.zip \
         https://github.com/sxyazi/yazi/releases/download/v26.9.1/yazi-x86_64-unknown-linux-musl.zip \
     && echo "9b9c39decccf8cb0ff53a7d637d38f8a79d93bbd0099f4ea9c619ef6bb392f5d  /tmp/yazi.zip" | sha256sum -c - \
@@ -51,9 +58,11 @@ RUN curl -fsSL -o /tmp/starship.tar.gz \
 
 # gtklock 4.0 modules (not packaged in Fedora 45): userinfo v4.0.1, playerctl v4.0.0, and our minimal battery module.
 FROM quay.io/fedora/fedora:45 AS gtklock-modules-builder
-RUN dnf5 install -y --setopt=install_weak_deps=False \
-        gcc meson ninja-build pkg-config gtk3-devel accountsservice-devel playerctl-devel libsoup3-devel curl tar gzip \
-    && dnf5 clean all
+RUN mkdir -p /etc/dnf/libdnf5.conf.d && printf '[main]\nminrate=200k\ntimeout=20\nmax_parallel_downloads=10\n' > /etc/dnf/libdnf5.conf.d/90-case-os-mirrors.conf
+# Shared libdnf5 cache, as in wlr-which-key-builder; no `dnf5 clean all` so it persists.
+RUN --mount=type=cache,id=case-os-dnf,dst=/var/cache/libdnf5,sharing=locked \
+    dnf5 install -y --setopt=install_weak_deps=False \
+        gcc meson ninja-build pkg-config gtk3-devel accountsservice-devel playerctl-devel libsoup3-devel curl tar gzip
 WORKDIR /src
 RUN curl -fsSL -o userinfo.tar.gz \
         https://github.com/jovanlanik/gtklock-userinfo-module/archive/refs/tags/v4.0.1.tar.gz \

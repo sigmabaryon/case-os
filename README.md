@@ -240,6 +240,14 @@ The `Justfile` is the template's and expects podman. On a machine with only dock
 docker build --network=host -f Containerfile -t case-os:latest .
 ```
 
+The builder stages share a libdnf5 cache mount (`/var/cache/libdnf5`), so Fedora's repository
+metadata is downloaded once per build instead of again in every stage and every local build.
+Each stage and `build.sh` also write a temporary dnf5 drop-in (`minrate=200k`, `timeout=20`,
+`max_parallel_downloads=10`) so a mirror crawling below 200 KiB/s is abandoned after 20 seconds
+and the next mirror is tried; the final image removes it again. This came from a CI run where
+the `yazi-fetch` stage spent ten minutes downloading Fedora 45 Updates metadata at 14.4 KiB/s,
+then `gtklock-modules-builder` spent five more on the same metadata.
+
 ## Installer ISO
 
 The ISO is made by `bootc-image-builder`, which has to run as root with full device access.

@@ -6,6 +6,11 @@
 # stages.
 set -ouex pipefail
 
+### Drop slow mirrors during the build: abort a transfer below minrate after timeout seconds and
+# try the next mirror. Removed again at the end so the shipped image keeps Fedora's dnf defaults.
+mkdir -p /etc/dnf/libdnf5.conf.d
+printf '[main]\nminrate=200k\ntimeout=20\nmax_parallel_downloads=10\n' > /etc/dnf/libdnf5.conf.d/90-case-os-mirrors.conf
+
 ### Compositor and login screen
 # MangoWC replaces sway. sddm goes with it: on this base its greeter runs inside sway
 # (sddm-wayland-sway), so it cannot outlive sway. greetd + gtkgreet is the login screen instead.
@@ -312,3 +317,6 @@ systemctl --global enable case-os-ghostty-config.service
 # session. /boot is read-only on an image-based system, so it can only fail, every session.
 systemctl --global mask grub-boot-success.timer
 systemctl set-default graphical.target
+
+# The mirror settings were only for the build; the shipped image keeps Fedora's dnf defaults.
+rm -f /etc/dnf/libdnf5.conf.d/90-case-os-mirrors.conf
