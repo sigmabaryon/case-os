@@ -612,8 +612,8 @@ PY
 chmod 0755 /usr/libexec/case-os/battery-limit
 bash -n /usr/libexec/case-os/battery-limit
 bash -n /usr/bin/case-os
-[[ -f /ctx/build_files/test-battery-limit.sh ]] || { echo "missing: /ctx/build_files/test-battery-limit.sh" >&2; exit 1; }
-bash -n /ctx/build_files/test-battery-limit.sh
+[[ -f /ctx/test-battery-limit.sh ]] || { echo "missing: /ctx/test-battery-limit.sh" >&2; exit 1; }
+bash -n /ctx/test-battery-limit.sh
 for f in /usr/libexec/case-os/battery-limit \
          /usr/lib/systemd/system/case-os-battery-limit.service \
          /usr/lib/udev/rules.d/70-case-os-battery-limit.rules \
@@ -631,7 +631,7 @@ state_label=$(matchpathcon /var/lib/case-os) ||
     { echo "SELinux: matchpathcon failed for /var/lib/case-os" >&2; exit 1; }
 grep -q 'object_r:var_lib_t:' <<<"$state_label" ||
     { echo "SELinux: /var/lib/case-os is not var_lib_t: $state_label" >&2; exit 1; }
-bash /ctx/build_files/test-battery-limit.sh /usr/libexec/case-os/battery-limit
+bash /ctx/test-battery-limit.sh /usr/libexec/case-os/battery-limit
 systemctl enable case-os-battery-limit.service
 
 ### MangoWC's system default config: the packaged file with its keyboard binds taken out, a few
