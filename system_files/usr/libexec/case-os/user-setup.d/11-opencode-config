@@ -1,0 +1,19 @@
+#!/bin/bash
+# Seed ~/.config/opencode/opencode.json when it is missing, unless the user already has
+# opencode.jsonc (OpenCode reads both). Every existing file is left alone.
+# For tests only: CASE_OS_SHARE overrides /usr/share/case-os.
+set -euo pipefail
+
+[[ $(id -u) -ne 0 ]] || { echo "11-opencode-config: refusing to run as root" >&2; exit 1; }
+
+share="${CASE_OS_SHARE:-/usr/share/case-os}"
+dir="${XDG_CONFIG_HOME:-$HOME/.config}/opencode"
+target="$dir/opencode.json"
+jsonc="$dir/opencode.jsonc"
+
+if [[ -e $target || -L $target || -e $jsonc || -L $jsonc ]]; then
+    exit 0
+fi
+mkdir -p "$dir"
+install -m 0644 "$share/opencode/opencode.json" "$target"
+echo "opencode: wrote $target"

@@ -56,6 +56,14 @@ RUN curl -fsSL -o /tmp/starship.tar.gz \
     && tar --no-same-owner -xzf /tmp/starship.tar.gz -C / starship \
     && chmod 0755 /starship
 
+# mise v2026.12.5 (not packaged in Fedora 45): pinned upstream static musl binary verified by
+# SHA-256.
+FROM quay.io/fedora/fedora:45 AS mise-fetch
+RUN curl -fsSL -o /mise \
+        https://github.com/jdx/mise/releases/download/v2026.12.5/mise-v2026.12.5-linux-x64-musl \
+    && echo "a3c6367e05302bb28650da1937ea0c1f3aeef252a74bb1df84cb1c2bb670e1d8  /mise" | sha256sum -c - \
+    && chmod 0755 /mise
+
 # The Plymouth boot splash: every PNG and case-os.plymouth rendered from the logo SVG and the palette
 # by build_files/gen-plymouth.py (see "Boot splash" in README.md). Rendered here, not committed: the
 # frames are binary output of one script, and the machine this repo is edited on has neither
@@ -128,6 +136,7 @@ COPY --from=yazi-fetch /out/yazi /usr/bin/yazi
 COPY --from=yazi-fetch /out/ya /usr/bin/ya
 COPY --from=gtklock-modules-builder /out/usr/lib64/gtklock/ /usr/lib64/gtklock/
 COPY --from=starship-fetch /starship /usr/bin/starship
+COPY --from=mise-fetch /mise /usr/bin/mise
 COPY --from=brew /system_files /
 COPY --from=plymouth-theme /out/ /usr/share/plymouth/themes/case-os/
 

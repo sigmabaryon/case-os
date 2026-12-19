@@ -1,6 +1,6 @@
 #!/usr/bin/python3
 """Summarise AI agent quota usage for the Waybar custom module.
-Reads Claude Code limits from claude-rate-limits.json (written by the user's dotfiles from
+Reads Claude Code limits from claude-rate-limits.json (written by the image's claude-statusline from
 Claude Code statusline input's .rate_limits), agy usage from its cached `agy usage --json`
 output (refreshed in the background because the CLI takes seconds), and OpenCode's today
 stats and delegate budget from their CLIs. Every source is optional: a missing, unreadable,

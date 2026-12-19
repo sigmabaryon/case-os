@@ -1,0 +1,4 @@
+# mise's marker file for package-managed installs: with this file under the prefix
+# (/usr/lib/mise/.disable-self-update), `mise self-update` refuses and automatic self-update
+# is off (https://mise.jdx.dev/packaging.html). The binary at /usr/bin/mise is read-only in the
+# image, so mise updates with the image.

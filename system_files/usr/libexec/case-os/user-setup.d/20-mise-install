@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Installs the system mise toolchain for this user (see /etc/mise/config.toml).
+#
+# The dry run from / checks only global config (system plus the user's ~/.config/mise), not a
+# project's. At mise v2026.12.5, when everything is installed it prints exactly
+# "mise all tools are installed" on stderr and exits 0; that is the "nothing to do" case and
+# needs no network.
+#
+# mise installs node and go before the npm: and go: backend tools that depend on them and puts
+# their bin dirs on PATH for those installs, so the systemd user unit's bare PATH is enough;
+# there is no need to install node and go first or wrap the rest in `mise exec node go --`.
+set -uo pipefail
+
+mise=/usr/bin/mise
+if [[ ! -x $mise ]]; then
+    exit 75
+fi
+
+if dry_run=$("$mise" -C / install --dry-run 2>&1) &&
+    [[ $dry_run == "mise all tools are installed" ]]; then
+    exit 0
+fi
+
+if command -v nm-online >/dev/null 2>&1; then
+    nm-online -q -t 120 || {
+        echo "network is offline; will retry at next login" >&2
+        exit 75
+    }
+fi
+
+"$mise" -C / install --yes

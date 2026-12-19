@@ -1,0 +1,36 @@
+#!/bin/bash
+# Install herdr's agent-state integrations for the coding agents that are installed. A tool that
+# is missing is skipped; agy is skipped silently until it has run once and created
+# ~/.gemini/config. Exits 75 when herdr is not installed yet.
+# For tests only: CASE_OS_USER_SETUP_MISE overrides /usr/bin/mise.
+set -euo pipefail
+
+[[ $(id -u) -ne 0 ]] || { echo "30-herdr-integrations: refusing to run as root" >&2; exit 1; }
+
+mise="${CASE_OS_USER_SETUP_MISE:-/usr/bin/mise}"
+cd "$HOME"
+have() { "$mise" which "$1" >/dev/null 2>&1; }
+
+have herdr || exit 75
+
+# Capture the whole status before grepping; with pipefail a short grep could fail the step.
+status=$("$mise" exec -- herdr integration status 2>&1 || true)
+for pair in claude:claude codex:codex opencode:opencode agy:antigravity-cli; do
+    bin="${pair%%:*}"
+    integ="${pair#*:}"
+    have "$bin" || continue
+    if ! grep -q "^$integ: current" <<<"$status"; then
+        if [[ $integ == antigravity-cli && ! -d "$HOME/.gemini/config" ]]; then
+            continue
+        fi
+        # A freshly installed CLI may not have created its config directory yet; herdr's
+        # installer requires it.
+        case $integ in
+            claude) mkdir -p "$HOME/.claude" ;;
+            codex) mkdir -p "$HOME/.codex" ;;
+            opencode) mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/opencode" ;;
+        esac
+        "$mise" exec -- herdr integration install "$integ" >/dev/null
+        echo "herdr: installed $integ integration"
+    fi
+done

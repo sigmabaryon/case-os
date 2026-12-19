@@ -1,9 +1,9 @@
 #!/bin/bash
 # Everything this image changes relative to Fedora Sway Atomic. Every package below comes from
 # Fedora's own repositories except Ghostty, SwayOSD, Vicinae and Sunshine, which come from
-# COPRs, intel-media-driver and ffmpeg, which come from RPM Fusion, and starship, yazi, bluetui,
-# calinator, wlr-which-key and the gtklock modules, which are pinned releases in Containerfile
-# stages.
+# COPRs, intel-media-driver and ffmpeg, which come from RPM Fusion, and mise, starship, yazi,
+# bluetui, calinator, wlr-which-key and the gtklock modules, which are pinned releases in
+# Containerfile stages.
 set -ouex pipefail
 
 ### Drop slow mirrors during the build: abort a transfer below minrate after timeout seconds and
@@ -391,10 +391,63 @@ done
 [[ $(/usr/bin/calinator --version) == "calinator 0.2.8" ]] || { echo "calinator: unexpected version" >&2; exit 1; }
 desktop-file-validate /usr/share/applications/calinator.desktop
 
+### Toolchain (mise) and per-user setup
+# mise is a pinned release from the Containerfile's mise-fetch stage. The system config lists
+# the toolchain every account installs for itself at login by case-os-user-setup.service (see
+# "Per-user setup" in README.md); /usr is read-only, so the marker file turns off self-update.
+chmod 0755 /usr/libexec/case-os/user-setup
+for f in /usr/libexec/case-os/user-setup.d/[0-9][0-9]-*; do
+    [[ -f $f ]] || continue
+    chmod 0755 "$f"
+done
+systemctl --global enable case-os-user-setup.service
+for f in /usr/bin/mise /etc/mise/config.toml \
+         /usr/lib/systemd/user/case-os-user-setup.service \
+         /usr/libexec/case-os/user-setup /usr/lib/mise/.disable-self-update; do
+    [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
+done
+# Captured first and matched with a pattern, not piped through grep, so pipefail cannot count a
+# writer's SIGPIPE.
+mise_version=$(mise --version)
+[[ $mise_version == 2026.12.5* ]] || { echo "mise: unexpected version: $mise_version" >&2; exit 1; }
+# The system config must parse as root with an empty HOME, offline, and name its file.
+home=$(mktemp -d)
+mise_config=$(HOME="$home" mise -C / config ls) || { echo "mise config ls failed" >&2; rm -rf "$home"; exit 1; }
+rm -rf "$home"
+grep -q '/etc/mise/config.toml' <<<"$mise_config" || { echo "mise: system config not listed" >&2; exit 1; }
+
 ### Flathub as a system remote. Apps themselves are installed per user.
 mkdir -p /etc/flatpak/remotes.d
 curl -fsSL -o /etc/flatpak/remotes.d/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo
 grep -q '^GPGKey=' /etc/flatpak/remotes.d/flathub.flatpakrepo
+
+### Claude Code and agent defaults (case-os-user-setup steps)
+# The status line wrapper caches Claude Code's rate limits for agent-usage and draws the status
+# line; case-os-user-setup seeds the themed configs and agent defaults only where an account has
+# nothing yet.
+chmod 0755 /usr/libexec/case-os/claude-statusline
+for f in /usr/libexec/case-os/claude-statusline \
+         /usr/share/case-os/claude/themes/vscode-dark-modern.json \
+         /usr/share/case-os/herdr/theme.toml \
+         /usr/share/case-os/herdr/config.toml \
+         /usr/share/case-os/opencode/opencode.json \
+         /etc/skel/.config/btop/btop.conf \
+         /usr/libexec/case-os/user-setup.d/10-herdr-config \
+         /usr/libexec/case-os/user-setup.d/11-opencode-config \
+         /usr/libexec/case-os/user-setup.d/12-btop-theme \
+         /usr/libexec/case-os/user-setup.d/13-calinator-pins \
+         /usr/libexec/case-os/user-setup.d/14-claude-theme \
+         /usr/libexec/case-os/user-setup.d/15-claude-settings \
+         /usr/libexec/case-os/user-setup.d/30-herdr-integrations \
+         /usr/libexec/case-os/user-setup.d/31-codex-plugin; do
+    [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
+done
+herdr_config=$(mktemp)
+cat /usr/share/case-os/herdr/config.toml /usr/share/case-os/herdr/theme.toml > "$herdr_config"
+python3 -c 'import tomllib,sys; tomllib.load(open(sys.argv[1],"rb"))' "$herdr_config"
+rm -f "$herdr_config"
+jq -e . /usr/share/case-os/opencode/opencode.json >/dev/null
+jq -e . /usr/share/case-os/claude/themes/vscode-dark-modern.json >/dev/null
 
 ### Services
 # greetd.service carries Alias=display-manager.service, so enabling it makes it the login screen.

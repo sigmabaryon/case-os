@@ -1,0 +1,25 @@
+# Brings an account up to the image's defaults once per login. Steps live in
+# /usr/libexec/case-os/user-setup.d and only act when something is missing; see "Per-user setup"
+# in README.md.
+#
+# Not Type=oneshot: user@.service reports ready only when default.target is reached, and a
+# target waits for the oneshot units it wants, so a slow install would hold up login. Type=exec
+# with RemainAfterExit=no lets the service count as started as soon as the runner execs and
+# does not wait for it to finish.
+#
+# No After=network-online.target: that is a system target the user manager cannot see; steps
+# that need the network wait for it themselves.
+[Unit]
+Description=Bring the account up to the case-os image defaults
+ConditionUser=!@system
+
+[Service]
+Type=exec
+RemainAfterExit=no
+ExecStart=/usr/libexec/case-os/user-setup
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=infinity
+
+[Install]
+WantedBy=default.target

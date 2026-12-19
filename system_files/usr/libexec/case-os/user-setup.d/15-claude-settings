@@ -1,0 +1,73 @@
+#!/bin/bash
+# Merge case-os defaults into ~/.claude/settings.json, adding only top-level keys that are
+# absent. Existing values always win. The theme key is added only when the theme file resolves.
+set -euo pipefail
+
+[[ $(id -u) -ne 0 ]] || { echo "15-claude-settings: refusing to run as root" >&2; exit 1; }
+
+settings="$HOME/.claude/settings.json"
+
+python3 - "$settings" <<'PY'
+import json
+import os
+import sys
+import tempfile
+
+path = sys.argv[1]
+desired = {
+    "idleCompaction": False,
+    "statusLine": {
+        "type": "command",
+        "command": "/usr/libexec/case-os/claude-statusline",
+        "refreshInterval": 10,
+    },
+}
+theme_path = os.path.join(os.environ["HOME"], ".claude/themes/vscode-dark-modern.json")
+if os.path.exists(theme_path):
+    desired["theme"] = "custom:vscode-dark-modern"
+
+created = not os.path.lexists(path)
+if created:
+    data = {}
+else:
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception as exc:
+        sys.stderr.write(f"claude settings: {path}: not valid JSON: {exc}\n")
+        sys.exit(1)
+    if not isinstance(data, dict):
+        sys.stderr.write(f"claude settings: {path}: not a JSON object\n")
+        sys.exit(1)
+
+added = [key for key in desired if key not in data]
+if not added:
+    sys.exit(0)
+for key in added:
+    data[key] = desired[key]
+
+parent = os.path.dirname(path)
+if created:
+    os.makedirs(parent, exist_ok=True)
+fd, tmp = tempfile.mkstemp(prefix=".settings.json.", dir=parent)
+try:
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2)
+        fh.write("\n")
+    if created:
+        os.chmod(tmp, 0o644)
+        os.replace(tmp, path)
+    else:
+        # Rewrite in place: keep the file's mode and any symlink.
+        with open(tmp, encoding="utf-8") as src, open(path, "w", encoding="utf-8") as dst:
+            dst.write(src.read())
+        os.unlink(tmp)
+except BaseException:
+    try:
+        os.unlink(tmp)
+    except OSError:
+        pass
+    raise
+for key in added:
+    print(f"claude settings: added {key}")
+PY

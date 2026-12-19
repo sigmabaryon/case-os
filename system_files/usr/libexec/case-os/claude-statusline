@@ -1,0 +1,31 @@
+#!/bin/sh
+# Claude Code's status line command for the case-os image.
+#
+# /usr/libexec/case-os/agent-usage reads
+# ${XDG_CACHE_HOME:-$HOME/.cache}/case-os/claude-rate-limits.json, and Claude Code only gives
+# rate_limits to the status line. Cache them here atomically, then hand the drawing to
+# ~/.local/bin/loop-statusline if it is executable, else draw a plain model · directory line.
+# case-os-user-setup sets this wrapper as Claude Code's statusLine when the account has none.
+input=$(cat)
+dir="${XDG_CACHE_HOME:-$HOME/.cache}/case-os"
+if command -v jq >/dev/null 2>&1 &&
+   limits=$(printf '%s' "$input" | jq -ce 'select(.rate_limits) | {written_at: (now | floor), rate_limits}' 2>/dev/null); then
+  if mkdir -p "$dir" 2>/dev/null; then
+    tmp="$dir/claude-rate-limits.json.$$"
+    if printf '%s\n' "$limits" >"$tmp" 2>/dev/null; then
+      mv -f "$tmp" "$dir/claude-rate-limits.json" 2>/dev/null || rm -f "$tmp" 2>/dev/null
+    else
+      rm -f "$tmp" 2>/dev/null
+    fi
+  fi
+fi
+
+loop="$HOME/.local/bin/loop-statusline"
+if [ -x "$loop" ]; then
+  printf '%s' "$input" | exec "$loop" || exit 0
+fi
+
+if command -v jq >/dev/null 2>&1; then
+  printf '%s' "$input" | jq -r '"\(.model.display_name) · \(.workspace.current_dir)"' 2>/dev/null || true
+fi
+exit 0

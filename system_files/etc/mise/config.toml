@@ -1,0 +1,43 @@
+# System mise config: the toolchain every case-os account gets. mise layers it below the user's
+# own ~/.config/mise/config.toml and conf.d/*.toml, which win per tool. The tools install per
+# user into ~/.local/share/mise; case-os-user-setup does that at login. The image's own
+# command-line tools (bat, btop, eza, fd, fzf, gh, jq, lazygit, ripgrep, starship, yazi, zoxide)
+# are not listed here because they update with the image.
+[settings]
+# The marker in /usr/lib/mise/.disable-self-update turns off self-update but does not silence
+# the "mise version X available" warning; this setting does.
+disable_update_warning = true
+
+[tools]
+# Agent CLIs.
+claude = "latest"
+codex = "latest"
+agy = "latest"              # Google Antigravity CLI; log in on first run (`agy`)
+herdr = "latest"
+# Pinned, not latest: agents run it unattended, so a new version is taken deliberately.
+opencode = "2.4.2"
+
+# Runtimes.
+go = "latest"
+node = "lts"
+uv = "latest"
+
+# Language servers, linters, formatters and their CLIs.
+"github:facebook/pyrefly" = "latest"
+ruff = "latest"
+"go:golang.org/x/tools/gopls" = "latest"
+"go:github.com/go-delve/delve/cmd/dlv" = "latest"
+golangci-lint = "latest"
+golangci-lint-langserver = "latest"
+terraform = "latest"
+terraform-ls = "latest"
+tflint = "latest"
+"npm:@vtsls/language-server" = "latest"
+"npm:vscode-langservers-extracted" = "latest"
+"npm:bash-language-server" = "latest"
+"npm:yaml-language-server" = "latest"
+lua-language-server = "latest"
+stylua = "latest"
+shellcheck = "latest"
+shfmt = "latest"
+taplo = "latest"

@@ -23,7 +23,7 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, fuzzel, Vicinae, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The same palette generates bat, btop, eza, lazygit and ripgrep themes, plus the shell's colour variables (LS_COLORS, fzf, grep, jq, less, gh's glamour style), written to `/usr/share/case-os/` (btop's to `/usr/share/btop/themes/`), and git's colours in `/etc/gitconfig`, which also sets `init.defaultBranch = main`. The owner's dotfiles still render a few configs (editor colours) from their own copy of this palette, so change both together until those move here too. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
 | File managers | `yazi` & `ya` (v26.9.1 musl zip in a Containerfile stage), `Thunar`, plus preview deps (`file`, `ffmpeg` (RPM Fusion, see Media codecs), `7zip`, `jq`, `poppler-utils`, `fd-find`, `ripgrep`, `fzf`, `zoxide`, `ImageMagick`, `wl-clipboard`) | `yazi` in a floating Ghostty popup (`$mod+e`) is the primary keyboard file manager with image/video/PDF/archive previews; its default config is `/usr/share/case-os/yazi` (git signs, `user@host` in the header, Zed as a second opener, smart-enter, toggle-pane, mount and chmod plugins), used through `YAZI_CONFIG_HOME` unless `~/.config/yazi` exists; it is read-only, so `ya pkg` needs a copy in `~/.config/yazi` first. `Thunar` stays as the graphical fallback (`$mod+Shift+e`). |
 | Terminal | `ghostty` (`scottames/ghostty` COPR, disabled after install), `/usr/share/case-os/ghostty/config`, `case-os-ghostty-config.service` | Image defaults live in `/usr/share/case-os/ghostty/config` so every `bootc upgrade` reaches existing accounts. Because Ghostty loads `config-file` entries *after* the file that declares them, `/etc/skel/.config/ghostty/config.ghostty` (and `case-os-ghostty-config.service`, which migrates unedited pre-existing skel copies by exact SHA-256 and leaves edited files alone) includes `/usr/share/case-os/ghostty/config` followed by `?local.conf` so per-user overrides in `~/.config/ghostty/local.conf` win. Defaults tuned for a keyboard-driven tiling session: `mouse-hide-while-typing`, `window-padding-balance`, `resize-overlay = never`, `confirm-close-surface = false` (no modal nag on `Super+q` for TUI popups or herdr), unfocused command-finish notifications after 15 s (`bell,notify` -> swaync + MangoWC urgent hint for `Super+u`), and a wlroots layer-shell quick-terminal dropdown (`Super+Shift+s`, `ghostty +toggle-quick-terminal`). `copy-on-select` stays at `primary` so selecting text never pollutes Vicinae's clipboard history; `sudo` shell integration stays off because Fedora installs `/usr/share/terminfo/x/xterm-ghostty` system-wide; scrollback (50 MB, compressed), working-directory inheritance and URL/OSC 8 links stay at Ghostty 1.4's defaults. |
-| Command-line tools | `bat`, `btop`, `duf`, `eza`, `fd-find`, `fzf`, `gh`, `jq`, `lazygit`, `ripgrep`, `zoxide` from Fedora; `starship` v1.28.0 as a pinned musl release in a Containerfile stage | The default tool set updates with the image (`duf` gives a clean, readable disk-free table on composefs/btrfs where raw `df -h` is noisy). `/etc/profile.d/zz-case-os-shell.sh` turns them on for an account without the dotfiles: starship's plain two-line prompt from `/usr/share/case-os/starship.toml` (unless `STARSHIP_CONFIG` or `~/.config/starship.toml` exists), a 100000-line timestamped history appended after every command, `zoxide init`, `fzf --bash` with `fd` as the search command and previews (bat for files, `eza --tree` for directories, the whole command for Ctrl-R with Ctrl-Y to copy), `eza` aliases for `ls`/`ll`/`la`/`lt`, the `lg`/`cm` aliases, `y` (yazi that leaves the shell where yazi was), mise activation when the account has mise, `EDITOR=zed --wait` in a graphical session when Zed is installed, and `bat` as `MANPAGER` (only when unset). The text the tools print for `eval` is cached in `~/.cache/case-os/bash/`, keyed on the binary and on a build-time stamp for `/usr` (ostree's mtimes are all 0), so a shell starts without running them. Their configs and colours are image defaults too — bat (theme and a cache built at image build time), eza, lazygit, ripgrep, yazi, readline (`inputrc`) and the shell's colour variables, all generated from the palette except yazi's config and the inputrc. Each is reached through an environment variable set only while the account has no file of its own, re-decided in every shell; lazygit layers the user's `config.yml` over the image's. The interactive part is bash and interactive only, skips its interactive part when `CASE_OS_SHELL=off`, and a user's own `~/.bashrc` wins. The agent CLIs, language toolchains and servers come from the dotfiles and mise, and the dotfiles switch these tools (and `yazi`) off in mise on case-os. `starship` is not packaged in Fedora and the `atim/starship` COPR has failed every Fedora build since 1.19. `git-delta` was not added because nothing uses it. |
+| Command-line tools | `bat`, `btop`, `duf`, `eza`, `fd-find`, `fzf`, `gh`, `jq`, `lazygit`, `ripgrep`, `zoxide` from Fedora; `starship` v1.28.0 as a pinned musl release in a Containerfile stage | The default tool set updates with the image (`duf` gives a clean, readable disk-free table on composefs/btrfs where raw `df -h` is noisy). `/etc/profile.d/zz-case-os-shell.sh` turns them on for an account without the dotfiles: starship's plain two-line prompt from `/usr/share/case-os/starship.toml` (unless `STARSHIP_CONFIG` or `~/.config/starship.toml` exists), a 100000-line timestamped history appended after every command, `zoxide init`, `fzf --bash` with `fd` as the search command and previews (bat for files, `eza --tree` for directories, the whole command for Ctrl-R with Ctrl-Y to copy), `eza` aliases for `ls`/`ll`/`la`/`lt`, the `lg`/`cm` aliases, `y` (yazi that leaves the shell where yazi was), mise activation when the account has mise, `EDITOR=zed --wait` in a graphical session when Zed is installed, and `bat` as `MANPAGER` (only when unset). The text the tools print for `eval` is cached in `~/.cache/case-os/bash/`, keyed on the binary and on a build-time stamp for `/usr` (ostree's mtimes are all 0), so a shell starts without running them. Their configs and colours are image defaults too — bat (theme and a cache built at image build time), eza, lazygit, ripgrep, yazi, readline (`inputrc`) and the shell's colour variables, all generated from the palette except yazi's config and the inputrc. Each is reached through an environment variable set only while the account has no file of its own, re-decided in every shell; lazygit layers the user's `config.yml` over the image's. The interactive part is bash and interactive only, skips its interactive part when `CASE_OS_SHELL=off`, and a user's own `~/.bashrc` wins. The agent CLIs, language toolchains and servers come from `/etc/mise/config.toml` and install per user at login (see [Per-user setup](#per-user-setup)); that file leaves out the tools the image ships. `starship` is not packaged in Fedora and the `atim/starship` COPR has failed every Fedora build since 1.19. `git-delta` was not added because nothing uses it. |
 | Homebrew | `ublue-os/brew`'s OCI image, pinned by digest (`latest.20261213`, Homebrew 5.0.8) | The tarball, `brew-setup.service` unpacking it to `/var/home/linuxbrew` owned by the first user on the first boot, `brew-update`/`brew-upgrade` timers, `/etc/profile.d/brew.sh` (which puts brew after the system's directories in PATH). The dotfiles' Brewfile needs a Homebrew, and only root can create `/home/linuxbrew` on this system. |
 | Apps | 1Password, Zen, Moonlight, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zen and Moonlight are installed from Flathub by `case-os-flatpaks.service`, which runs on the first boot with a network and again whenever an image update changes `/usr/share/case-os/flatpaks.txt` (its stamp is a copy of the list last installed); Zen is the default browser. Firefox is removed. `foot`, Print Settings, Thunar's Bulk Rename and Preferences, Xfce's "Panel", `btop`, Sunshine's three launcher entries and Vicinae's own are hidden from the launcher with `NoDisplay` (`foot` stays as the `$mod+Shift+Return` fallback terminal; `xfce4-panel` stays because Thunar links its library; `case-os remote-host` is the door to Sunshine, and Vicinae's entry would start a second server beside its unit). |
 | Tooling and updates | `/usr/bin/case-os`, `case-os-groups.service`, `case-os-stage-updates.timer`, `xdg-desktop-portal-{wlr,gtk}`, `10-composefs.conf`, `mango-session.target.d/10-xdg-autostart.conf` | `case-os` CLI (`update`, `rollback`, `status`, `keys`, read-only `tpm`, `remote-host`, `tailscale-operator`, `doctor`); `case-os-groups.service` adds wheel users to `docker` (adapted from Bluefin's `bluefin-dx-groups`); daily update staging (`bootc upgrade --quiet`, never `--apply`/auto-reboot); `xdg-desktop-portal-wlr` configured with `fuzzel --dmenu` for screen sharing in Zen; `systemd-remount-fs.service` drop-in (`ConditionPathIsReadWrite=/`) skipping remount on read-only composefs roots; XDG autostart works through a `mango-session.target` drop-in (mango starts that target itself), which is what starts 1Password `--silent`. |
@@ -163,7 +163,9 @@ the initramfs is built: IBM Plex Sans on this image.
 | `system_files/usr/libexec/case-os/moonlight` | launches Moonlight, or streams a host from `CASE_OS_REMOTE,<host tailnet IP>` in `/etc/mango/local.conf` | ours |
 | `system_files/usr/lib/systemd/user/vicinae.service.d/10-case-os.conf`, `system_files/usr/share/case-os/vicinae/`, `system_files/usr/libexec/case-os/launcher`, `system_files/usr/libexec/case-os/menu` | Vicinae's unit drop-in, the `settings.json` it seeds and the defaults that imports, and `$mod+Space`'s Vicinae-or-fuzzel wrapper and its clipboard/windows deeplinks, and the pickers' dmenu helper | ours |
 | `system_files/usr/share/case-os/ghostty/`, `system_files/usr/libexec/case-os/ghostty-config-migrate`, `system_files/usr/lib/systemd/user/case-os-ghostty-config.service` | Ghostty's image defaults, the `config-file` + `?local.conf` stub (mirrored in `/etc/skel`), and the one-shot user unit that seeds or migrates unedited skel copies | ours |
-| `system_files/usr/libexec/case-os/agent-usage` | the bar's agent quota line: reads the Claude Code limits file the dotfiles write, `agy usage --json` (cached, refreshed in the background) and `opencode stats` | ours |
+| `system_files/etc/mise/config.toml`, `system_files/usr/lib/systemd/user/case-os-user-setup.service`, `system_files/usr/libexec/case-os/user-setup{,.d/}`, `system_files/usr/lib/mise/.disable-self-update` | the system toolchain config, the per-login user unit, its runner and install step, and mise's package-manager marker that turns off self-update | ours |
+| `system_files/usr/libexec/case-os/agent-usage` | the bar's agent quota line: reads the Claude Code limits file the image's status line writes, `agy usage --json` (cached, refreshed in the background) and `opencode stats` | ours |
+| `system_files/usr/libexec/case-os/claude-statusline`, `system_files/usr/libexec/case-os/user-setup.d/`, `system_files/usr/share/case-os/{claude,herdr,opencode}/`, `system_files/etc/skel/.config/btop/btop.conf` | Claude Code's status line wrapper (caches the `rate_limits` object `agent-usage` reads and draws the model · directory line), the `case-os-user-setup` steps that seed or merge per-account configs, and the seeded herdr and OpenCode configs, Claude theme, generated herdr theme and btop default | ours |
 | `system_files/usr/lib/systemd/user/calinator.{service,path}`, `system_files/usr/share/applications/calinator.desktop`, `system_files/etc/skel/.config/calinator/config.toml` | Calinator's reminder daemon, its launcher entry (opens in the Ghostty popup; upstream's is `Terminal=true`, which fuzzel cannot open) and a first config that turns its self-updater off | ours |
 | `system_files/usr/lib/systemd/user/oo7-daemon.service.d/10-case-os.conf` | keeps the Secret Service out of system users' managers (the greeter) | ours |
 | `build_files/1password.sh` | 1Password install for an image-based system | BlueBuild `modules`, commit `15f6d53`, unmodified, Apache-2.0 |
@@ -289,9 +291,9 @@ from the clock to start.
   not writable and offers its `curl … | sh` installer, which would put a second copy in
   `~/.local/bin` that shadows the image's. `/etc/skel/.config/calinator/config.toml` sets
   `update_check = false` and `update_asked = true`, so the question never comes. There is no
-  environment variable for it, and the setting lives only in that file (or the app's own store), so
-  an account created before this image needs those two lines in `~/.config/calinator/config.toml`
-  itself.
+  environment variable for it, and the setting lives only in that file (or the app's own store),
+  so `case-os-user-setup` adds those two lines when they are missing, for accounts created before
+  this image too.
 - **Reminders with the app closed** come from `calinator.service` (`calinator daemon`), which
   `calinator.path` starts once the calendar file exists. It is the unit `calinator daemon --install`
   would write, under the same name, so the app's doctor and its post-update restart find it; it is
@@ -314,8 +316,9 @@ at once. Each source is optional and a missing one is left out:
 - **Claude Code** from `${XDG_CACHE_HOME:-~/.cache}/case-os/claude-rate-limits.json`,
   `{"written_at": <unix seconds>, "rate_limits": …}`, where `rate_limits` is the status line input's
   object of that name (`five_hour` and `seven_day`, each `used_percentage` and `resets_at` in unix
-  seconds; Claude Code sends it to subscribers once a session has had a reply). The dotfiles' status
-  line writes the file; the image only reads it. A window past its reset time is dropped, and a
+  seconds; Claude Code sends it to subscribers once a session has had a reply). The image's
+  `/usr/libexec/case-os/claude-statusline` writes the file; `case-os-user-setup` sets it as Claude
+  Code's `statusLine` when the account has none. A window past its reset time is dropped, and a
   file older than 8 days is ignored.
 - **agy** from `agy usage --json` (per model group, five-hour and weekly remaining fractions). It
   goes to the network and takes about 7 s, so its answer is cached in
@@ -332,6 +335,108 @@ mise's `PATH`.
 
 `swaync-client -swb` drives the bell. swaync prints the count as the module's text, `0` included,
 so `jq` blanks it at zero. Under do-not-disturb the bell is crossed out and yellow.
+
+## Per-user setup
+
+`case-os-user-setup.service` (in `/usr/lib/systemd/user`, enabled for every user from `build.sh`,
+`ConditionUser=!@system`) brings an account up to the image's defaults once per login and only
+acts when something is missing. It is `Type=exec` with `RemainAfterExit=no`, not `Type=oneshot`:
+`user@.service` reports ready only when `default.target` is reached, and a target waits for the
+oneshot units it wants, so a slow install would delay login. With `Type=exec` the service counts
+as started once the runner execs, and the install continues in the background at `Nice=10`,
+`IOSchedulingClass=idle` and `TimeoutStartSec=infinity`. There is no `After=network-online.target`,
+which is a system target a user manager cannot see; a step that needs the network waits for it.
+
+Steps are executable files in `/usr/libexec/case-os/user-setup.d/`, named `NN-name` and run in
+name order with the working directory set to `$HOME` by `/usr/libexec/case-os/user-setup`. Their
+output is relayed line by line, each line prefixed `[<name>] `, so a long install streams into the
+journal. The step contract:
+
+- exit 0: done, or nothing to do; a step that changed nothing prints nothing;
+- exit 75: skipped for now because a prerequisite such as the network or a tool is missing; the
+  runner logs it at notice level;
+- any other exit status: a failure, logged at warning level (`<4>`, journald's
+  `SyslogLevelPrefix`), and the runner carries on with the next step.
+
+The runner itself exits 0 even when a step failed, so an offline login leaves no failed unit; the
+warnings in the journal are what show a failure. A step is skipped when its name without the
+number (for example `mise-install`) is listed, one per line, in
+`${XDG_CONFIG_HOME:-$HOME/.config}/case-os/user-setup-skip` (blank lines and text from `#` on are
+ignored). `CASE_OS_USER_SETUP_DIR` overrides the step directory for testing.
+
+Run it by hand with `systemctl --user start case-os-user-setup` and read its output with
+`journalctl --user -u case-os-user-setup`.
+
+### Toolchain (mise)
+
+`mise` v2026.12.5 is the pinned static musl release in the `mise-fetch` stage of the Containerfile,
+copied to `/usr/bin/mise`. `/usr` is read-only, so `/usr/lib/mise/.disable-self-update` is mise's
+package-manager marker: `mise self-update` refuses and automatic updates stay off, and the binary
+updates with the image. `disable_update_warning = true` in the system config's `[settings]`
+silences the "mise version X available" notice; the marker alone does not.
+
+`/etc/mise/config.toml` is the toolchain every user gets. mise layers the system config under the
+user's own `~/.config/mise/config.toml` and `conf.d/*.toml`, which win per tool, so a user can pin
+a different version or add a tool of their own; a stale copy of a tool in the user's config can
+keep an old version installed until it is changed or removed. The image's own command-line tools
+are not in the file because they update with the image. The tools install per user into
+`~/.local/share/mise` by `20-mise-install`, which checks `mise -C / install --dry-run` first and
+prints nothing when everything is already there, waits up to 120 s for the network when it is
+not, and exits 75 if it is still offline. A system config is trusted without `mise trust`
+(only project configs need it); proved in a Fedora 45 container with the pinned binary
+and an empty home: `mise config ls` listed `/etc/mise/config.toml`, `mise install --dry-run` and
+`mise install` ran without a trust prompt, and `eval "$(mise activate bash)"` worked with a user
+config present. `mise upgrade` is the user's to run.
+
+### Agents and seeded configs
+
+The `case-os-user-setup` steps in `/usr/libexec/case-os/user-setup.d/` give a new account Claude
+Code's theme and status line, OpenAI's Codex plugin for Claude Code, herdr's integrations, and a
+few seeded configs. A step only adds what is missing: a file or key an account already has is left
+alone, so the user's choice wins and a pre-existing dotfiles setup keeps its own files.
+
+- **`10-herdr-config`** seeds `~/.config/herdr/config.toml` from `/usr/share/case-os/herdr/config.toml`
+  followed by the generated `theme.toml` when the file does not exist (a dangling symlink counts as
+  existing). When the file is there and its `[theme]` table still carries the
+  `# generated by build_files/gen-theme.py` marker, its `[theme]` and `[theme.*]` tables are
+  replaced with the current image theme and everything else is kept, through symlinks and keeping
+  the file's mode. A `[theme]` without the marker is the user's and is never touched. The seed
+  keeps `onboarding = false` and the sidebar rows, with `$oc_budget`, `$oc_running`, `$model` and
+  `$ctx` as herdr tokens other tools may set (rows whose tokens are unset drop out); pane focus is
+  on herdr's native `ctrl+alt+h/j/k/l` bindings beside the default prefix keys.
+- **`11-opencode-config`** seeds `~/.config/opencode/opencode.json` with `share: disabled` and
+  `update: disable` (mise pins opencode) when neither it nor `opencode.jsonc` exists. Any existing
+  file is left alone.
+- **`12-btop-theme`** sets `color_theme = "dark-modern-hc"` once per account: in an existing
+  `~/.config/btop/btop.conf` it replaces or appends the line, and when the file is missing it
+  copies the skel file, which lets btop fill out the rest on exit. The stamp in
+  `~/.local/state/case-os/user-setup/btop-theme` means a theme the user picks later is kept.
+- **`13-calinator-pins`** seeds `~/.config/calinator/config.toml` from `/etc/skel` when missing.
+  In an existing file it adds `update_check = false` and `update_asked = true` at the top, before
+  any table, but only when that key is absent from the top level; a value the user set is left
+  alone.
+- **`14-claude-theme`** symlinks `~/.claude/themes/vscode-dark-modern.json` to the image's
+  `/usr/share/case-os/claude/themes/vscode-dark-modern.json` when nothing is there, so image
+  updates reach it. An existing file or link is left alone.
+- **`15-claude-settings`** adds missing top-level keys to `~/.claude/settings.json`:
+  `idleCompaction: false`, `statusLine` running `/usr/libexec/case-os/claude-statusline` every 10
+  seconds, and `theme: "custom:vscode-dark-modern"` only when the theme file resolves. It never
+  changes or removes an existing key, writes through symlinks keeping the mode, and prints which
+  keys it added. An existing file that is not valid JSON gets a warning and is not written.
+- **`30-herdr-integrations`** installs herdr's integrations for the agent CLIs that are installed
+  (Claude Code, Codex, OpenCode and agy). It exits 75 until herdr is installed; a tool that is not
+  installed yet is skipped, and agy is skipped silently until `~/.gemini/config` exists.
+- **`31-codex-plugin`** installs OpenAI's Codex plugin for Claude Code from
+  `https://github.com/openai/codex-plugin-cc.git`, pinned to `v1.0.6`. It exits 75 until Claude
+  Code is installed or when a change needs the network and `nm-online` reports offline; when
+  nothing is missing it leaves the network alone. With no `openai-codex` marketplace in
+  `settings.json` it adds the marketplace at the pin. A stamp in
+  `~/.local/state/case-os/user-setup/codex-plugin-ref` records the ref this step last set: a ref
+  that equals the stamp but not the current pin is the image's to move, so a pin bump edits
+  `.source.ref` in place, updates the marketplace and rewrites the stamp. Any other ref is the
+  user's and is left alone, and an image bump never changes a marketplace ref the user chose. Once
+  the marketplace exists it installs `codex@openai-codex` if missing, and updates it only when
+  the stamp logic just moved the ref.
 
 ## Power
 
@@ -571,7 +676,6 @@ What the test VM has shown, on 2026-12-19:
 
 ## Not in the image yet
 
-- Zed and the per-user tools from mise (agent CLIs, language toolchains, language servers). Those
-  install per user, so they belong to the dotfiles.
+- Zed. It installs per user, so it belongs to the dotfiles.
 - The user's own keymap, theme and tools. Those are dotfiles, applied with chezmoi; the image only
   carries defaults good enough for a first login.

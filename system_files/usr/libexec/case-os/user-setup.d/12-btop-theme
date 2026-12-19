@@ -1,0 +1,45 @@
+#!/bin/bash
+# Set btop's theme once per account; a later theme the user picks is kept. Without the stamp,
+# an existing btop.conf has its color_theme line replaced (or appended), and a missing one is
+# created from the skel copy.
+# For tests only: CASE_OS_SKEL overrides /etc/skel.
+set -euo pipefail
+
+[[ $(id -u) -ne 0 ]] || { echo "12-btop-theme: refusing to run as root" >&2; exit 1; }
+
+skel="${CASE_OS_SKEL:-/etc/skel}"
+state="${XDG_STATE_HOME:-$HOME/.local/state}/case-os/user-setup"
+stamp="$state/btop-theme"
+conf="${XDG_CONFIG_HOME:-$HOME/.config}/btop/btop.conf"
+
+if [[ -e $stamp || -L $stamp ]]; then
+    exit 0
+fi
+
+if [[ -e $conf ]]; then
+    tmp=$(mktemp)
+    trap 'rm -f "$tmp"' EXIT
+    awk '
+      /^[[:space:]]*color_theme[[:space:]]*=/ {
+        if (!done) { print "color_theme = \"dark-modern-hc\""; done = 1 }
+        next
+      }
+      { print }
+      END { if (!done) print "color_theme = \"dark-modern-hc\"" }
+    ' "$conf" > "$tmp"
+    # Rewrite in place: keep the file's mode and any symlink.
+    cat "$tmp" > "$conf"
+    rm -f "$tmp"
+    trap - EXIT
+    echo "btop: set color_theme to dark-modern-hc"
+elif [[ -L $conf ]]; then
+    # A dangling symlink is still the user's file; leave it alone.
+    exit 0
+else
+    mkdir -p "${conf%/*}"
+    install -m 0644 "$skel/.config/btop/btop.conf" "$conf"
+    echo "btop: seeded $conf"
+fi
+
+mkdir -p "$state"
+: > "$stamp"

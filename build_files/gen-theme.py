@@ -1220,6 +1220,115 @@ def render_glamour(pal, c) -> str:
     return json.dumps(style, indent=2, ensure_ascii=False) + "\n"
 
 
+# Ported from the dotfiles' gen-theme generator: Claude Code's theme and herdr's theme tables.
+CLAUDE_THEME = "vscode-dark-modern"
+
+
+def render_claude(pal, c) -> str:
+    """~/.claude/themes/<name>.json: overrides on Claude Code's "dark" preset.
+
+    The rainbow_* tokens (the ultrathink gradient) are left to the preset. JSON has no
+    comments and an unknown key is not worth risking, so this file carries no header.
+    """
+    bg = c["bg"]
+    lift = lambda role: blend(c[role], c["fg_bright"], 0.6)  # noqa: E731  the shimmer of a text color
+    overrides = {
+        # The accent is VS Code's blue, not the preset's orange: with string orange here the
+        # theme loaded and was indistinguishable from stock "dark".
+        "claude": c["keyword"],
+        "text": c["fg"],
+        "inverseText": bg,
+        "inactive": c["fg_dim"],
+        "subtle": c["subtle"],
+        "suggestion": c["link"],
+        "permission": c["info"],
+        "remember": c["variable"],
+
+        "success": c["success"],
+        "error": c["error"],
+        "warning": c["warning"],
+        "merged": c["control"],
+
+        "promptBorder": c["accent"],  # the focus border, which an input box always has
+        "planMode": c["type"],
+        "autoAccept": c["control"],
+        "bashBorder": c["magenta"],
+        "ide": c["keyword"],
+        "fastMode": c["escape"],
+        "effortUltra": c["bright_magenta"],
+
+        # Line backgrounds are the diff editor's; the word inside a changed line is the
+        # gutter color laid over bg, strong enough to read against its own line.
+        "diffAdded": c["bg_diff_add"],
+        "diffRemoved": c["bg_diff_delete"],
+        "diffAddedDimmed": blend(c["bg_diff_add"], bg, 0.5),
+        "diffRemovedDimmed": blend(c["bg_diff_delete"], bg, 0.5),
+        "diffAddedWord": blend(c["added"], bg, 0.4),
+        "diffRemovedWord": blend(c["removed"], bg, 0.35),
+
+        "userMessageBackground": c["bg_surface"],
+        "userMessageBackgroundHover": c["bg_list_inactive"],
+        "bashMessageBackgroundColor": c["bg_popup"],
+        "memoryBackgroundColor": c["bg_diff_change"],
+        "selectionBg": c["bg_selection"],
+
+        "rate_limit_fill": c["accent"],
+        "rate_limit_empty": c["black"],
+        "briefLabelYou": c["link"],
+        "briefLabelClaude": c["keyword"],
+
+        "claudeShimmer": lift("keyword"),
+        "warningShimmer": lift("warning"),
+        "permissionShimmer": lift("info"),
+        "promptBorderShimmer": c["info"],
+        "inactiveShimmer": c["label"],
+        "fastModeShimmer": lift("escape"),
+
+        "red_FOR_SUBAGENTS_ONLY": c["red"],
+        "blue_FOR_SUBAGENTS_ONLY": c["blue"],
+        "green_FOR_SUBAGENTS_ONLY": c["green"],
+        "yellow_FOR_SUBAGENTS_ONLY": c["yellow"],
+        "purple_FOR_SUBAGENTS_ONLY": c["control"],
+        "orange_FOR_SUBAGENTS_ONLY": c["string"],
+        "pink_FOR_SUBAGENTS_ONLY": c["magenta"],
+        "cyan_FOR_SUBAGENTS_ONLY": c["cyan"],
+    }
+    return json.dumps({"name": CLAUDE_THEME, "base": "dark", "overrides": overrides}, indent=2) + "\n"
+
+
+def render_herdr_theme(pal, c) -> str:
+    # The comment goes inside [theme]: the herdr step replaces everything from [theme] on, so a
+    # comment above the table would pile up on every run.
+    return f"""[theme]
+# {GENERATED}
+# Base theme "terminal" follows Ghostty's ANSI palette; [theme.custom] adds the colors the ANSI
+# palette can't express. Reload a running herdr with `herdr server reload-config`.
+name = "terminal"
+auto_switch = false
+
+[theme.custom]
+panel_bg = "reset"
+sidebar_bg = "{c['bg_dark']}"
+active_row_bg = "{c['bg_list_inactive']}"
+selection_bg = "{c['bg_list_active']}"
+surface_dim = "{c['bg_surface']}"
+surface0 = "{c['bg_list_inactive']}"
+surface1 = "{c['border']}"
+overlay0 = "{c['subtle']}"
+overlay1 = "{c['muted']}"
+subtext0 = "{c['fg_dim']}"
+text = "{c['fg']}"
+accent = "{c['accent_fg']}"
+red = "{c['red']}"
+green = "{c['green']}"
+yellow = "{c['yellow']}"
+blue = "{c['blue']}"
+teal = "{c['type']}"
+mauve = "{c['control']}"
+peach = "{c['string']}"
+"""
+
+
 def targets(pal, c):
     return {
         "system_files/usr/share/ghostty/themes/Dark Modern HC": render_ghostty(pal, c),
@@ -1239,6 +1348,8 @@ def targets(pal, c):
         "system_files/usr/share/case-os/theme/env.sh": render_env(pal, c),
         "system_files/usr/share/case-os/theme/glamour.json": render_glamour(pal, c),
         "system_files/etc/gitconfig": render_gitconfig(pal, c),
+        "system_files/usr/share/case-os/claude/themes/vscode-dark-modern.json": render_claude(pal, c),
+        "system_files/usr/share/case-os/herdr/theme.toml": render_herdr_theme(pal, c),
     }
 
 

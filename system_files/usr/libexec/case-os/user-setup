@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# Brings an account up to the image's defaults at login, one step at a time.
+#
+# Steps are the executable files /usr/libexec/case-os/user-setup.d/[0-9][0-9]-* (or under
+# CASE_OS_USER_SETUP_DIR, which overrides the directory for testing). They run in name order
+# with the current directory set to $HOME, and their output is relayed line by line to stdout,
+# each line prefixed with "[<step name>] ", where <step name> is the file name without the
+# leading "NN-". stdout goes to the journal, so a long install streams as it runs.
+#
+# A step's contract:
+#   exit 0   done, or nothing to do. A step that changed nothing prints nothing.
+#   exit 75  skipped for now: a prerequisite such as the network or a tool is missing. The
+#            runner logs it at notice level (<5>) and carries on.
+#   other    failure. The runner logs it at warning level (<4>, journald's SyslogLevelPrefix)
+#            and carries on with the next step. The runner itself still exits 0, so an offline
+#            login leaves no failed unit; the warnings in the journal are what show failures.
+#
+# A step is skipped when its name (without the number, e.g. mise-install) is listed, one per
+# line, in ${XDG_CONFIG_HOME:-$HOME/.config}/case-os/user-setup-skip. Blank lines and text from
+# # onward are ignored.
+#
+# Runs with set -uo pipefail and not -e: a failing step must not stop the runner.
+set -uo pipefail
+shopt -s lastpipe
+
+if [[ $EUID -eq 0 ]]; then
+    echo "user-setup: refusing to run as root" >&2
+    exit 1
+fi
+
+: "${HOME:?user-setup: HOME is not set}"
+cd "$HOME" || exit 1
+
+steps_dir=${CASE_OS_USER_SETUP_DIR:-/usr/libexec/case-os/user-setup.d}
+skip_file=${XDG_CONFIG_HOME:-$HOME/.config}/case-os/user-setup-skip
+printed=0
+ran=0
+skipped=0
+failed=0
+
+is_listed_in_skip_file() {
+    local want=$1 line
+    [[ -r $skip_file ]] || return 1
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%%#*}
+        line=${line#"${line%%[![:space:]]*}"}
+        line=${line%"${line##*[![:space:]]}"}
+        [[ -n $line && $line == "$want" ]] && return 0
+    done < "$skip_file"
+    return 1
+}
+
+for step in "$steps_dir"/[0-9][0-9]-*; do
+    [[ -f $step && -x $step ]] || continue
+    base=${step##*/}
+    name=${base#??-}
+    if is_listed_in_skip_file "$name"; then
+        skipped=$((skipped + 1))
+        continue
+    fi
+    "$step" 2>&1 | while IFS= read -r line || [[ -n $line ]]; do
+        printf '[%s] %s\n' "$name" "$line"
+        printed=1
+    done
+    status=${PIPESTATUS[0]}
+    ran=$((ran + 1))
+    if [[ $status -eq 0 ]]; then
+        :
+    elif [[ $status -eq 75 ]]; then
+        printf '<5>[%s] skipped for now\n' "$name"
+        skipped=$((skipped + 1))
+    else
+        printf '<4>[%s] failed (exit %d)\n' "$name" "$status"
+        failed=$((failed + 1))
+    fi
+done
+
+if [[ $printed -eq 0 ]]; then
+    echo "nothing to do"
+else
+    printf 'finished: %d step(s) ran, %d skipped, %d failed\n' "$ran" "$skipped" "$failed"
+fi
+exit 0

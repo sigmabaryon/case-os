@@ -1,0 +1,49 @@
+#!/bin/bash
+# Seed ~/.config/calinator/config.toml when missing, or add the two update pins at the top of an
+# existing file when the user has not set them at the top level. A key the user set, to any
+# value, is left alone.
+# For tests only: CASE_OS_SKEL overrides /etc/skel.
+set -euo pipefail
+
+[[ $(id -u) -ne 0 ]] || { echo "13-calinator-pins: refusing to run as root" >&2; exit 1; }
+
+skel="${CASE_OS_SKEL:-/etc/skel}"
+target="${XDG_CONFIG_HOME:-$HOME/.config}/calinator/config.toml"
+
+if [[ ! -e $target && ! -L $target ]]; then
+    mkdir -p "${target%/*}"
+    install -m 0644 "$skel/.config/calinator/config.toml" "$target"
+    echo "calinator: seeded $target"
+    exit 0
+fi
+
+[[ -f $target ]] || exit 0
+
+python3 - "$target" <<'PY'
+import sys
+import tomllib
+
+path = sys.argv[1]
+try:
+    with open(path, "rb") as fh:
+        data = tomllib.load(fh)
+except Exception as exc:
+    sys.stderr.write(f"calinator: {path}: invalid TOML: {exc}\n")
+    sys.exit(1)
+
+add = []
+if "update_check" not in data:
+    add.append(("update_check", "false"))
+if "update_asked" not in data:
+    add.append(("update_asked", "true"))
+if not add:
+    sys.exit(0)
+
+with open(path, encoding="utf-8") as fh:
+    current = fh.read()
+prefix = "".join(f"{key} = {value}\n" for key, value in add)
+with open(path, "w", encoding="utf-8") as fh:
+    fh.write(prefix + current)
+for key, value in add:
+    print(f"calinator: added {key} = {value}")
+PY
