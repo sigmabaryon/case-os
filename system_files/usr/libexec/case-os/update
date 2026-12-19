@@ -6,6 +6,10 @@
 #   update --status  read-only report of each part's stamp, timer next runs and staged image.
 set -uo pipefail
 
+# Sourced at runtime from /usr/libexec/case-os/health-lib.sh; shellcheck it separately.
+# shellcheck source=/dev/null
+source /usr/libexec/case-os/health-lib.sh
+
 run_root() {
     if (( EUID == 0 )); then
         "$@"
@@ -81,13 +85,17 @@ image_part() {
     printf '%s\t%s\t%s' "$start" "${result:-unknown}" "$detail"
 }
 
-print_bootc_json() {
-    local raw=$1
-    local booted staged booted_version staged_version
-    booted=$(jq -r '.status.booted.image.image.image // "none"' <<<"$raw" 2>/dev/null || echo none)
-    staged=$(jq -r '.status.staged.image.image.image // "none"' <<<"$raw" 2>/dev/null || echo none)
-    booted_version=$(jq -r '.status.booted.image.version // empty' <<<"$raw" 2>/dev/null || true)
-    staged_version=$(jq -r '.status.staged.image.version // empty' <<<"$raw" 2>/dev/null || true)
+print_image_state() {
+    local raw booted staged booted_version staged_version
+    raw=$(health_image_json 2>/dev/null || true)
+    if [[ -z $raw ]] || ! jq -e . >/dev/null 2>&1 <<<"$raw"; then
+        echo "Image state unavailable (bootc status failed)"
+        return
+    fi
+    booted=$(jq -r '.booted.image_ref // "none"' <<<"$raw" 2>/dev/null || echo none)
+    staged=$(jq -r '.staged.image_ref // "none"' <<<"$raw" 2>/dev/null || echo none)
+    booted_version=$(jq -r '.booted.version // empty' <<<"$raw" 2>/dev/null || true)
+    staged_version=$(jq -r '.staged.version // empty' <<<"$raw" 2>/dev/null || true)
     if [[ -n $booted_version ]]; then
         booted="$booted ($booted_version)"
     fi
@@ -102,16 +110,6 @@ print_bootc_json() {
         printf 'Staged image: %s\n' "$staged"
         printf 'Update staged: yes (reboot to apply)\n'
     fi
-}
-
-print_image_state() {
-    local raw
-    raw=$(bootc status --format=json 2>/dev/null || true)
-    if [[ -z $raw ]] || ! jq -e . >/dev/null 2>&1 <<<"$raw"; then
-        echo "Image state unavailable (bootc status failed)"
-        return
-    fi
-    print_bootc_json "$raw"
 }
 
 warn_if_metered() {

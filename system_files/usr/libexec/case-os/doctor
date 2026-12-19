@@ -270,7 +270,11 @@ case $first in
             warn "$count AVC denial(s) this boot"
             while IFS= read -r line; do
                 [[ -n $line ]] || continue
-                warn "AVC: $line"
+                if (( quiet == 0 )); then
+                    printf 'INFO: AVC: %s\n' "$line"
+                else
+                    printf '  AVC: %s\n' "$line"
+                fi
             done <<<"$rest"
             if (( count > 5 )); then
                 info "$((count - 5)) more AVC denial(s) not shown"
@@ -406,7 +410,7 @@ if ! command -v fwupdmgr >/dev/null 2>&1; then
 else
     errf=$(timeout 1 mktemp) || errf=""
     rc=0
-    fw_json=$(timeout 4 fwupdmgr get-updates --json --no-metadata-check --no-unreported-check --no-reboot-check 2>"${errf:-/dev/null}") || rc=$?
+    fw_json=$(timeout 20 fwupdmgr get-updates --json --no-metadata-check --no-unreported-check --no-reboot-check 2>"${errf:-/dev/null}") || rc=$?
     fw_err=""
     if [[ -n $errf ]]; then
         fw_err=$(<"$errf")

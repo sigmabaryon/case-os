@@ -94,7 +94,7 @@ def is_avc(line):
         return True
     return False
 
-avc = [line for line in lines if is_avc(line)]
+avc = [line for line in lines if is_avc(line) and "denied" in line]
 
 def field(line, name):
     m = re.search(r"(?:^|\s)" + name + r"=(\"([^\"]*)\"|([^\s,]+))", line)

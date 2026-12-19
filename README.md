@@ -892,3 +892,12 @@ What the test VM has shown, on 2026-12-19:
 
 - The user's own keymap, theme and tools. Those are dotfiles, applied with chezmoi; the image only
   carries defaults good enough for a first login.
+
+- Automatic rollback (greenboot). Fedora 45's greenboot 0.16 counts boot attempts in GRUB through
+  `/usr/lib/bootupd/grub2-static/configs.d/08_greenboot.cfg`, but bootupd writes that directory
+  into `/boot/grub2/grub.cfg` only when a machine is installed, never on `bootc upgrade` or
+  `bootupctl update`. A machine installed before greenboot was in the image would never count
+  down, and a failing health check would reboot it forever instead of rolling back, so greenboot
+  is left out until bootupd can refresh its static config. A boot that never reaches userspace is
+  not covered by greenboot in any case; `case-os-after-update` reports a bad update and
+  `sudo bootc rollback` is the way back.

@@ -375,7 +375,10 @@ cmd_apply() {
     if [[ $STORED != on ]]; then
         return 0
     fi
-    discover || die "the stored setting is on but no charge-limit knob was found"
+    if ! discover; then
+        echo "battery-limit: stored setting is on but no charge-limit knob is present yet; the udev rule re-runs this when the driver appears" >&2
+        return 0
+    fi
     set_knob on
 }
 

@@ -69,6 +69,15 @@ run_h "$sys" "$state" on >/dev/null 2>&1 || rc=$?
 assert_eq "$rc" 1 "on with no knob exit status"
 [[ ! -e $state/battery-limit ]] || fail "on with no knob created a state file"
 
+# A stored 'on' with no knob yet (driver has not bound) is not a failure: apply exits 0.
+new_case
+printf 'on\n' > "$state/battery-limit"
+rc=0
+err=$(run_h "$sys" "$state" apply 2>&1 >/dev/null) || rc=$?
+assert_eq "$rc" 0 "apply with state on and no knob exit status"
+[[ $err == *"no charge-limit knob is present yet"* ]] ||
+    fail "apply with state on and no knob said: $err"
+
 # Unknown arguments: usage, exit 2.
 rc=0
 run_h "$sys" "$state" bogus >/dev/null 2>&1 || rc=$?
