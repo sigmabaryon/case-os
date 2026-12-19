@@ -25,7 +25,7 @@ tooltip label {
   padding: 2px 4px;
 }
 
-#workspaces, #layout, #window, #clock, #tray, #system, #custom-notification, #custom-power {
+#workspaces, #layout, #window, #clock, #system, #custom-notification, #custom-calendar, #custom-agent-usage {
   background: @bg_dark_alpha;
   border: 1px solid @border_subtle;
   border-radius: 8px;
@@ -93,13 +93,13 @@ tooltip label {
   padding: 3px 4px;
 }
 
-#idle_inhibitor, #power-profiles-daemon, #bluetooth, #network, #wireplumber, #custom-backlight, #battery {
+#idle_inhibitor, #power-profiles-daemon, #bluetooth, #network, #wireplumber, #custom-backlight, #battery, #tray, #custom-power, #custom-more {
   padding: 0 9px;
   color: @fg_white;
   border-radius: 6px;
 }
 
-#idle_inhibitor:hover, #power-profiles-daemon:hover, #bluetooth:hover, #network:hover, #wireplumber:hover, #custom-backlight:hover {
+#idle_inhibitor:hover, #power-profiles-daemon:hover, #bluetooth:hover, #network:hover, #wireplumber:hover, #custom-backlight:hover, #tray:hover, #custom-power:hover, #custom-more:hover {
   background: @bg_surface;
   color: @fg_bright;
 }
@@ -117,12 +117,47 @@ tooltip label {
   padding: 0 12px;
 }
 
-#custom-power {
-  color: @bright_red;
-  padding: 0 13px;
+#custom-notification.notification, #custom-notification.inhibited-notification {
+  color: @bright_blue;
 }
 
-#custom-power:hover, #custom-notification:hover, #clock:hover {
+/* do-not-disturb must be visible at a glance */
+#custom-notification.dnd-none, #custom-notification.dnd-notification, #custom-notification.dnd-inhibited-none, #custom-notification.dnd-inhibited-notification {
+  color: @yellow;
+}
+
+#custom-calendar {
+  color: @fg_white;
+  padding: 0 12px;
+}
+
+#custom-calendar.now { color: @green; }
+#custom-calendar.soon { color: @yellow; }
+#custom-calendar.later { color: @fg_white; }
+
+#custom-agent-usage {
+  color: @fg_white;
+  font-family: "BlexMono Nerd Font";
+  padding: 0 12px;
+}
+
+#custom-agent-usage.warning { color: @yellow; }
+#custom-agent-usage.critical { color: @red; }
+
+/* tray and power moved into the system pill's drawer, so they no longer get a pill background */
+#custom-power {
+  color: @bright_red;
+}
+
+#custom-more {
+  color: @fg_dim;
+}
+
+#tray {
+  padding: 0 6px;
+}
+
+#custom-notification:hover, #clock:hover, #custom-calendar:hover, #custom-agent-usage:hover {
   background: @bg_surface;
 }
 
