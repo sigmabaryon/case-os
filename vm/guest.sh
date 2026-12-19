@@ -30,10 +30,17 @@ common=(
 # Two ways to see the VM. "window" is QEMU's own window on the host's Wayland session, drawn with
 # the host GPU and able to grab the keyboard (Ctrl+Alt+G), so Super reaches the guest. "vnc" is a
 # plain framebuffer on 127.0.0.1:5901 for when no display is available, as during the install.
+res=
+if [[ -n ${VM_RES:-} ]]; then
+    [[ $VM_RES =~ ^[0-9]+x[0-9]+$ ]] ||
+        { echo "invalid VM_RES '$VM_RES': expected WIDTHxHEIGHT, e.g. 3840x2160" >&2; exit 1; }
+    # VM_RES sets the EDID preferred mode, which the guest's display picks at boot.
+    res=,xres=${VM_RES%x*},yres=${VM_RES#*x}
+fi
 if [[ ${VM_DISPLAY:-vnc} == window ]]; then
-    display=(-device virtio-vga-gl -display gtk,gl=on,zoom-to-fit=on)
+    display=(-device "virtio-vga-gl${res}" -display gtk,gl=on,zoom-to-fit=on)
 else
-    display=(-device virtio-vga -vnc 127.0.0.1:1)
+    display=(-device "virtio-vga${res}" -vnc 127.0.0.1:1)
 fi
 
 case "$1" in

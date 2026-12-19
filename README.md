@@ -284,6 +284,8 @@ vm/vm start       # the VM opens in a window of its own, drawn with the host GPU
 vm/vm start vnc   # or headless, viewed at vnc://127.0.0.1:5901
 ```
 
+`VM_RES=3840x2160 vm/vm start vnc` gives the guest a 4K preferred mode, for checking HiDPI screens such as the greeter.
+
 In the window, `Ctrl+Alt+G` grabs and releases the keyboard. The window needs this session's
 Wayland socket and the GPU's render node, which SELinux denies a confined container, so that one
 container runs with labelling off (still as the ordinary user, with no added capabilities).
