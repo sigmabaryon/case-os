@@ -47,15 +47,22 @@ fi
 # mise setting drops just those snapshots: MISE_QUIET also hides the per-tool results and final
 # summary, while MISE_VERBOSE/MISE_RAW replace the summary with phase/debug lines (and --raw
 # serialises installs). Filter the snapshots out instead, keeping completion lines, errors and
-# the summary.
+# the summary. A snapshot starts at its header (a line with `░` or `█` that is not an
+# installed/removed/resolved result): the header and following two-space-indented rows are
+# dropped, and the first line not starting with two spaces ends the snapshot and is processed
+# normally, so indented error frames or tool output outside snapshots are kept.
 drop_progress_snapshots() {
-    local line
+    local line in_snapshot=0
     while IFS= read -r line || [[ -n $line ]]; do
-        if [[ $line == "  "* ]]; then
-            continue
+        if (( in_snapshot )); then
+            if [[ $line == "  "* ]]; then
+                continue
+            fi
+            in_snapshot=0
         fi
         if [[ $line == *"░"* || $line == *"█"* ]]; then
             if [[ $line != *" installed "* && $line != *" removed "* && $line != *" resolved "* ]]; then
+                in_snapshot=1
                 continue
             fi
         fi
