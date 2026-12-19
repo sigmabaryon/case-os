@@ -9,12 +9,25 @@ set -euo pipefail
 
 mise="${CASE_OS_USER_SETUP_MISE:-/usr/bin/mise}"
 cd "$HOME"
-have() { "$mise" which "$1" >/dev/null 2>&1; }
+have() {
+    local rc=0
+    timeout --kill-after=10 30 "$mise" which "$1" >/dev/null 2>&1 || rc=$?
+    if (( rc == 124 || rc == 137 )); then
+        echo "30-herdr-integrations: mise which $1 timed out after 30s" >&2
+        exit 1
+    fi
+    return "$rc"
+}
 
 have herdr || exit 75
 
 # Capture the whole status before grepping; with pipefail a short grep could fail the step.
-status=$("$mise" exec -- herdr integration status 2>&1 || true)
+status_rc=0
+status=$(timeout --kill-after=10 30 "$mise" exec -- herdr integration status 2>&1) || status_rc=$?
+if (( status_rc == 124 || status_rc == 137 )); then
+    echo "30-herdr-integrations: herdr integration status timed out after 30s" >&2
+    exit 1
+fi
 for pair in claude:claude codex:codex opencode:opencode agy:antigravity-cli; do
     bin="${pair%%:*}"
     integ="${pair#*:}"
@@ -30,7 +43,13 @@ for pair in claude:claude codex:codex opencode:opencode agy:antigravity-cli; do
             codex) mkdir -p "$HOME/.codex" ;;
             opencode) mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/opencode" ;;
         esac
-        "$mise" exec -- herdr integration install "$integ" >/dev/null
+        rc=0
+        timeout --kill-after=10 300 "$mise" exec -- herdr integration install "$integ" >/dev/null || rc=$?
+        if (( rc == 124 || rc == 137 )); then
+            echo "30-herdr-integrations: herdr integration install $integ timed out after 300s" >&2
+            exit 1
+        fi
+        (( rc == 0 )) || exit "$rc"
         echo "herdr: installed $integ integration"
     fi
 done

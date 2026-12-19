@@ -407,11 +407,11 @@ for f in /usr/bin/mise /etc/mise/config.toml \
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
 # Captured first and matched with a pattern, not piped through grep, so pipefail cannot count a
-# writer's SIGPIPE.
-mise_version=$(mise --version)
-[[ $mise_version == 2026.12.5* ]] || { echo "mise: unexpected version: $mise_version" >&2; exit 1; }
-# The system config must parse as root with an empty HOME, offline, and name its file.
+# writer's SIGPIPE. The throwaway HOME keeps mise's state writes out of /root.
 home=$(mktemp -d)
+mise_version=$(HOME="$home" mise --version)
+[[ $mise_version == 2026.12.5* ]] || { echo "mise: unexpected version: $mise_version" >&2; rm -rf "$home"; exit 1; }
+# The system config must parse as root with an empty HOME, offline, and name its file.
 mise_config=$(HOME="$home" mise -C / config ls) || { echo "mise config ls failed" >&2; rm -rf "$home"; exit 1; }
 rm -rf "$home"
 grep -q '/etc/mise/config.toml' <<<"$mise_config" || { echo "mise: system config not listed" >&2; exit 1; }

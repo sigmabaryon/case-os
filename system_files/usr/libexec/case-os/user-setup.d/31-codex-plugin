@@ -16,9 +16,28 @@ stamp="$state/codex-plugin-ref"
 settings="$HOME/.claude/settings.json"
 
 cd "$HOME"
-have() { "$mise" which "$1" >/dev/null 2>&1; }
+have() {
+    local rc=0
+    timeout --kill-after=10 30 "$mise" which "$1" >/dev/null 2>&1 || rc=$?
+    if (( rc == 124 || rc == 137 )); then
+        echo "31-codex-plugin: mise which $1 timed out after 30s" >&2
+        exit 1
+    fi
+    return "$rc"
+}
 have claude || exit 75
 claude=("$mise" exec -- claude)
+
+run_claude() {
+    local what=$1 rc=0
+    shift
+    timeout --kill-after=10 300 "${claude[@]}" "$@" || rc=$?
+    if (( rc == 124 || rc == 137 )); then
+        echo "31-codex-plugin: $what timed out after 300s" >&2
+        exit 1
+    fi
+    return "$rc"
+}
 
 need_network() {
     if command -v nm-online >/dev/null 2>&1; then
@@ -63,26 +82,31 @@ write_settings_ref() {
 moved=false
 if [[ $ref == "__none__" ]]; then
     need_network
-    "${claude[@]}" plugin marketplace add "$codex_plugin_url#$codex_plugin_ref" >/dev/null
+    run_claude "plugin marketplace add" plugin marketplace add "$codex_plugin_url#$codex_plugin_ref" >/dev/null
     write_stamp
     echo "codex plugin: added marketplace openai-codex at $codex_plugin_ref"
 elif [[ -n $stamp_ref && $ref == "$stamp_ref" && $ref != "$codex_plugin_ref" ]]; then
     need_network
     write_settings_ref
-    "${claude[@]}" plugin marketplace update openai-codex >/dev/null
+    run_claude "plugin marketplace update" plugin marketplace update openai-codex >/dev/null
     write_stamp
     moved=true
     echo "codex plugin: moved marketplace openai-codex from $ref to $codex_plugin_ref"
 fi
 
-list=$("${claude[@]}" plugin list --json 2>/dev/null || true)
+list_rc=0
+list=$(timeout --kill-after=10 30 "${claude[@]}" plugin list --json 2>/dev/null) || list_rc=$?
+if (( list_rc == 124 || list_rc == 137 )); then
+    echo "31-codex-plugin: plugin list timed out after 30s" >&2
+    exit 1
+fi
 installed=$(jq -r '.[]? | select(.id == "codex@openai-codex") | .version' <<<"$list" 2>/dev/null || true)
 if [[ -z $installed ]]; then
     need_network
-    "${claude[@]}" plugin install codex@openai-codex >/dev/null
+    run_claude "plugin install" plugin install codex@openai-codex >/dev/null
     echo "codex plugin: installed codex@openai-codex"
 elif [[ $moved == true ]]; then
     need_network
-    "${claude[@]}" plugin update codex@openai-codex >/dev/null
+    run_claude "plugin update" plugin update codex@openai-codex >/dev/null
     echo "codex plugin: updated codex@openai-codex"
 fi

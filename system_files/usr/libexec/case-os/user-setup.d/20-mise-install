@@ -2,9 +2,10 @@
 # Installs the system mise toolchain for this user (see /etc/mise/config.toml).
 #
 # The dry run from / checks only global config (system plus the user's ~/.config/mise), not a
-# project's. At mise v2026.12.5, when everything is installed it prints exactly
-# "mise all tools are installed" on stderr and exits 0; that is the "nothing to do" case and
-# needs no network.
+# project's. It runs with MISE_OFFLINE=1 so it never touches the network: with nothing installed,
+# an online dry run resolves the "latest" versions over the network and can hang. At mise
+# v2026.12.5, when everything is installed it prints exactly "mise all tools are installed" on
+# stderr and exits 0; that is the "nothing to do" case.
 #
 # mise installs node and go before the npm: and go: backend tools that depend on them and puts
 # their bin dirs on PATH for those installs, so the systemd user unit's bare PATH is enough;
@@ -16,8 +17,21 @@ if [[ ! -x $mise ]]; then
     exit 75
 fi
 
-if dry_run=$("$mise" -C / install --dry-run 2>&1) &&
-    [[ $dry_run == "mise all tools are installed" ]]; then
+# A timeout is a failure, unless the network went away meanwhile and nm-online says so.
+timed_out() {
+    echo "mise: timed out after $1s" >&2
+    if command -v nm-online >/dev/null 2>&1 && ! nm-online -q -t 1; then
+        exit 75
+    fi
+    exit 1
+}
+
+status=0
+dry_run=$(MISE_OFFLINE=1 timeout --kill-after=10 60 "$mise" -C / install --dry-run 2>&1) || status=$?
+case $status in
+    124|137) timed_out 60 ;;
+esac
+if [[ $status -eq 0 && $dry_run == "mise all tools are installed" ]]; then
     exit 0
 fi
 
@@ -28,4 +42,9 @@ if command -v nm-online >/dev/null 2>&1; then
     }
 fi
 
-"$mise" -C / install --yes
+status=0
+timeout --kill-after=10 3600 "$mise" -C / install --yes || status=$?
+case $status in
+    124|137) timed_out 3600 ;;
+esac
+exit "$status"
