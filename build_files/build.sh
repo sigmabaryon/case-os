@@ -176,7 +176,8 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
     /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
-chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css
+chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css \
+    /etc/profile.d/case-os-shell.sh
 
 ### Launcher entries nobody here opens from the launcher. Hidden in place with NoDisplay, the way
 # Bazzite hides input-remapper (build_files/bazzite-deck/04-finalize.sh). foot stays installed:
@@ -212,11 +213,14 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /usr/share/case-os/sunshine/sunshine.conf /usr/share/case-os/sunshine/apps.json \
          /usr/share/vicinae/themes/dark-modern-hc.toml /usr/share/case-os/vicinae/settings.json /usr/share/case-os/vicinae/case-os.jsonc /usr/bin/node \
          /usr/share/case-os/ghostty/config /usr/share/case-os/ghostty/stub.ghostty /etc/skel/.config/ghostty/config.ghostty /usr/libexec/case-os/ghostty-config-migrate \
+         /etc/profile.d/case-os-shell.sh /usr/share/case-os/starship.toml \
          /usr/libexec/case-os/greeter /usr/libexec/case-os/wallpaper; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
 cmp -s /etc/skel/.config/ghostty/config.ghostty /usr/share/case-os/ghostty/stub.ghostty || { echo "ghostty stub differs from /etc/skel" >&2; exit 1; }
 ghostty +validate-config --config-file=/usr/share/case-os/ghostty/config
+# The default starship prompt must parse; print-config also expands every module.
+STARSHIP_CONFIG=/usr/share/case-os/starship.toml starship print-config >/dev/null
 # The tailscale0 zone and the Sunshine service (system_files/usr/lib/firewalld) must load.
 firewall-offline-cmd --check-config
 [[ $(firewall-offline-cmd --get-zone-of-interface=tailscale0) == tailscale ]] || { echo "firewalld: tailscale0 is not in the tailscale zone" >&2; exit 1; }
