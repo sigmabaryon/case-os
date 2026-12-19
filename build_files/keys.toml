@@ -422,8 +422,8 @@ group = "System"
 [[default]]
 mods = "$mod"
 key = "v"
-action = "spawn,/usr/libexec/case-os/clip-picker"
-desc = "Clipboard history"
+action = "spawn,/usr/libexec/case-os/launcher clipboard"
+desc = "Clipboard history (Vicinae)"
 group = "System"
 
 [[default]]
@@ -590,13 +590,13 @@ cmd = "swaync-client -t -sw"
 
 [[leader]]
 key = "w"
-desc = "Window list"
-cmd = "/usr/libexec/case-os/window-picker"
+desc = "Window list (Vicinae)"
+cmd = "/usr/libexec/case-os/launcher windows"
 
 [[leader]]
 key = "c"
-desc = "Clipboard history"
-cmd = "/usr/libexec/case-os/clip-picker"
+desc = "Clipboard history (Vicinae)"
+cmd = "/usr/libexec/case-os/launcher clipboard"
 
 [[leader]]
 key = "s"

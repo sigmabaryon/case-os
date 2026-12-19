@@ -20,7 +20,7 @@ MANGO_HEADER = f"""
 # ---- case-os keys, appended when the image is built ----
 # {GENERATED}
 #
-# Session programs: wallpaper, bar, notifications, OSD, polkit agent, tray applets, clipboard.
+# Session programs: wallpaper, bar, notifications, OSD, polkit agent, tray applets.
 exec_once=/etc/mango/autostart.sh
 
 # Generated Dark Modern HC border and root colours.

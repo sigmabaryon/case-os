@@ -39,7 +39,7 @@ $mod+`	Workspace overview (drag windows between workspaces)	Layout
 $mod+Shift+`	Window overview (all windows as a grid)	Layout
 $mod+o	Jump to a window by its label	Layout
 $mod+x	Toggle notification centre	System
-$mod+v	Clipboard history	System
+$mod+v	Clipboard history (Vicinae)	System
 Print	Region screenshot to clipboard	Screenshots
 $mod+Print	Region screenshot (annotate in swappy)	Screenshots
 $mod+Ctrl+Print	Focused window screenshot (swappy)	Screenshots
@@ -63,8 +63,8 @@ $mod+d b	Bluetooth (bluetui)	Leader
 $mod+d n	Network (nmtui)	Leader
 $mod+d W	Wi-Fi picker	Leader
 $mod+d x	Notifications	Leader
-$mod+d w	Window list	Leader
-$mod+d c	Clipboard history	Leader
+$mod+d w	Window list (Vicinae)	Leader
+$mod+d c	Clipboard history (Vicinae)	Leader
 $mod+d s r	Region to clipboard	Leader → Screenshot
 $mod+d s a	Region (annotate in swappy)	Leader → Screenshot
 $mod+d s w	Focused window (swappy)	Leader → Screenshot

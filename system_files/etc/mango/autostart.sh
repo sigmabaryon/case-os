@@ -9,7 +9,6 @@ waybar &
 swayosd-server &                      # volume, brightness and caps-lock OSD
 /usr/libexec/lxqt-policykit-agent &
 nm-applet --indicator &               # network menu in the tray
-wl-paste --watch cliphist store &
 
 # A remote host: greetd logged in by itself, so the session is locked from the first second, and
 # the virtual output exists before the lock screen draws so it is on the stream too; no dimming

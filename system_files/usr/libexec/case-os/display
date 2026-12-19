@@ -315,12 +315,13 @@ def cmd_pick():
     try:
         result = subprocess.run(
             [
-                "fuzzel",
-                "--dmenu",
+                "/usr/libexec/case-os/menu",
                 "--index",
-                f"--prompt={name} > ",
-                "--width=44",
-                f"--lines={len(rows)}",
+                "--width",
+                "44",
+                "--lines",
+                str(len(rows)),
+                name,
             ],
             input="\n".join(rows) + "\n",
             capture_output=True,
@@ -328,7 +329,7 @@ def cmd_pick():
             timeout=120,
         )
     except (OSError, subprocess.SubprocessError) as e:
-        fail(f"fuzzel: {e}")
+        fail(f"menu: {e}")
     try:
         index = int(result.stdout.strip().splitlines()[0])
     except (ValueError, IndexError):

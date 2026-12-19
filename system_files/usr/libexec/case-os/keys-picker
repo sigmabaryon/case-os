@@ -28,19 +28,18 @@ def format_rows(mod: str) -> str:
             continue
         chord = parts[0].replace("$mod", mod)
         rows.append((chord, parts[1], parts[2]))
-    w_chord = max((len(r[0]) for r in rows), default=16)
-    w_desc = max((len(r[1]) for r in rows), default=24)
-    return "\n".join(f"{c:<{w_chord}}  {d:<{w_desc}}  [{g}]" for c, d, g in rows) + "\n"
+    return "\n".join(f"{c}   {d}   [{g}]" for c, d, g in rows) + "\n"
 
 
 def main():
     text = format_rows(active_mod())
     # Read-only cheatsheet: selecting or pressing Escape simply closes the popup.
     subprocess.run(
-        ["fuzzel", "--dmenu", "--prompt=keys > ", "--width=78", "--lines=18", "--font=BlexMono Nerd Font:size=11"],
+        ["/usr/libexec/case-os/menu", "--width", "78", "--lines", "18", "Search keys"],
         input=text,
         text=True,
         check=False,
+        stdout=subprocess.DEVNULL,
     )
 
 

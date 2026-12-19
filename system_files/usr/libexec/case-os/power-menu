@@ -1,5 +1,5 @@
 #!/bin/sh
-# Power menu via fuzzel (replaces wlogout for a consistent keyboard-first UX).
+# Power menu through /usr/libexec/case-os/menu (Vicinae, or the fallback while its server is down).
 set -eu
 choice=$(printf '%s\n' \
     "Lock" \
@@ -7,7 +7,7 @@ choice=$(printf '%s\n' \
     "Log out" \
     "Reboot" \
     "Power off" \
-    | fuzzel --dmenu --prompt="power > " --width=26 --lines=5 || true)
+    | /usr/libexec/case-os/menu --width 26 --lines 5 Power || true)
 
 case "$choice" in
     "Lock")      exec /usr/libexec/case-os/lock ;;

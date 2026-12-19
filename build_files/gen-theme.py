@@ -354,7 +354,7 @@ window#osd progressbar progress {{
 
 
 def render_fuzzel(pal, c) -> str:
-    return f"""# {pal['name']} config for fuzzel (launcher, clipboard, windows, power, Wi-Fi, keys).
+    return f"""# {pal['name']} config for fuzzel (the launcher and the pickers while Vicinae's server is down).
 # {GENERATED}
 [main]
 font=IBM Plex Sans:size=12

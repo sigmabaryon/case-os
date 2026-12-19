@@ -1,5 +1,5 @@
 #!/bin/sh
-# Wi-Fi picker via nmcli + fuzzel, with nmtui fallback.
+# Wi-Fi picker via nmcli + the menu helper, with nmtui fallback.
 set -eu
 
 if ! nmcli -t -f TYPE device status 2>/dev/null | grep -qx wifi; then
@@ -75,7 +75,7 @@ EOF
 fi
 
 menu="${list}Open nmtui (all connections)"
-idx=$(printf '%s\n' "$menu" | fuzzel --index --dmenu --prompt="wifi > " --width=56 --lines=12) || exit 0
+idx=$(printf '%s\n' "$menu" | /usr/libexec/case-os/menu --index --width 56 --lines 12 Wi-Fi) || exit 0
 [ -n "$idx" ] || exit 0
 
 if [ "$idx" = "$count" ]; then
@@ -96,7 +96,7 @@ if nmcli -t -f NAME connection show | grep -Fxq "$ssid"; then
 fi
 
 if [ "$sec" != "open" ]; then
-    pass=$(fuzzel --dmenu --password --prompt="passphrase ($ssid) > " --width=48 --lines=0 || true)
+    pass=$(/usr/libexec/case-os/menu --password --width 48 --lines 0 "Passphrase for $ssid" </dev/null || true)
     [ -n "$pass" ] || exit 0
     if nmcli device wifi connect "$ssid" password "$pass" >/dev/null 2>&1; then
         notify-send "Wi-Fi" "Connected to $ssid"

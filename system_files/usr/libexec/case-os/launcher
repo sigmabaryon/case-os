@@ -1,4 +1,28 @@
 #!/bin/sh
 # $mod+Space: Vicinae's launcher window, or fuzzel while Vicinae's server is not running (systemd
 # restarts it a minute after a crash, and `vicinae toggle` fails at once when nothing answers).
-vicinae toggle 2>/dev/null || exec fuzzel
+# Also opens Vicinae's clipboard history (`launcher clipboard`) and window list (`launcher windows`)
+# by deeplink; those views have no fuzzel fallback.
+
+usage() {
+    echo "usage: launcher [clipboard|windows]" >&2
+    exit 2
+}
+
+[ "$#" -le 1 ] || usage
+case "${1:-}" in
+    "")
+        vicinae toggle 2>/dev/null || exec fuzzel
+        ;;
+    clipboard)
+        vicinae deeplink vicinae://launch/clipboard/history 2>/dev/null \
+            || notify-send "Clipboard history" "Vicinae is not running, so clipboard history is unavailable."
+        ;;
+    windows)
+        vicinae deeplink vicinae://launch/wm/switch-windows 2>/dev/null \
+            || notify-send "Windows" "Vicinae is not running, so the window list is unavailable."
+        ;;
+    *)
+        usage
+        ;;
+esac

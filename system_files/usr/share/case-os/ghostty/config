@@ -18,8 +18,8 @@ mouse-hide-while-typing = true
 confirm-close-surface = false
 
 # Clipboard (OSC 52 write allowed for remote yank; read still prompts).
-# copy-on-select stays at Linux's default `primary` so selecting text never pollutes cliphist
-# or Vicinae's system clipboard history.
+# copy-on-select stays at Linux's default `primary` so selecting text never pollutes Vicinae's
+# clipboard history.
 clipboard-write = allow
 clipboard-read = ask
 

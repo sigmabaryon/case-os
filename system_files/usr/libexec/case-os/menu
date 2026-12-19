@@ -1,0 +1,163 @@
+#!/bin/sh
+# dmenu wrapper for the case-os pickers: `menu [--index] [--password] [--width CHARS] [--lines N] PROMPT`
+# reads entries from stdin and prints the chosen entry (or its index) on stdout, exiting 0 on a choice
+# and 1 on cancel. It uses Vicinae when its server answers and fuzzel otherwise; both number entries
+# from 0 with empty lines dropped, so callers see the same interface either way.
+set -eu
+
+index=0
+password=0
+width=""
+lines=""
+
+usage() {
+    echo "usage: menu [--index] [--password] [--width CHARS] [--lines N] PROMPT" >&2
+    exit 2
+}
+
+while [ "$#" -gt 0 ]; do
+    case "$1" in
+        --index)
+            index=1
+            shift
+            ;;
+        --password)
+            password=1
+            shift
+            ;;
+        --width)
+            [ "$#" -ge 2 ] || usage
+            width=$2
+            shift 2
+            ;;
+        --width=*)
+            width=${1#--width=}
+            shift
+            ;;
+        --lines)
+            [ "$#" -ge 2 ] || usage
+            lines=$2
+            shift 2
+            ;;
+        --lines=*)
+            lines=${1#--lines=}
+            shift
+            ;;
+        --)
+            shift
+            break
+            ;;
+        -?*)
+            usage
+            ;;
+        *)
+            break
+            ;;
+    esac
+done
+
+[ "$#" -eq 1 ] || usage
+PROMPT=$1
+
+entries=""
+count=0
+while IFS= read -r line || [ -n "$line" ]; do
+    [ -n "$line" ] || continue
+    if [ "$count" -eq 0 ]; then
+        entries=$line
+    else
+        entries="$entries
+$line"
+    fi
+    count=$((count + 1))
+done
+
+feed_entries() {
+    if [ "$count" -gt 0 ]; then
+        printf '%s\n' "$entries"
+    fi
+}
+
+emit_choice() {
+    out=$1
+    if [ "$index" -eq 1 ]; then
+        case "$out" in
+            ''|*[!0-9]*) exit 1 ;;
+        esac
+        num=$out
+        while [ "${num#0}" != "$num" ]; do
+            num=${num#0}
+        done
+        [ -n "$num" ] || num=0
+        num_len=${#num}
+        count_len=${#count}
+        if [ "$num_len" -gt "$count_len" ]; then
+            exit 1
+        fi
+        if [ "$num_len" -eq "$count_len" ] && [ "$num" -ge "$count" ]; then
+            exit 1
+        fi
+        printf '%s\n' "$out"
+        exit 0
+    fi
+    if [ -z "$out" ]; then
+        exit 1
+    fi
+    printf '%s\n' "$out"
+    exit 0
+}
+
+if vicinae ping >/dev/null 2>&1; then
+    set -- dmenu -n "$PROMPT" -p "$PROMPT" --no-section --no-quick-look
+    if [ "$index" -eq 1 ]; then
+        set -- "$@" -f index
+    fi
+    if [ "$password" -eq 1 ]; then
+        set -- "$@" --password
+    fi
+    if [ -n "$width" ]; then
+        w=$((width * 12))
+        if [ "$w" -lt 480 ]; then
+            w=480
+        fi
+        if [ "$w" -gt 770 ]; then
+            w=770
+        fi
+        set -- "$@" -W "$w"
+    fi
+    if [ -n "$lines" ]; then
+        h=$((80 + 48 * lines))
+        if [ "$h" -lt 80 ]; then
+            h=80
+        fi
+        if [ "$h" -gt 480 ]; then
+            h=480
+        fi
+        set -- "$@" -H "$h"
+    fi
+
+    errfile=$(mktemp "${TMPDIR:-/tmp}/case-os-menu.XXXXXX")
+    trap 'rm -f "$errfile"' 0
+    out=$(feed_entries | vicinae "$@" 2>"$errfile") || true
+    if grep -q 'Failed to invoke dmenu' "$errfile"; then
+        :
+    else
+        emit_choice "$out"
+    fi
+fi
+
+set -- --dmenu --prompt="$PROMPT > "
+if [ "$index" -eq 1 ]; then
+    set -- "$@" --index
+fi
+if [ "$password" -eq 1 ]; then
+    set -- "$@" --password
+fi
+if [ -n "$width" ]; then
+    set -- "$@" "--width=$width"
+fi
+if [ -n "$lines" ]; then
+    set -- "$@" "--lines=$lines"
+fi
+out=$(feed_entries | fuzzel "$@") || true
+emit_choice "$out"
