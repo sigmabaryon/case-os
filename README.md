@@ -100,7 +100,7 @@ the initramfs is built: IBM Plex Sans on this image.
   ```sh
   mkdir -p .build/plymouth-preview
   tar -c build_files/gen-plymouth.py system_files/usr/share/case-os/case-os.svg theme/dark-modern-hc.toml |
-    docker run --rm -i quay.io/fedora/fedora:45 bash -c '
+    docker run --rm -i --network=host quay.io/fedora/fedora:45 bash -c '
       dnf5 install -yq --setopt=install_weak_deps=False librsvg2-tools python3 python3-pillow ibm-plex-sans-fonts >&2 &&
       mkdir /r && cd /r && tar -x &&
       python3 build_files/gen-plymouth.py /tmp/theme --preview /prev \

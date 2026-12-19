@@ -379,7 +379,15 @@ mode=$(stat -c %a "$initramfs")
 # the ostree and bootc modules, tpm2-tss, reproducible), so a plain run rebuilds the same initramfs
 # with the theme in it. This is the form bootc's documentation gives (docs/src/bootc-initramfs.7.md);
 # DRACUT_NO_XATTR because extended attributes cannot be carried over in a container build.
+# /root is a symlink to var/roothome, which does not exist during the container build, so dracut
+# cannot install /root; create the target around dracut and remove it again so /var stays clean.
+roothome=
+if [[ -L /root && ! -e /root ]]; then
+    roothome=$(readlink -m /root)
+    mkdir "$roothome"
+fi
 DRACUT_NO_XATTR=1 dracut --force "$initramfs" "$kver"
+if [[ -n $roothome ]]; then rmdir "$roothome"; fi
 # dracut writes the image 0600; the base image ships it with its own mode.
 chmod "$mode" "$initramfs"
 # The same dracut modules as the base image's initramfs: crypt, systemd-cryptsetup and tpm2-tss
@@ -393,7 +401,8 @@ fi
 # (The listing is captured first: grep -q would stop reading early and pipefail would count the
 # writer's SIGPIPE as a failure.)
 listing=$(lsinitrd "$initramfs")
-for f in usr/share/plymouth/themes/case-os/case-os.plymouth usr/share/plymouth/themes/case-os/watermark.png \
+for f in root \
+         usr/share/plymouth/themes/case-os/case-os.plymouth usr/share/plymouth/themes/case-os/watermark.png \
          usr/share/plymouth/themes/case-os/animation-0024.png usr/lib64/plymouth/two-step.so \
          usr/bin/systemd-cryptsetup usr/lib64/cryptsetup/libcryptsetup-token-systemd-tpm2.so \
          kernel/x86/microcode/GenuineIntel.bin; do
