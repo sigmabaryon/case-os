@@ -29,7 +29,7 @@ FROM quay.io/fedora/fedora:45 AS calinator-fetch
 RUN curl -fsSL -o /tmp/calinator.tar.gz \
         https://github.com/smanookian/calinator/releases/download/v0.2.8/calinator-x86_64-linux.tar.gz \
     && echo "d016757adadd08570e0d6fa4982b4e9d906ac5388cf6ce3ada773bf6a4b8ec2b  /tmp/calinator.tar.gz" | sha256sum -c - \
-    && mkdir /out && tar -xzf /tmp/calinator.tar.gz -C /out ./calinator ./calinator.svg && chmod 0755 /out/calinator
+    && mkdir /out && tar --no-same-owner -xzf /tmp/calinator.tar.gz -C /out ./calinator ./calinator.svg && chmod 0755 /out/calinator
 
 # yazi v26.9.1 (not packaged in Fedora 45): pinned upstream musl zip verified by SHA-256; binaries only (config lives in dotfiles).
 FROM quay.io/fedora/fedora:45 AS yazi-fetch
