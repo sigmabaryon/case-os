@@ -65,7 +65,8 @@ PROGRESS_VALIGN = 0.86
 
 SCREEN_W = 1920
 SCREEN_H = 1080
-PROMPT_TEXT = "Please enter passphrase for disk luks-08e33cd4-bcad-4edd-a827-fd5f9dfda899"
+# preview mock-up only; Plymouth shows the real prompt text at boot.
+PROMPT_TEXT = "Please enter passphrase for disk luks-00000000-0000-0000-0000-000000000000"
 HEX_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
 
 LOCK_SPRITE = (
