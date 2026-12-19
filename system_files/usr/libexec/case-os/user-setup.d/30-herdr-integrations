@@ -2,6 +2,8 @@
 # Install herdr's agent-state integrations for the coding agents that are installed. A tool that
 # is missing is skipped; agy is skipped silently until it has run once and created
 # ~/.gemini/config. Exits 75 when herdr is not installed yet.
+# MISE_OFFLINE=1 stops mise from resolving "latest" versions over the network when a tool is not
+# installed yet; the tools themselves still reach the network when they need it.
 # For tests only: CASE_OS_USER_SETUP_MISE overrides /usr/bin/mise.
 set -euo pipefail
 
@@ -11,10 +13,10 @@ mise="${CASE_OS_USER_SETUP_MISE:-/usr/bin/mise}"
 cd "$HOME"
 have() {
     local rc=0
-    timeout --kill-after=10 30 "$mise" which "$1" >/dev/null 2>&1 || rc=$?
+    MISE_OFFLINE=1 timeout --kill-after=10 30 "$mise" which "$1" >/dev/null 2>&1 || rc=$?
     if (( rc == 124 || rc == 137 )); then
         echo "30-herdr-integrations: mise which $1 timed out after 30s" >&2
-        exit 1
+        exit 75
     fi
     return "$rc"
 }
@@ -23,7 +25,7 @@ have herdr || exit 75
 
 # Capture the whole status before grepping; with pipefail a short grep could fail the step.
 status_rc=0
-status=$(timeout --kill-after=10 30 "$mise" exec -- herdr integration status 2>&1) || status_rc=$?
+status=$(MISE_OFFLINE=1 timeout --kill-after=10 30 "$mise" exec -- herdr integration status 2>&1) || status_rc=$?
 if (( status_rc == 124 || status_rc == 137 )); then
     echo "30-herdr-integrations: herdr integration status timed out after 30s" >&2
     exit 1
@@ -44,7 +46,7 @@ for pair in claude:claude codex:codex opencode:opencode agy:antigravity-cli; do
             opencode) mkdir -p "${XDG_CONFIG_HOME:-$HOME/.config}/opencode" ;;
         esac
         rc=0
-        timeout --kill-after=10 300 "$mise" exec -- herdr integration install "$integ" >/dev/null || rc=$?
+        MISE_OFFLINE=1 timeout --kill-after=10 300 "$mise" exec -- herdr integration install "$integ" >/dev/null || rc=$?
         if (( rc == 124 || rc == 137 )); then
             echo "30-herdr-integrations: herdr integration install $integ timed out after 300s" >&2
             exit 1

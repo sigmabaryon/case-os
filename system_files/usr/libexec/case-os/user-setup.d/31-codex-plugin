@@ -3,6 +3,8 @@
 # user set is left alone; only a ref this step set is moved when the pin changes. The stamp
 # records the ref this step set, so an image bump reaches default accounts and not user picks.
 # Exits 75 when claude is not installed yet, or offline when a change needs the network.
+# MISE_OFFLINE=1 stops mise from resolving "latest" versions over the network when a tool is not
+# installed yet; claude itself still reaches the network when it needs it.
 # For tests only: CASE_OS_USER_SETUP_MISE overrides /usr/bin/mise.
 set -euo pipefail
 
@@ -18,10 +20,10 @@ settings="$HOME/.claude/settings.json"
 cd "$HOME"
 have() {
     local rc=0
-    timeout --kill-after=10 30 "$mise" which "$1" >/dev/null 2>&1 || rc=$?
+    MISE_OFFLINE=1 timeout --kill-after=10 30 "$mise" which "$1" >/dev/null 2>&1 || rc=$?
     if (( rc == 124 || rc == 137 )); then
         echo "31-codex-plugin: mise which $1 timed out after 30s" >&2
-        exit 1
+        exit 75
     fi
     return "$rc"
 }
@@ -31,7 +33,7 @@ claude=("$mise" exec -- claude)
 run_claude() {
     local what=$1 rc=0
     shift
-    timeout --kill-after=10 300 "${claude[@]}" "$@" || rc=$?
+    MISE_OFFLINE=1 timeout --kill-after=10 300 "${claude[@]}" "$@" || rc=$?
     if (( rc == 124 || rc == 137 )); then
         echo "31-codex-plugin: $what timed out after 300s" >&2
         exit 1
@@ -95,7 +97,7 @@ elif [[ -n $stamp_ref && $ref == "$stamp_ref" && $ref != "$codex_plugin_ref" ]];
 fi
 
 list_rc=0
-list=$(timeout --kill-after=10 30 "${claude[@]}" plugin list --json 2>/dev/null) || list_rc=$?
+list=$(MISE_OFFLINE=1 timeout --kill-after=10 30 "${claude[@]}" plugin list --json 2>/dev/null) || list_rc=$?
 if (( list_rc == 124 || list_rc == 137 )); then
     echo "31-codex-plugin: plugin list timed out after 30s" >&2
     exit 1
