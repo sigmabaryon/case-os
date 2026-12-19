@@ -36,7 +36,9 @@
 #
 # Zen only attaches to a native app at extension startup, so restart Zen after an install. The
 # BroTab extension itself is installed by the user from addons.mozilla.org; `bt list` then lists
-# the browser's tabs.
+# the browser's tabs. This relies on /usr/libexec/case-os/zen-prefs pinning
+# widget.use-xdg-desktop-portal.native-messaging to 0 so Zen reads native-messaging hosts from
+# the sandbox's own ~/.mozilla rather than the WebExtensions portal.
 set -euo pipefail
 
 app=app.zen_browser.zen

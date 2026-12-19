@@ -28,6 +28,15 @@ PREFS = {
     # in a Space with one, the tabs you most need to tell apart from the rest -- the ones
     # that are in a container at all -- look like plain tabs.
     "zen.workspaces.hide-default-container-indicator": False,
+    # Zen 1.27b (Flathub) looks for native-messaging hosts through the WebExtensions portal,
+    # i.e. host-side manifests that run outside the sandbox, and then never reads the sandbox's
+    # ~/.mozilla/native-messaging-hosts. So brotab's mediator (which
+    # /usr/libexec/case-os/brotab-mediator vendors into the sandbox) is never started and
+    # `bt list` gets nothing. 0 keeps Zen 1.26b's behaviour: native hosts come from the
+    # sandbox's own ~/.mozilla, which the image's override persists. Seen in the test VM on
+    # 2026-12-19: with 1 the mediator never launched; with 0 it launched and `bt`'s API listed
+    # the open tabs.
+    "widget.use-xdg-desktop-portal.native-messaging": 0,
 }
 
 BEGIN = "// >>> case-os zen-prefs: written by /usr/libexec/case-os/zen-prefs, do not edit"

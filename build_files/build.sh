@@ -446,6 +446,7 @@ HOME=$T /usr/libexec/case-os/zen-prefs --check || rc=$?
 HOME=$T /usr/libexec/case-os/zen-prefs >/dev/null
 grep -q '^// >>> case-os zen-prefs: written by /usr/libexec/case-os/zen-prefs, do not edit$' "$zdir/abc.default/user.js" || { echo "zen-prefs: missing BEGIN marker" >&2; exit 1; }
 grep -qx 'user_pref("zen.workspaces.hide-default-container-indicator", false);' "$zdir/abc.default/user.js" || { echo "zen-prefs: pref not written" >&2; exit 1; }
+grep -qx 'user_pref("widget.use-xdg-desktop-portal.native-messaging", 0);' "$zdir/abc.default/user.js" || { echo "zen-prefs: native-messaging pref not written" >&2; exit 1; }
 grep -qx 'user_pref("browser.tabs.loadInBackground", true);' "$zdir/abc.default/user.js" || { echo "zen-prefs: unrelated line lost" >&2; exit 1; }
 second=$(HOME=$T /usr/libexec/case-os/zen-prefs)
 [[ -z $second ]] || { echo "zen-prefs: second run printed: $second" >&2; exit 1; }
