@@ -2,7 +2,8 @@
 # Everything this image changes relative to Fedora Sway Atomic. Every package below comes from
 # Fedora's own repositories except Ghostty, SwayOSD, Vicinae and Sunshine, which come from
 # COPRs, intel-media-driver and ffmpeg, which come from RPM Fusion, and starship, yazi, bluetui,
-# wlr-which-key and the gtklock modules, which are pinned releases in Containerfile stages.
+# calinator, wlr-which-key and the gtklock modules, which are pinned releases in Containerfile
+# stages.
 set -ouex pipefail
 
 ### Compositor and login screen

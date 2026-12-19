@@ -46,7 +46,7 @@ FROM quay.io/fedora/fedora:45 AS starship-fetch
 RUN curl -fsSL -o /tmp/starship.tar.gz \
         https://github.com/starship/starship/releases/download/v1.28.0/starship-x86_64-unknown-linux-musl.tar.gz \
     && echo "fbb1a6b10f148b0cc7a174601430d0f29b80df2a115f2ab2cfc3b1c744df0e04  /tmp/starship.tar.gz" | sha256sum -c - \
-    && tar -xzf /tmp/starship.tar.gz -C / starship \
+    && tar --no-same-owner -xzf /tmp/starship.tar.gz -C / starship \
     && chmod 0755 /starship
 
 # gtklock 4.0 modules (not packaged in Fedora 45): userinfo v4.0.1, playerctl v4.0.0, and our minimal battery module.
