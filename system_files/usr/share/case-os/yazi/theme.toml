@@ -1,0 +1,34 @@
+#:schema https://yazi-rs.github.io/schemas/theme.json
+# Yazi's own colours are ANSI names ("blue", "cyan", ...), so they already come out in the
+# terminal's Dark Modern HC palette (the image's Ghostty theme). Only the code preview
+# needs pointing at the palette: bat's theme, which build_files/gen-theme.py renders too.
+
+[mgr]
+syntect_theme = "/usr/share/case-os/bat/themes/Dark Modern HC.tmTheme"
+
+# No pills: the preset draws the mode, tabs and status segments as coloured blocks with
+# powerline caps. Here they are plain text: bright and bold for what matters, and spaces
+# instead of the caps. ("white" is the bright white, ANSI 15; "gray" would be ANSI 7.)
+
+[indicator]
+padding = { open = "", close = "" }
+
+[tabs]
+active    = { fg = "white", bold = true }
+inactive  = { fg = "darkgray" }
+sep_inner = { open = "", close = " " }
+sep_outer = { open = "", close = "" }
+
+[mode]
+normal_main = { fg = "lightblue", bold = true }
+normal_alt  = { fg = "white" }
+select_main = { fg = "lightred", bold = true }
+select_alt  = { fg = "white" }
+unset_main  = { fg = "lightred", bold = true }
+unset_alt   = { fg = "white" }
+
+[status]
+sep_left        = { open = "", close = " " }
+sep_right       = { open = " ", close = "" }
+progress_normal = { fg = "lightgreen" }
+progress_error  = { fg = "lightred" }

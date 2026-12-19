@@ -1,0 +1,36 @@
+#:schema https://yazi-rs.github.io/schemas/yazi.json
+# This is the image default, read through YAZI_CONFIG_HOME=/usr/share/case-os/yazi unless ~/.config/yazi exists; it is read-only, so to add plugins with `ya pkg` copy the directory to ~/.config/yazi first.
+# Only what differs from yazi's defaults (yazi-config/preset/yazi-default.toml); the rest is theirs.
+
+[mgr]
+# More room for the preview than the default 1:4:3: case-os opens yazi in a small floating
+# window, and the preview is why it is a file manager and not `ls`.
+ratio          = [ 1, 3, 4 ]
+# file2 before file10.
+sort_by        = "natural"
+sort_dir_first = true
+linemode       = "size"
+scrolloff      = 8
+
+[preview]
+# Sharper images on a HiDPI panel than the 600x900 default.
+max_width  = 1200
+max_height = 1600
+
+[opener]
+# A second editor entry so a text file offers Zed beside $EDITOR (Shift+Enter or O).
+edit = [
+	{ run = "${EDITOR:-vi} %s", desc = "$EDITOR", for = "unix", block = true },
+	{ run = "zed %s",           desc = "Zed",     for = "linux", orphan = true },
+]
+
+# The git plugin's status signs, for both files and directories.
+[[plugin.prepend_fetchers]]
+url   = "*"
+run   = "git"
+group = "git"
+
+[[plugin.prepend_fetchers]]
+url   = "*/"
+run   = "git"
+group = "git"

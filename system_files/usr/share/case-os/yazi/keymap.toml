@@ -1,0 +1,43 @@
+#:schema https://yazi-rs.github.io/schemas/keymap.json
+# Additions to yazi's default keymap (yazi-config/preset/keymap-default.toml), which stays as it is:
+# hjkl, gg/G, y/x/p, d trashes, D deletes, a create, r rename, s/S fd/rg, z/Z fzf/zoxide,
+# f filter, / search, t tabs, ~ or F1 the full key list.
+
+# l enters a directory or opens a file, so one key walks into anything.
+[[mgr.prepend_keymap]]
+on   = "l"
+run  = "plugin smart-enter"
+desc = "Enter the child directory, or open the file"
+
+[[mgr.prepend_keymap]]
+on   = "T"
+run  = "plugin toggle-pane max-preview"
+desc = "Maximize or restore the preview pane"
+
+[[mgr.prepend_keymap]]
+on   = "M"
+run  = "plugin mount"
+desc = "Mount, unmount or eject a drive"
+
+[[mgr.prepend_keymap]]
+on   = [ "c", "m" ]
+run  = "plugin chmod"
+desc = "Chmod the selected files"
+
+# A separate key rather than part of y: yanking inside yazi should not clobber the clipboard.
+[[mgr.prepend_keymap]]
+on   = [ "c", "u" ]
+for  = "linux"
+run  = 'shell -- for path in %s; do echo "file://$path"; done | wl-copy -t text/uri-list'
+desc = "Copy the selected files to the system clipboard"
+
+[[mgr.prepend_keymap]]
+on   = "!"
+for  = "unix"
+run  = 'shell "$SHELL" --block'
+desc = "Open a shell here"
+
+[[mgr.prepend_keymap]]
+on   = [ "g", "r" ]
+run  = 'shell -- ya emit cd "$(git rev-parse --show-toplevel)"'
+desc = "Go to the root of this Git repository"

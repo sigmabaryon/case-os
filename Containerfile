@@ -35,7 +35,7 @@ RUN curl -fsSL -o /tmp/calinator.tar.gz \
     && echo "d016757adadd08570e0d6fa4982b4e9d906ac5388cf6ce3ada773bf6a4b8ec2b  /tmp/calinator.tar.gz" | sha256sum -c - \
     && mkdir /out && tar --no-same-owner -xzf /tmp/calinator.tar.gz -C /out ./calinator ./calinator.svg && chmod 0755 /out/calinator
 
-# yazi v26.9.1 (not packaged in Fedora 45): pinned upstream musl zip verified by SHA-256; binaries only (config lives in dotfiles).
+# yazi v26.9.1 (not packaged in Fedora 45): pinned upstream musl zip verified by SHA-256; binaries only (the image's default config is system_files/usr/share/case-os/yazi).
 FROM quay.io/fedora/fedora:45 AS yazi-fetch
 RUN mkdir -p /etc/dnf/libdnf5.conf.d && printf '[main]\nminrate=200k\ntimeout=20\nmax_parallel_downloads=10\n' > /etc/dnf/libdnf5.conf.d/90-case-os-mirrors.conf
 # Shared libdnf5 cache, as in wlr-which-key-builder; no `dnf5 clean all` so it persists.

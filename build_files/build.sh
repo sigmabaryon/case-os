@@ -227,9 +227,34 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /usr/lib/NetworkManager/conf.d/50-case-os-wifi-powersave-off.conf \
          /usr/share/case-os/bat/config /usr/share/case-os/bat/cache "/usr/share/case-os/bat/themes/Dark Modern HC.tmTheme" /usr/share/case-os/eza/theme.yml /usr/share/case-os/lazygit/config.yml /usr/share/case-os/ripgrep/config \
          /usr/share/case-os/theme/env.sh /usr/share/case-os/theme/glamour.json /usr/share/case-os/inputrc /usr/share/btop/themes/dark-modern-hc.theme \
+         /usr/share/case-os/yazi/yazi.toml /usr/share/case-os/yazi/init.lua /usr/share/case-os/yazi/plugins/git.yazi/main.lua \
          /etc/gitconfig; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
+# yazi has no --debug flag; `ya env` (on a pty, since it asks for the terminal size) prints its
+# config paths and versions without starting the UI.
+yazi_env=$(python3 - <<'PY'
+import os, pty
+env = os.environ | {'YAZI_CONFIG_HOME': '/usr/share/case-os/yazi'}
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvpe('ya', ['ya', 'env'], env)
+out = b''
+while True:
+    try:
+        chunk = os.read(fd, 4096)
+    except OSError:
+        break
+    if not chunk:
+        break
+    out += chunk
+_, status = os.waitpid(pid, 0)
+print(out.decode(errors='replace'))
+raise SystemExit(os.waitstatus_to_exitcode(status))
+PY
+) || { echo "yazi config: ya env failed" >&2; exit 1; }
+grep -q /usr/share/case-os/yazi <<<"$yazi_env" ||
+    { echo "yazi config: YAZI_CONFIG_HOME is not loaded" >&2; exit 1; }
 [[ $(git config --system init.defaultBranch) == main ]] ||
     { echo "gitconfig: init.defaultBranch is not main" >&2; exit 1; }
 [[ $(git config --system color.diff.new) =~ ^#[0-9a-fA-F]{6}$ ]] ||
@@ -237,12 +262,13 @@ done
 # Every default the profile.d script sets must point at the image's files, and a user's own
 # file created mid-session must win when the image's values are inherited.
 profile_home=$(mktemp -d)
-values=$(env -i HOME="$profile_home" PATH=/usr/bin:/usr/sbin sh -c '. /etc/profile.d/zz-case-os-shell.sh; printf "%s %s %s %s %s\n" "$BAT_CONFIG_PATH" "$EZA_CONFIG_DIR" "$RIPGREP_CONFIG_PATH" "$LG_CONFIG_FILE" "$INPUTRC"')
-read -r bat_config eza_config rg_config lg_config inputrc <<<"$values"
+values=$(env -i HOME="$profile_home" PATH=/usr/bin:/usr/sbin sh -c '. /etc/profile.d/zz-case-os-shell.sh; printf "%s %s %s %s %s %s\n" "$BAT_CONFIG_PATH" "$EZA_CONFIG_DIR" "$RIPGREP_CONFIG_PATH" "$LG_CONFIG_FILE" "$INPUTRC" "$YAZI_CONFIG_HOME"')
+read -r bat_config eza_config rg_config lg_config inputrc yazi_config <<<"$values"
 [[ $bat_config == /usr/share/case-os/bat/config && $eza_config == /usr/share/case-os/eza &&
    $rg_config == /usr/share/case-os/ripgrep/config &&
    $lg_config == /usr/share/case-os/lazygit/config.yml &&
-   $inputrc == /usr/share/case-os/inputrc ]] ||
+   $inputrc == /usr/share/case-os/inputrc &&
+   $yazi_config == /usr/share/case-os/yazi ]] ||
     { echo "shell defaults: unexpected fresh-account values: $values" >&2; exit 1; }
 mkdir -p "$profile_home/.config/bat" "$profile_home/.config/ripgrep"
 touch "$profile_home/.config/bat/config" "$profile_home/.config/ripgrep/config"

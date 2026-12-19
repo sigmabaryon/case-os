@@ -1,5 +1,5 @@
 # Named zz- so it sorts after Fedora's colorls.sh, which otherwise redefines ls and ll unconditionally.
-# Top block: environment-variable defaults for bat, eza, lazygit, ripgrep and readline in every
+# Top block: environment-variable defaults for bat, eza, lazygit, ripgrep, yazi and readline in every
 # POSIX shell, interactive or not. Interactive bash part below: colour variables (sourced from
 # /usr/share/case-os/theme/env.sh), mise when present, history, fzf with previews, zoxide, starship
 # prompt, eza aliases, lazygit/chezmoi aliases, y (yazi), man page pager (bat), and EDITOR (Zed) in
@@ -9,7 +9,7 @@
 # apply, because they are what keep a user's own file in charge. Anything a user's ~/.bashrc sets
 # after /etc/bashrc wins, as does their own ~/.config/starship.toml (or STARSHIP_CONFIG).
 
-# Environment defaults for CLI tools, re-decided in every POSIX shell (interactive or not):
+# Environment defaults for CLI tools (bat, eza, lazygit, ripgrep, yazi and readline), re-decided in every POSIX shell (interactive or not):
 # each variable points into /usr/share/case-os/ only while the account has no file of its own
 # (rule 1), and only a value that is the image's own is changed — any other value is the user's
 # and is left alone (rule 2). Nothing is written to a user's files (rule 3), and the tests are
@@ -33,6 +33,7 @@ _case_os_default BAT_CONFIG_PATH /usr/share/case-os/bat/config "$_case_os_cfg/ba
 _case_os_default BAT_CACHE_PATH /usr/share/case-os/bat/cache "$_case_os_cfg/bat/themes" "$_case_os_cfg/bat/syntaxes"
 _case_os_default EZA_CONFIG_DIR /usr/share/case-os/eza "$_case_os_cfg/eza/theme.yml"
 _case_os_default INPUTRC /usr/share/case-os/inputrc "$HOME/.inputrc"
+_case_os_default YAZI_CONFIG_HOME /usr/share/case-os/yazi "$_case_os_cfg/yazi"
 
 _case_os_rg=$_case_os_cfg/ripgrep/config
 [ -e "$_case_os_rg" ] || _case_os_rg=/usr/share/case-os/ripgrep/config
