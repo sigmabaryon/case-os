@@ -43,8 +43,8 @@ LAG_TRACK = 1
 
 HIGHLIGHT_FIRST = 2
 HIGHLIGHT_LAST = 21
-HIGHLIGHT_START = -12.0
-HIGHLIGHT_END = 284.0
+BAND_SLANT = 0.6
+BAND_FRINGE = 9.0
 
 # BACKGROUND: the wallpaper's darkest navy is an ordered dither of #080b10 and
 # #101c27 (bottom edge and corners of case-os-*.png); #0c141c is their 50/50
@@ -280,8 +280,8 @@ def ring_pixels(frame: int, fade: int):
                 out[(X, Y)] = idx
             elif (fade == 0 and RING_R + 1.5 <= d < RING_R + 3.0
                   and (X + Y + frame) % 2 == 0):
-                # Canvas pixel parity here is X + Y because both canvas halves
-                # are odd, same as the throbber canvas coordinates.
+                # X + Y has the same parity as canvas x + y because every
+                # canvas's half-width plus half-height is even (15+79, 85+135).
                 theta = math.atan2(dx, -dy) % tau
                 lag = ((head - theta) % tau) / tau
                 if lag < 0.08:
@@ -310,6 +310,10 @@ def build_throbber(ramp_rgba):
 def build_end_frames(ramp_rgba, logo_pixels):
     cw, ch = LOGO_CANVAS
     hw, hh = cw // 2, ch // 2
+    us = [x + BAND_SLANT * y for x, y, idx in logo_pixels if idx != 0]
+    u_min, u_max = min(us), max(us)
+    band_start = u_min - BAND_FRINGE
+    band_end = u_max + BAND_FRINGE
     frames = []
     for i in range(END_FRAMES):
         img = new_rgba(cw, ch)
@@ -319,27 +323,26 @@ def build_end_frames(ramp_rgba, logo_pixels):
                 if 0 <= x < cw and 0 <= y < ch:
                     img.putpixel((x, y), ramp_rgba[idx])
         elif i in (6, 7):
-            for (X, Y), idx in ring_pixels(23, 0).items():
-                if idx != LAG_TRACK:
-                    continue
+            # Fade 6 floors every ring pixel to the track colour and drops the spray.
+            for (X, Y), idx in ring_pixels(23, 6).items():
                 x, y = X + hw, Y + hh
                 if (x + y + i) % 2 == 0:
                     img.putpixel((x, y), ramp_rgba[idx])
         if HIGHLIGHT_FIRST <= i <= HIGHLIGHT_LAST:
-            c = HIGHLIGHT_START + (
-                (HIGHLIGHT_END - HIGHLIGHT_START)
+            c = band_start + (
+                (band_end - band_start)
                 * (i - HIGHLIGHT_FIRST)
                 / (HIGHLIGHT_LAST - HIGHLIGHT_FIRST)
             )
             for x, y, idx in logo_pixels:
                 if idx == 0:
                     continue
-                t = abs(x + 0.6 * y - c)
+                t = abs(x + BAND_SLANT * y - c)
                 if t < 2.5:
                     bump = 2
                 elif t < 6.0:
                     bump = 1
-                elif t < 9.0 and (x + y) % 2 == 0:
+                elif t < BAND_FRINGE and (x + y) % 2 == 0:
                     bump = 1
                 else:
                     bump = 0
@@ -605,6 +608,8 @@ def main():
 
     for cw, ch in (LOGO_CANVAS, THROBBER_CANVAS):
         assert cw % 2 == 0 and ch % 2 == 0, "gen-plymouth: canvas dimensions must be even"
+        assert (cw // 2 + ch // 2) % 2 == 0, \
+            "gen-plymouth: canvas half-width plus half-height must be even"
 
     colors = load_palette(args.root)
     logo, ramp = rasterise_logo(args.root)

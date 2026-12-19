@@ -368,8 +368,12 @@ kdirs=(/usr/lib/modules/*/)
 [[ ${#kdirs[@]} -eq 1 ]] || { echo "expected exactly one kernel in /usr/lib/modules" >&2; exit 1; }
 kver=$(basename "${kdirs[0]}")
 initramfs=/usr/lib/modules/$kver/initramfs.img
-dracut_modules() { lsinitrd -m "$1" | sed -n '/^dracut modules:$/,/^=*$/p'; }
+dracut_modules() { lsinitrd -m "$1" | sed -n '/^dracut modules:$/,/^=\+$/p'; }
 modules_before=$(dracut_modules "$initramfs")
+[[ -n $modules_before ]] || { echo "initramfs: empty dracut module list" >&2; exit 1; }
+for m in plymouth crypt systemd-cryptsetup tpm2-tss; do
+    grep -qx "$m" <<<"$modules_before" || { echo "initramfs: dracut modules lack $m" >&2; exit 1; }
+done
 mode=$(stat -c %a "$initramfs")
 # The base image's /usr/lib/dracut/dracut.conf.d already carries the image settings (not host-only,
 # the ostree and bootc modules, tpm2-tss, reproducible), so a plain run rebuilds the same initramfs

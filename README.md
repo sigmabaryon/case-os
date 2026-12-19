@@ -95,18 +95,22 @@ the initramfs is built: IBM Plex Sans on this image.
   diffs cannot be read, and a `--check` like gen-theme.py's would need rsvg-convert and Pillow in
   the image or in a stage anyway. To look at a change without building the image, run it with
   `--preview` in any Fedora container with librsvg2-tools and python3-pillow, the repo piped in by
-  tar and an output directory mounted:
+  tar and the previews piped back out:
 
   ```sh
-  tar -cf - --exclude=.git --exclude=.build . | docker run --rm -i \
-      -v "$PWD/.build/plymouth-preview:/out" quay.io/fedora/fedora:45 bash -c '
-      dnf5 install -y --setopt=install_weak_deps=False librsvg2-tools python3-pillow &&
-      mkdir /src && tar -xf - -C /src &&
-      python3 /src/build_files/gen-plymouth.py --preview /out'
+  mkdir -p .build/plymouth-preview
+  tar -c build_files/gen-plymouth.py system_files/usr/share/case-os/case-os.svg theme/dark-modern-hc.toml |
+    docker run --rm -i quay.io/fedora/fedora:45 bash -c '
+      dnf5 install -yq --setopt=install_weak_deps=False librsvg2-tools python3 python3-pillow ibm-plex-sans-fonts >&2 &&
+      mkdir /r && cd /r && tar -x &&
+      python3 build_files/gen-plymouth.py /tmp/theme --preview /prev \
+          --font /usr/share/fonts/ibm-plex-sans-fonts/IBMPlexSans-Regular.otf >&2 &&
+      tar -c -C /prev .' | tar -x -C .build/plymouth-preview
   ```
 
-  Add `--font` with a Plex Sans TTF to draw the prompt text in the preview (the container's
-  fontconfig differs from the image's).
+  It writes `splash.png` (APNG) and `splash.gif` at 1920x1080, the same cropped to the logo
+  (`splash-crop.*`), the prompt with and without caps lock (`dialog*.png`) and a 4x contact sheet of
+  every ring frame (`frames.png`); `--font` only affects the preview's prompt text.
 - **Placement.** Two-step centres the watermark, the throbber and the end animation on the screen
   centre, so the logo's offset above the centre, the ring's below it, and the end animation
   sitting pixel-exactly on the watermark are transparent padding inside canvases that share that
