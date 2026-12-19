@@ -1,0 +1,8 @@
+# case-os Ghostty configuration.
+#
+# Ghostty loads `config-file` entries AFTER the file that declares them, in order. Keep both
+# lines below and put your own overrides in ~/.config/ghostty/local.conf so they win over the
+# image defaults (settings written directly in this file would be overwritten by the first
+# `config-file`). To take full ownership instead, remove the first line.
+config-file = /usr/share/case-os/ghostty/config
+config-file = ?local.conf
