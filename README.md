@@ -380,9 +380,12 @@ user's own `~/.config/mise/config.toml` and `conf.d/*.toml`, which win per tool,
 a different version or add a tool of their own; a stale copy of a tool in the user's config can
 keep an old version installed until it is changed or removed. The image's own command-line tools
 are not in the file because they update with the image. The tools install per user into
-`~/.local/share/mise` by `20-mise-install`, which checks `mise -C / install --dry-run` first and
-prints nothing when everything is already there, waits up to 120 s for the network when it is
-not, and exits 75 if it is still offline. A system config is trusted without `mise trust`
+`~/.local/share/mise` by `20-mise-install`, which checks `mise -C / install --dry-run` first
+under `MISE_OFFLINE=1` (online, a dry run for a tool not yet installed resolves `latest` over the
+network, and with the link gone it hung for minutes), prints nothing when everything is already
+there, waits up to 120 s for the network when it is not, and exits 75 if it is still offline.
+Every mise call in the steps has a `timeout`, and the install's progress redraws are filtered out
+of the journal, keeping each tool's result line and any error. A system config is trusted without `mise trust`
 (only project configs need it); proved in a Fedora 45 container with the pinned binary
 and an empty home: `mise config ls` listed `/etc/mise/config.toml`, `mise install --dry-run` and
 `mise install` ran without a trust prompt, and `eval "$(mise activate bash)"` worked with a user
