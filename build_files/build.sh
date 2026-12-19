@@ -178,7 +178,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css \
-    /etc/profile.d/zz-case-os-shell.sh
+    /etc/profile.d/zz-case-os-shell.sh /etc/gitconfig
 
 # bat reads themes only from its cache, and /usr is read-only at run time, so build the
 # cache from the image's theme here and fail unless bat lists it.
@@ -226,9 +226,14 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /usr/libexec/case-os/runtime-pm /usr/lib/systemd/system/case-os-runtime-pm.service \
          /usr/lib/NetworkManager/conf.d/50-case-os-wifi-powersave-off.conf \
          /usr/share/case-os/bat/config /usr/share/case-os/bat/cache "/usr/share/case-os/bat/themes/Dark Modern HC.tmTheme" /usr/share/case-os/eza/theme.yml /usr/share/case-os/lazygit/config.yml /usr/share/case-os/ripgrep/config \
-         /usr/share/case-os/theme/env.sh /usr/share/case-os/theme/glamour.json /usr/share/case-os/inputrc /usr/share/btop/themes/dark-modern-hc.theme; do
+         /usr/share/case-os/theme/env.sh /usr/share/case-os/theme/glamour.json /usr/share/case-os/inputrc /usr/share/btop/themes/dark-modern-hc.theme \
+         /etc/gitconfig; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
+[[ $(git config --system init.defaultBranch) == main ]] ||
+    { echo "gitconfig: init.defaultBranch is not main" >&2; exit 1; }
+[[ $(git config --system color.diff.new) =~ ^#[0-9a-fA-F]{6}$ ]] ||
+    { echo "gitconfig: color.diff.new is not a #rrggbb colour" >&2; exit 1; }
 # Every default the profile.d script sets must point at the image's files, and a user's own
 # file created mid-session must win when the image's values are inherited.
 profile_home=$(mktemp -d)

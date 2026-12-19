@@ -1093,6 +1093,58 @@ gui:
 """
 
 
+def render_git_block(pal, c) -> str:
+    def v(*parts):
+        vals = [c[p] if p in c else p for p in parts]
+        return '"' + " ".join(vals) + '"'
+
+    sections = {
+        "diff": [
+            ("meta", v("fg_bright", "bold")), ("frag", v("cyan")), ("func", v("fg_dim")),
+            ("old", v("removed")), ("new", v("added")), ("commit", v("warning")),
+            ("whitespace", v("removed", "reverse")),
+            ("oldMoved", v("control")), ("newMoved", v("type")),
+            ("oldMovedAlternative", v("bright_magenta")), ("newMovedAlternative", v("bright_cyan")),
+        ],
+        "status": [
+            ("header", v("fg")), ("added", v("added")), ("updated", v("added")),
+            ("changed", v("removed")), ("untracked", v("removed")), ("unmerged", v("conflict", "bold")),
+            ("branch", v("magenta", "bold")), ("nobranch", v("error", "bold")),
+            ("localBranch", v("green")), ("remoteBranch", v("red")),
+        ],
+        "branch": [
+            ("current", v("green", "bold")), ("local", v("fg")), ("remote", v("red")),
+            ("upstream", v("blue")), ("plain", v("fg_dim")),
+        ],
+        "decorate": [
+            ("HEAD", v("cyan", "bold")), ("branch", v("green", "bold")),
+            ("remoteBranch", v("red", "bold")), ("tag", v("warning", "bold")),
+            ("stash", v("control", "bold")), ("grafted", v("muted")),
+        ],
+        "grep": [
+            ("filename", v("control")), ("lineNumber", v("muted")), ("column", v("muted")),
+            ("separator", v("subtle")), ("function", v("function")),
+            ("match", v("fg_bright", "bg_search_current", "bold")),
+            ("context", v("fg_dim")), ("selected", v("fg")),
+        ],
+    }
+    out = []
+    for name, items in sections.items():
+        out.append(f'[color "{name}"]')
+        out += [f"\t{k} = {val}" for k, val in items]
+    return "\n".join(out) + "\n"
+
+
+def render_gitconfig(pal, c) -> str:
+    head = "\n".join([
+        "# System-wide git defaults (git config --system); a user's ~/.gitconfig overrides any of them.",
+        f"# {GENERATED}",
+        "[init]",
+        "\tdefaultBranch = main",
+    ])
+    return head + "\n" + render_git_block(pal, c)
+
+
 def render_glamour(pal, c) -> str:
     fg = lambda role, **k: {"color": c[role], **k}  # noqa: E731
     style = {
@@ -1186,6 +1238,7 @@ def targets(pal, c):
         "system_files/usr/share/case-os/ripgrep/config": render_ripgrep(pal, c),
         "system_files/usr/share/case-os/theme/env.sh": render_env(pal, c),
         "system_files/usr/share/case-os/theme/glamour.json": render_glamour(pal, c),
+        "system_files/etc/gitconfig": render_gitconfig(pal, c),
     }
 
 
