@@ -1,0 +1,13 @@
+# Starts calinator.service once the user has a calendar file, so a user who never opened
+# Calinator gets no daemon and no empty database (the daemon would create one).
+[Unit]
+Description=Start Calinator's reminders once a calendar exists
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Path]
+PathExists=%h/.local/share/calinator/calinator.db
+Unit=calinator.service
+
+[Install]
+WantedBy=graphical-session.target

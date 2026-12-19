@@ -1,6 +1,7 @@
 // Status bar for case-os's MangoWC session. Waybar 0.16.0 mango/* modules.
 // Leader chords live in wlr-which-key ($mod+d); mango/keymode only shows modal states like resize.
 // A user's ~/.config/waybar/config.jsonc replaces this file.
+// The calendar, agent-usage and notification modules hide themselves when they have nothing to show.
 {
   "layer": "top",
   "position": "top",
@@ -16,25 +17,43 @@
     "mango/window"
   ],
   "modules-center": [
-    "clock"
+    "clock",
+    "custom/calendar"
   ],
   "modules-right": [
-    "tray",
-    "group/system",
+    "custom/agent-usage",
     "custom/notification",
-    "custom/power"
+    "group/system"
   ],
   "group/system": {
     "orientation": "horizontal",
     "modules": [
-      "idle_inhibitor",
-      "power-profiles-daemon",
-      "bluetooth",
+      "group/more",
       "network",
+      "bluetooth",
       "wireplumber",
-      "custom/backlight",
       "battery"
     ]
+  },
+  "group/more": {
+    "orientation": "inherit",
+    "drawer": {
+      "transition-duration": 250,
+      "children-class": "drawer-child",
+      "transition-left-to-right": false
+    },
+    "modules": [
+      "custom/more",
+      "tray",
+      "idle_inhibitor",
+      "power-profiles-daemon",
+      "custom/backlight",
+      "custom/power"
+    ]
+  },
+  "custom/more": {
+    "format": "\uf104",
+    "tooltip": false
   },
   "mango/workspaces": {
     "format": "{icon}",
@@ -61,6 +80,7 @@
   "clock": {
     "format": " {:%a %d %b  %H:%M}",
     "tooltip-format": "<tt>{calendar}</tt>",
+    "on-click": "command -v calinator >/dev/null && ghostty --class=org.case_os.popup --title=Calendar -e calinator",
     "calendar": {
       "mode": "month",
       "weeks-pos": "left",
@@ -155,23 +175,47 @@
     },
     "tooltip-format": "{timeTo}, {power:.1f} W"
   },
+  // Calinator's built-in Waybar mode; exec-if keeps it from running before Calinator was ever opened
+  // (calinator --bar would create an empty calendar file), and class none prints empty text, hiding it.
+  "custom/calendar": {
+    "exec-if": "command -v calinator >/dev/null && test -e \"${XDG_DATA_HOME:-$HOME/.local/share}/calinator/calinator.db\"",
+    "exec": "calinator --bar",
+    "return-type": "json",
+    "interval": 60,
+    "format": "{}",
+    "max-length": 40,
+    "on-click": "ghostty --class=org.case_os.popup --title=Calendar -e calinator"
+  },
+  // Claude Code's five-hour/seven-day limits (from a file the dotfiles' status line writes),
+  // agy's quota and OpenCode's day; prints nothing, so the module hides, when none is there.
+  // Click refreshes agy now.
+  "custom/agent-usage": {
+    "exec": "/usr/libexec/case-os/agent-usage",
+    "return-type": "json",
+    "interval": 60,
+    "signal": 9,
+    "format": "{}",
+    "on-click": "/usr/libexec/case-os/agent-usage --refresh; pkill -RTMIN+9 waybar"
+  },
+  // swaync prints the count as text, "0" included; this shows the count only when there is one.
+  // Left click toggles the panel, right click toggles do-not-disturb.
   "custom/notification": {
-    "tooltip": false,
-    "format": "{icon}",
+    "tooltip": true,
+    "format": "{icon}{text}",
     "return-type": "json",
     "escape": true,
     "format-icons": {
-      "notification": "<sup>•</sup>",
+      "notification": "",
       "none": "",
-      "dnd-notification": "<sup>•</sup>",
+      "dnd-notification": "",
       "dnd-none": "",
-      "inhibited-notification": "<sup>•</sup>",
+      "inhibited-notification": "",
       "inhibited-none": "",
-      "dnd-inhibited-notification": "<sup>•</sup>",
+      "dnd-inhibited-notification": "",
       "dnd-inhibited-none": ""
     },
     "exec-if": "which swaync-client",
-    "exec": "swaync-client -swb",
+    "exec": "swaync-client -swb | jq --unbuffered -c '.text |= (if . == \"0\" then \"\" else \" \" + . end)'",
     "on-click": "swaync-client -t -sw",
     "on-click-right": "swaync-client -d -sw"
   },

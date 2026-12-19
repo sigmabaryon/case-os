@@ -24,6 +24,13 @@ RUN curl -fsSL -o /bluetui \
     && echo "45df073c86b6e09fe5cb605532aa05e05632ff820ab48489001c5e758ec021a4  /bluetui" | sha256sum -c - \
     && chmod 0755 /bluetui
 
+# calinator v0.2.8 (not packaged in Fedora 45): pinned upstream release tarball verified by SHA-256; the binary and its icon (the desktop entry is ours, in system_files).
+FROM quay.io/fedora/fedora:45 AS calinator-fetch
+RUN curl -fsSL -o /tmp/calinator.tar.gz \
+        https://github.com/smanookian/calinator/releases/download/v0.2.8/calinator-x86_64-linux.tar.gz \
+    && echo "d016757adadd08570e0d6fa4982b4e9d906ac5388cf6ce3ada773bf6a4b8ec2b  /tmp/calinator.tar.gz" | sha256sum -c - \
+    && mkdir /out && tar --no-same-owner -xzf /tmp/calinator.tar.gz -C /out ./calinator ./calinator.svg && chmod 0755 /out/calinator
+
 # yazi v26.9.1 (not packaged in Fedora 45): pinned upstream musl zip verified by SHA-256; binaries only (config lives in dotfiles).
 FROM quay.io/fedora/fedora:45 AS yazi-fetch
 RUN dnf5 install -y --setopt=install_weak_deps=False curl unzip && dnf5 clean all
@@ -83,6 +90,8 @@ RUN rm /opt && mkdir /opt
 
 COPY --from=wlr-which-key-builder /src/target/release/wlr-which-key /usr/bin/wlr-which-key
 COPY --from=bluetui-fetch /bluetui /usr/bin/bluetui
+COPY --from=calinator-fetch /out/calinator /usr/bin/calinator
+COPY --from=calinator-fetch /out/calinator.svg /usr/share/icons/hicolor/scalable/apps/calinator.svg
 COPY --from=yazi-fetch /out/yazi /usr/bin/yazi
 COPY --from=yazi-fetch /out/ya /usr/bin/ya
 COPY --from=gtklock-modules-builder /out/usr/lib64/gtklock/ /usr/lib64/gtklock/

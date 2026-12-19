@@ -15,6 +15,7 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Login | `greetd` running `gtkgreet` inside `cage`, all Fedora packages | A styled graphical login over the wallpaper matching the lock screen's card. `ReGreet` was declined (not packaged in Fedora; heavy Rust/GTK4/Relm4 build for a single-session system). Unused `tuigreet` and `sddm` are removed. |
 | Lock and idle | `gtklock`, `gtklock-{userinfo,playerctl,battery}-module` (built in a Containerfile stage for gtklock 4.0), `swayidle`, `wlopm` | Clock, date, user/avatar line, media controls (when playing) and battery pill (when present) over the wallpaper; after 15 s without input only the clock stays (screensaver). Unused `swaylock` is removed. Dims at 4 min, locks at 5, screens off at 6, and always locks before sleep. Not in a VM. |
 | Bar, notifications, menus | `waybar` (in `/etc/xdg/waybar`), `swaync`, `swayosd` (`erikreider/swayosd` COPR), `vicinae` (`scottames/vicinae` COPR), `fuzzel`, `wlr-which-key` (v1.3.0, built in a Containerfile stage) | Pill-shaped modules with Nerd Font icons; a notification centre with do-not-disturb and media controls; `swayosd` (replacing `wob`) for volume, brightness and caps-lock OSD, with SwayOSD's own keycap icons for the lock keys and its volume and microphone names linked to Adwaita's symbolic icons, which its GResource lacks; Vicinae as the app launcher (see [Launcher](#launcher)); `fuzzel` (replacing `rofi` and `wlogout`) for clipboard, window list, power menu, Wi-Fi and keybind search, and as the launcher while Vicinae's server is down; a layer-shell which-key popup (`$mod+d`). All Dark Modern HC, the dotfiles' palette. |
+| Bar widgets | `calinator` v0.2.8 (pinned release tarball in a Containerfile stage), `oo7-daemon` (Fedora's Secret Service, enabled for every user), `/usr/libexec/case-os/agent-usage` | The next meeting beside the clock, from Calinator's own `--bar` mode; Calinator opens in the Ghostty popup from the clock, the module or the launcher. Its reminder daemon is `calinator.service` in the image, tied to the graphical session and started by `calinator.path` once a calendar file exists, instead of the unit `calinator daemon --install` writes into the home directory. Agent quota (Claude Code, agy, OpenCode) and a notification count with a do-not-disturb state. See [Bar](#bar). |
 | Displays | `ddcutil` (Fedora), `wlr-randr` (in the base), `/usr/libexec/case-os/brightness`, `/usr/libexec/case-os/display` | Brightness keys and `$mod+d d b`/`B` act on the focused monitor: the laptop panel through its backlight, any other monitor over DDC/CI with `ddcutil` (its I2C bus found once with `ddcutil detect` and cached in `$XDG_RUNTIME_DIR`; a held key is coalesced into writes of the newest value only). Fedora's package loads `i2c-dev` and tags the buses `uaccess`, so there is no `i2c` group and no out-of-tree `ddcci` driver, which Secure Boot would refuse to load. `$mod+d d s` sets the focused monitor's scale (with a suggestion from its EDID size, about 110 logical PPI) and its place left of, right of or above the other monitor, by writing one `monitor_rule` per monitor, matched by make, model and serial, into `~/.config/mango/monitors.conf`, which MangoWC re-applies on hotplug and reloads on change. `kanshi` and `wdisplays` were declined: that file is the setting. |
 | Audio, network and Bluetooth | `wiremix`, `bluetui` (v0.8.3, pinned musl binary in a Containerfile stage), `nmtui`, `nm-applet`, `nm-connection-editor` | Keyboard TUIs in a floating Ghostty popup (`org.case_os.popup`) opened from the leader menu or bar icons. `pavucontrol` and `blueman` were removed (Waybar's native Bluetooth module replaces `blueman-applet`). |
 | Screenshots | `grim`, `slurp`, `swappy`, `/usr/libexec/case-os/color-picker` | Region, focused-window (via MangoWC IPC) and full-screen captures annotated in `swappy`, plus a zero-dependency colour picker (`slurp -p` + `grim` PPM + `wl-copy` + swatch notification) instead of `hyprpicker` so the Hyprland stack stays out of the image. |
@@ -65,6 +66,9 @@ version, Bluefin's format. The dotfiles detect the machine by `VARIANT_ID`.
 | `system_files/usr/lib/firewalld/{zones/tailscale.xml,services/sunshine.xml}` | the `tailscale` zone (interface `tailscale0`, with ssh) and the Sunshine service ports | ours |
 | `system_files/usr/libexec/case-os/moonlight` | launches Moonlight, or streams a host from `CASE_OS_REMOTE,<host tailnet IP>` in `/etc/mango/local.conf` | ours |
 | `system_files/usr/lib/systemd/user/vicinae.service.d/10-case-os.conf`, `system_files/usr/share/case-os/vicinae/`, `system_files/usr/libexec/case-os/launcher` | Vicinae's unit drop-in, the `settings.json` it seeds and the defaults that imports, and `$mod+Space`'s Vicinae-or-fuzzel wrapper | ours |
+| `system_files/usr/libexec/case-os/agent-usage` | the bar's agent quota line: reads the Claude Code limits file the dotfiles write, `agy usage --json` (cached, refreshed in the background) and `opencode stats` | ours |
+| `system_files/usr/lib/systemd/user/calinator.{service,path}`, `system_files/usr/share/applications/calinator.desktop`, `system_files/etc/skel/.config/calinator/config.toml` | Calinator's reminder daemon, its launcher entry (opens in the Ghostty popup; upstream's is `Terminal=true`, which fuzzel cannot open) and a first config that turns its self-updater off | ours |
+| `system_files/usr/lib/systemd/user/oo7-daemon.service.d/10-case-os.conf` | keeps the Secret Service out of system users' managers (the greeter) | ours |
 | `build_files/1password.sh` | 1Password install for an image-based system | BlueBuild `modules`, commit `15f6d53`, unmodified, Apache-2.0 |
 | `system_files/etc/mango/`, `system_files/etc/greetd/` | session autostart, bar, login screen | ours; bar modules as MangoWC documents them |
 | `system_files/usr/libexec/case-os/tpm-enroll`, `case-os-tpm-enroll.service` | automatic TPM sealing at boot | ours |
@@ -96,8 +100,10 @@ The modifier is one variable, `mod`; a machine can change it in `/etc/mango/loca
 | `Super+d` | leader popup (`wlr-which-key`) |
 | `Super+/` | searchable list of every binding (generated from `keys.toml`) |
 
-`Super+x` opens the notification centre. The bar's icons are clickable: Bluetooth, network, volume,
-the bell and the power button each open their tool.
+`Super+x` opens the notification centre. The bar's icons are clickable: Bluetooth, network and
+volume open their tool, the bell toggles the notification centre (right click: do not disturb),
+the clock and the next meeting open Calinator, and the power button, in the drawer behind `<` on
+the right, opens the power menu.
 
 `Super+d` opens `wlr-which-key` with `a` apps (terminal, Zen, `yazi`, `Thunar`, 1Password, `r` Moonlight
 for remote desktop), `v` audio, `b` Bluetooth, `n` network, `x` notifications, `w` window list,
@@ -145,6 +151,77 @@ telemetry report, no tray icon. A later image can change those, and whatever the
 writes wins over them. `VICINAE_OVERRIDES` was declined because it would win over the settings
 window too. Apps Vicinae starts are children of `vicinae.service` and get its environment rather
 than MangoWC's, so the drop-in repeats MangoWC's `QT_QPA_PLATFORMTHEME=gtk3`.
+
+## Bar
+
+Waybar's default config is `/etc/xdg/waybar/config.jsonc` with `style.css` and the generated
+`colors.css`; a user's `~/.config/waybar/` replaces it.
+
+- **Left:** tags, layout, key mode, window title.
+- **Centre:** the clock and the next meeting.
+- **Right:** agent usage, notifications, then one pill with network, Bluetooth, audio and battery.
+  Tray, idle inhibitor, power profile, backlight and the power button sit in a drawer that slides
+  out of the `<` at the pill's left edge on hover.
+
+Every module that can be empty hides itself: the calendar before Calinator has a calendar file or
+when nothing is coming up, agent usage when no source answers, the notification count at zero.
+
+### Calendar
+
+Calinator (MIT, Rust) is a terminal calendar that syncs with Google, Outlook, iCloud and CalDAV.
+The bar runs `calinator --bar` every minute, which prints the next event with a countdown (classes
+`now`, `soon`, `later`, `none`; the tooltip is today). The module's `exec-if` waits for
+`~/.local/share/calinator/calinator.db`, because `--bar` creates an empty one; open Calinator once
+from the clock to start.
+
+- **Updates come with the image.** The binary is `/usr/bin/calinator`, read-only. Calinator's
+  updater is off by default and asks at the first start; when asked to update it finds `/usr/bin`
+  not writable and offers its `curl … | sh` installer, which would put a second copy in
+  `~/.local/bin` that shadows the image's. `/etc/skel/.config/calinator/config.toml` sets
+  `update_check = false` and `update_asked = true`, so the question never comes. There is no
+  environment variable for it, and the setting lives only in that file (or the app's own store), so
+  an account created before this image needs those two lines in `~/.config/calinator/config.toml`
+  itself.
+- **Reminders with the app closed** come from `calinator.service` (`calinator daemon`), which
+  `calinator.path` starts once the calendar file exists. It is the unit `calinator daemon --install`
+  would write, under the same name, so the app's doctor and its post-update restart find it; it is
+  part of the graphical session because reminders are notifications.
+- **Sign-ins live in the Secret Service.** Fedora 45's is oo7 (`oo7-daemon`, `pam_oo7`), not
+  gnome-keyring. Its user unit is `WantedBy=default.target`, Fedora's user preset leaves it
+  disabled, and nothing D-Bus-activates `org.freedesktop.secrets`, so a MangoWC session had no
+  Secret Service at all; `build.sh` enables it globally. greetd's PAM stack (`/usr/lib/pam.d/greetd`)
+  already carries `pam_oo7.so` in `auth` and `session … auto_start`, which hands the login password
+  to `oo7-daemon-login`, from which the daemon unlocks the login keyring. 1Password is not a Secret
+  Service. On a remote host that logs in by itself there is no password, so the keyring stays locked
+  until something asks to unlock it.
+
+### Agent usage
+
+`/usr/libexec/case-os/agent-usage` prints `C 42% A 21% O 1.2M`: the highest used share of each
+tool's limits, and OpenCode's tokens today. Yellow from 80 %, red from 95 %. A click refreshes agy
+at once. Each source is optional and a missing one is left out:
+
+- **Claude Code** from `${XDG_CACHE_HOME:-~/.cache}/case-os/claude-rate-limits.json`,
+  `{"written_at": <unix seconds>, "rate_limits": …}`, where `rate_limits` is the status line input's
+  object of that name (`five_hour` and `seven_day`, each `used_percentage` and `resets_at` in unix
+  seconds; Claude Code sends it to subscribers once a session has had a reply). The dotfiles' status
+  line writes the file; the image only reads it. A window past its reset time is dropped, and a
+  file older than 8 days is ignored.
+- **agy** from `agy usage --json` (per model group, five-hour and weekly remaining fractions). It
+  goes to the network and takes about 7 s, so its answer is cached in
+  `~/.cache/case-os/agy-usage.json` and refreshed in the background every 5 minutes.
+- **OpenCode** from `opencode stats --days 0 --json --standalone` (a private server, so the bar
+  never leaves OpenCode's background service running) and, where the loop is installed,
+  `opencode-delegate budget --json`: a pace of `over` turns the module yellow, `capped` red. OpenCode
+  Go has no quota a script can read.
+
+Tools are looked up on `PATH`, then `~/.local/bin` and mise's shims, because Waybar starts without
+mise's `PATH`.
+
+### Notifications
+
+`swaync-client -swb` drives the bell. swaync prints the count as the module's text, `0` included,
+so `jq` blanks it at zero. Under do-not-disturb the bell is crossed out and yellow.
 
 ## Build
 
