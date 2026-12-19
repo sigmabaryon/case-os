@@ -478,6 +478,10 @@ and the next mirror is tried; the final image removes it again. This came from a
 the `yazi-fetch` stage spent ten minutes downloading Fedora 45 Updates metadata at 14.4 KiB/s,
 then `gtklock-modules-builder` spent five more on the same metadata.
 
+### PII guard
+
+`.github/workflows/pii-guard.yml` runs gitleaks 8.30.1 (pinned by checksum) with `.gitleaks.toml` over the full history and the tree on every push to main and every PR; run it locally with `mise x gitleaks@8.30.1 -- gitleaks git --config .gitleaks.toml --redact --log-opts=--all .` and `mise x gitleaks@8.30.1 -- gitleaks dir --config .gitleaks.toml --redact .`. Names specific to the owner are checked by a local pre-push hook kept outside this repository.
+
 ### Bumping pinned releases
 
 Zed releases weekly; bump it by hand about monthly or when a fix is wanted: pick the tag, read

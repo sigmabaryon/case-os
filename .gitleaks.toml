@@ -1,0 +1,63 @@
+title = "case-os PII guard"
+
+[extend]
+useDefault = true            # gitleaks' own secret rules (keys, tokens, private-key blocks)
+
+[[rules]]
+id = "tailscale-cgnat-ip"
+description = "Tailscale address (100.64.0.0/10)"
+regex = '''\b100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\.(25[0-5]|2[0-4][0-9]|1?[0-9]?[0-9])\b'''
+keywords = ["100."]
+
+[[rules]]
+id = "tailscale-key"
+description = "Tailscale auth/API key"
+regex = '''tskey-[a-z]+-[A-Za-z0-9_-]{10,}'''
+keywords = ["tskey-"]
+
+[[rules]]
+id = "tailnet-name"
+description = "MagicDNS tailnet name"
+regex = '''\b[a-z0-9-]+\.ts\.net\b'''
+keywords = [".ts.net"]
+
+[[rules]]
+id = "private-lan-ip"
+description = "RFC 1918 address"
+regex = '''\b(?:10\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])|192\.168)\.\d{1,3}\.\d{1,3}\b'''
+keywords = ["10.", "172.", "192.168."]
+[[rules.allowlists]]
+regexes = ['''\b10\.0\.2\.2\b''']        # QEMU slirp host, vm/
+
+[[rules]]
+id = "personal-email"
+description = "Address at a consumer mail provider"
+regex = '''[A-Za-z0-9._%+-]+@(gmail|googlemail|outlook|hotmail|live|yahoo|icloud|proton|protonmail)\.(com|me|ch)'''
+keywords = ["@gmail", "@googlemail", "@outlook", "@hotmail", "@live", "@yahoo", "@icloud", "@proton"]
+
+[[rules]]
+id = "onepassword-reference"
+description = "1Password secret reference (belongs in the private dotfiles, not here)"
+regex = '''op://[^\s"'`]+'''
+keywords = ["op://"]
+
+[[rules]]
+id = "luks-uuid"
+description = "LUKS volume UUID (identifies a disk)"
+regex = '''luks-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}'''
+keywords = ["luks-"]
+[[rules.allowlists]]
+regexes = ['''luks-00000000-0000-0000-0000-000000000000''']   # the placeholder in gen-plymouth.py
+
+[[rules]]
+id = "cosign-private-key-file"
+description = "cosign.key must never be committed"
+path = '''(^|/)cosign\.key$'''
+
+[[allowlists]]
+description = "binary assets"
+paths = ['''^system_files/usr/share/fonts/''', '''\.(png|ttf|otf|woff2?)$''']
+
+[[allowlists]]
+description = "a disk UUID in gen-plymouth.py's preview text, published before this guard existed and replaced by aefccec; history is not rewritten"
+commits = ["489e51f26824fd90d263d43a238f133adc505570", "aefccecada7395c3254cdb19d54604264a204cf6"]

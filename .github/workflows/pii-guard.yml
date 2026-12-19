@@ -1,0 +1,33 @@
+# PII/secret guard: gitleaks default secret rules plus case-os rules for keys, tailnet IPs, LAN IPs,
+# personal mail, 1Password references, disk UUIDs and cosign.key; the pinned binary avoids gitleaks-action's
+# licence key for organisations and one fewer third-party action. Owner-specific names are checked by a local pre-push hook outside this repo.
+name: pii-guard
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  gitleaks:
+    runs-on: ubuntu-26.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0          # full history: a leak in any commit fails the run
+          persist-credentials: false
+      - name: Install gitleaks (pinned, checksum-verified)
+        env:
+          GITLEAKS_VERSION: 8.30.1
+          GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+        run: |
+          curl -fsSL -o "$RUNNER_TEMP/gl.tgz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "${GITLEAKS_SHA256}  $RUNNER_TEMP/gl.tgz" | sha256sum -c -
+          tar -xzf "$RUNNER_TEMP/gl.tgz" -C "$RUNNER_TEMP" gitleaks
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
+      - name: History
+        run: gitleaks git --config .gitleaks.toml --redact --exit-code 1 --log-opts="--all" .
+      - name: Tree
+        run: gitleaks dir --config .gitleaks.toml --redact --exit-code 1 .
