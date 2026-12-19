@@ -1,0 +1,10 @@
+[Unit]
+Description=Hourly case-os USB backup check
+
+[Timer]
+OnCalendar=hourly
+RandomizedDelaySec=5min
+Persistent=false
+
+[Install]
+WantedBy=timers.target

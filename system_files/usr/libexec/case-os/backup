@@ -1,0 +1,1007 @@
+#!/bin/bash
+# USB restic backup of $HOME for case-os: setup, run, status, browse and the Waybar module.
+set -euo pipefail
+
+HOST_SHORT=$(hostname)
+CONFIG_DIR=${XDG_CONFIG_HOME:-$HOME/.config}/case-os
+CONFIG_FILE=$CONFIG_DIR/backup.conf
+STATE_DIR=${XDG_STATE_HOME:-$HOME/.local/state}/case-os/backup
+USER_EXCLUDES=$CONFIG_DIR/backup-excludes
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+if [[ -f /usr/share/case-os/backup/excludes ]]; then
+    EXCLUDES_FILE=/usr/share/case-os/backup/excludes
+else
+    EXCLUDES_FILE=$SCRIPT_DIR/../../share/case-os/backup/excludes
+fi
+STATE_LAST_SUCCESS=$STATE_DIR/last-success
+STATE_LAST_PRUNE=$STATE_DIR/last-prune
+STATE_LAST_CHECK=$STATE_DIR/last-check
+STATE_RUNNING=$STATE_DIR/running
+STATE_LAST_ERROR=$STATE_DIR/last-error
+WAYBAR_SIGNAL=10
+
+log_msg() { printf 'case-os backup: %s\n' "$*" >&2; }
+
+usage() {
+    cat >&2 <<'EOF'
+usage: case-os backup setup|now|status|browse
+       case-os backup run --trigger plug|timer|now|setup
+       case-os backup bar
+EOF
+}
+
+FS_UUID=""
+REPO_SUBDIR=""
+CONFIG_ERROR=""
+load_config() {
+    FS_UUID=""
+    REPO_SUBDIR=""
+    CONFIG_ERROR=""
+    [[ -f $CONFIG_FILE ]] || return 1
+    local line key val lineno=0 first last
+    while IFS= read -r line || [[ -n $line ]]; do
+        lineno=$((lineno + 1))
+        line=${line%$'\r'}
+        [[ $line =~ ^[[:space:]]*$ ]] && continue
+        [[ $line =~ ^[[:space:]]*# ]] && continue
+        if [[ ! $line =~ ^[[:space:]]*([A-Za-z_][A-Za-z0-9_]*)=(.*)$ ]]; then
+            CONFIG_ERROR="$CONFIG_FILE:$lineno: not KEY=value"
+            return 2
+        fi
+        key=${BASH_REMATCH[1]}
+        val=${BASH_REMATCH[2]}
+        if [[ ${#val} -ge 2 ]]; then
+            first=${val:0:1}
+            last=${val: -1}
+            if [[ ( $first == '"' && $last == '"' ) || ( $first == "'" && $last == "'" ) ]]; then
+                val=${val:1:${#val}-2}
+            fi
+        fi
+        case $key in
+            FS_UUID)
+                if [[ ! $val =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]; then
+                    CONFIG_ERROR="$CONFIG_FILE:$lineno: invalid FS_UUID"
+                    return 2
+                fi
+                FS_UUID=$val
+                ;;
+            REPO_SUBDIR)
+                if [[ -z $val || $val == /* || $val == *..* || ! $val =~ ^[A-Za-z0-9._/-]+$ ]]; then
+                    CONFIG_ERROR="$CONFIG_FILE:$lineno: invalid REPO_SUBDIR"
+                    return 2
+                fi
+                REPO_SUBDIR=$val
+                ;;
+            *)
+                CONFIG_ERROR="$CONFIG_FILE:$lineno: unknown key $key"
+                return 2
+                ;;
+        esac
+    done < "$CONFIG_FILE"
+    if [[ -z $FS_UUID || -z $REPO_SUBDIR ]]; then
+        CONFIG_ERROR="$CONFIG_FILE: missing FS_UUID or REPO_SUBDIR"
+        return 2
+    fi
+    return 0
+}
+
+password_command() {
+    printf 'secret-tool lookup service case-os-backup fs-uuid %s\n' "$FS_UUID"
+}
+
+get_mountpoint() {
+    local dev=$1 out
+    out=$(lsblk -J -p -o NAME,MOUNTPOINTS "$dev" 2>/dev/null) || return 1
+    python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+def walk(nodes):
+    for node in nodes or []:
+        for mp in node.get("mountpoints") or []:
+            if mp:
+                print(mp)
+                sys.exit(0)
+        walk(node.get("children"))
+walk(data.get("blockdevices"))
+sys.exit(1)
+' <<<"$out"
+}
+
+read_ts() {
+    local file=$1 val=""
+    if [[ -r $file ]]; then
+        IFS= read -r val < "$file" || true
+    fi
+    if [[ $val =~ ^[0-9]+$ ]]; then
+        printf '%s\n' "$val"
+    fi
+}
+
+write_ts() {
+    mkdir -p "$STATE_DIR"
+    printf '%s\n' "$(date +%s)" > "$1"
+}
+
+format_age() {
+    local secs=$1
+    (( secs < 0 )) && secs=0
+    if (( secs < 60 )); then
+        printf '%d s\n' "$secs"
+    elif (( secs < 3600 )); then
+        printf '%d min\n' "$((secs / 60))"
+    elif (( secs < 86400 )); then
+        printf '%d h %d min\n' "$((secs / 3600))" "$(((secs % 3600) / 60))"
+    else
+        printf '%d d %d h\n' "$((secs / 86400))" "$(((secs % 86400) / 3600))"
+    fi
+}
+
+format_local_time() {
+    date -d "@$1" '+%Y-%m-%d %H:%M:%S' 2>/dev/null || printf '%s' "$1"
+}
+
+notify() {
+    command -v notify-send >/dev/null 2>&1 || return 0
+    timeout 10 notify-send -a "Backup" "$@" >/dev/null 2>&1 || true
+}
+
+notify_done() {
+    local count=$1 suffix=$2
+    notify -i drive-removable-media-symbolic "Backup done" "$count snapshots · $suffix"
+}
+
+notify_failed() {
+    notify -u critical -i dialog-error-symbolic "Backup failed" "$1"
+}
+
+signal_waybar() {
+    pkill "-RTMIN+$WAYBAR_SIGNAL" waybar 2>/dev/null || true
+}
+
+battery_low() {
+    local root=${CASE_OS_POWER_SUPPLY_DIR:-/sys/class/power_supply}
+    [[ -d $root ]] || return 1
+    local dir type cap online low=0 external=0
+    for dir in "$root"/*; do
+        [[ -d $dir ]] || continue
+        type=""
+        IFS= read -r type < "$dir/type" 2>/dev/null || true
+        case $type in
+            Battery)
+                cap=""
+                IFS= read -r cap < "$dir/capacity" 2>/dev/null || true
+                if [[ $cap =~ ^[0-9]+$ ]] && (( cap < 20 )); then
+                    low=1
+                fi
+                ;;
+            Mains|USB)
+                online=""
+                IFS= read -r online < "$dir/online" 2>/dev/null || true
+                if [[ $online == 1 ]]; then
+                    external=1
+                fi
+                ;;
+        esac
+    done
+    (( low == 1 && external == 0 ))
+}
+
+should_prune() {
+    local ts now
+    now=$(date +%s)
+    ts=$(read_ts "$STATE_LAST_PRUNE")
+    [[ -z $ts ]] && return 0
+    (( now - ts > 7 * 86400 ))
+}
+
+should_check() {
+    local ts now
+    now=$(date +%s)
+    ts=$(read_ts "$STATE_LAST_CHECK")
+    [[ -z $ts ]] && return 0
+    (( now - ts > 30 * 86400 ))
+}
+
+last_nonempty_line() {
+    local line last=""
+    while IFS= read -r line || [[ -n $line ]]; do
+        line=${line%$'\r'}
+        if [[ -n ${line//[[:space:]]/} ]]; then
+            last=$line
+        fi
+    done < "$1"
+    printf '%s\n' "$last"
+}
+
+STEP_ERROR=""
+RUN_TMP_ERR=""
+RUN_MOUNTED=0
+RUN_DEV=""
+run_step() {
+    local desc=$1 rc=0
+    shift
+    STEP_ERROR=""
+    RUN_TMP_ERR=$(mktemp "${TMPDIR:-/tmp}/case-os-backup.XXXXXX")
+    "$@" 2>"$RUN_TMP_ERR" || rc=$?
+    if (( rc != 0 )); then
+        STEP_ERROR=$(last_nonempty_line "$RUN_TMP_ERR")
+        if [[ -z $STEP_ERROR ]]; then
+            STEP_ERROR="$desc failed (exit $rc)"
+        fi
+        rm -f "$RUN_TMP_ERR"
+        RUN_TMP_ERR=""
+        return "$rc"
+    fi
+    rm -f "$RUN_TMP_ERR"
+    RUN_TMP_ERR=""
+    return 0
+}
+
+fail_run() {
+    local msg=${1:-backup failed}
+    mkdir -p "$STATE_DIR"
+    printf '%s\n' "$msg" > "$STATE_LAST_ERROR"
+    log_msg "failed: $msg"
+    notify_failed "$msg"
+    exit 1
+}
+
+cleanup_run() {
+    if [[ -n ${RUN_TMP_ERR:-} && -f $RUN_TMP_ERR ]]; then
+        rm -f "$RUN_TMP_ERR"
+    fi
+    if [[ ${RUN_MOUNTED:-0} -eq 1 && -n ${RUN_DEV:-} ]]; then
+        sync || true
+        udisksctl unmount -b "$RUN_DEV" --no-user-interaction >/dev/null 2>&1 || true
+        RUN_MOUNTED=0
+    fi
+    rm -f "$STATE_RUNNING" "$STATE_DIR/.mount-err"
+    signal_waybar
+}
+
+cmd_run() {
+    local trigger=""
+    while [[ $# -gt 0 ]]; do
+        case $1 in
+            --trigger)
+                [[ $# -ge 2 ]] || { usage; return 2; }
+                trigger=$2
+                shift 2
+                ;;
+            --trigger=*)
+                trigger=${1#--trigger=}
+                shift
+                ;;
+            *)
+                usage
+                return 2
+                ;;
+        esac
+    done
+    case $trigger in
+        plug|timer|now|setup) ;;
+        *)
+            usage
+            return 2
+            ;;
+    esac
+
+    local cfg_rc=0
+    load_config || cfg_rc=$?
+    if (( cfg_rc != 0 )); then
+        if [[ $trigger == plug || $trigger == timer ]]; then
+            if (( cfg_rc == 2 )); then
+                log_msg "ignoring invalid config: $CONFIG_ERROR"
+            fi
+            return 0
+        fi
+        if (( cfg_rc == 1 )); then
+            log_msg "not configured (run: case-os backup setup)"
+        else
+            log_msg "configuration error: $CONFIG_ERROR"
+        fi
+        return 1
+    fi
+
+    local dev now last_s
+    dev="/dev/disk/by-uuid/$FS_UUID"
+    now=$(date +%s)
+    last_s=$(read_ts "$STATE_LAST_SUCCESS")
+    case $trigger in
+        plug)
+            if [[ -n $last_s ]] && (( now - last_s <= 6 * 3600 )); then
+                log_msg "plug: last backup was $(( (now - last_s) / 60 )) min ago (< 6 h), skipping"
+                return 0
+            fi
+            if [[ ! -e $dev ]]; then
+                log_msg "plug: backup drive not connected, skipping"
+                return 0
+            fi
+            ;;
+        timer)
+            if [[ ! -e $dev ]]; then
+                log_msg "timer: backup drive not connected, skipping"
+                return 0
+            fi
+            if [[ -n $last_s ]] && (( now - last_s <= 24 * 3600 )); then
+                log_msg "timer: last backup was $(( (now - last_s) / 3600 )) h ago (< 24 h), skipping"
+                return 0
+            fi
+            ;;
+        now|setup)
+            if [[ ! -e $dev ]]; then
+                log_msg "Backup drive not connected ($dev)"
+                notify -u critical -i drive-removable-media-symbolic "Backup drive not connected" "Plug in the drive and try again."
+                return 1
+            fi
+            ;;
+    esac
+
+    if battery_low; then
+        log_msg "battery below 20% and no mains/USB power, skipping"
+        if [[ $trigger == now || $trigger == setup ]]; then
+            notify -i battery-caution-symbolic "Backup skipped" "Battery is below 20% and not on power."
+        fi
+        return 0
+    fi
+
+    local runtime_dir=${XDG_RUNTIME_DIR:-/tmp}
+    mkdir -p "$runtime_dir" 2>/dev/null || true
+    local lockfile="$runtime_dir/case-os-backup.lock"
+    exec 9>"$lockfile" || { log_msg "cannot open lock file $lockfile"; return 1; }
+    if ! flock -n 9; then
+        log_msg "another backup is already running, skipping"
+        return 0
+    fi
+
+    mkdir -p "$STATE_DIR"
+    printf '%s\n' "$$" > "$STATE_RUNNING"
+    RUN_TMP_ERR=""
+    RUN_MOUNTED=0
+    RUN_DEV=$dev
+    trap cleanup_run EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    signal_waybar
+
+    local mp already_mounted=0
+    mp=$(get_mountpoint "$dev" || true)
+    if [[ -n $mp ]]; then
+        already_mounted=1
+    else
+        if ! udisksctl mount -b "$dev" --no-user-interaction >/dev/null 2>"$STATE_DIR/.mount-err"; then
+            local mount_err
+            mount_err=$(last_nonempty_line "$STATE_DIR/.mount-err")
+            rm -f "$STATE_DIR/.mount-err"
+            fail_run "${mount_err:-could not mount $dev}"
+        fi
+        mp=$(get_mountpoint "$dev" || true)
+        if [[ -z $mp ]]; then
+            fail_run "mounted $dev but could not determine its mountpoint"
+        fi
+        RUN_MOUNTED=1
+    fi
+
+    local repo="$mp/$REPO_SUBDIR"
+    local pw_cmd
+    pw_cmd=$(password_command)
+    local host
+    host=$(hostname)
+
+    local -a backup_args=(backup "$HOME" --one-file-system --exclude-caches --exclude-file "$EXCLUDES_FILE")
+    if [[ -f $USER_EXCLUDES ]]; then
+        backup_args+=(--exclude-file "$USER_EXCLUDES")
+    fi
+    backup_args+=(--exclude "$HOME/Backups" --tag case-os --host "$host")
+    if [[ ! -t 1 ]]; then
+        backup_args+=(--quiet)
+    fi
+    run_step "restic backup" env RESTIC_REPOSITORY="$repo" RESTIC_PASSWORD_COMMAND="$pw_cmd" restic "${backup_args[@]}" ||
+        fail_run "${STEP_ERROR:-restic backup failed}"
+
+    local -a forget_args=(forget --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --host "$host")
+    local did_prune=0
+    if should_prune; then
+        forget_args+=(--prune)
+        did_prune=1
+    fi
+    run_step "restic forget" env RESTIC_REPOSITORY="$repo" RESTIC_PASSWORD_COMMAND="$pw_cmd" restic "${forget_args[@]}" ||
+        fail_run "${STEP_ERROR:-restic forget failed}"
+    if (( did_prune )); then
+        write_ts "$STATE_LAST_PRUNE"
+    fi
+
+    if should_check; then
+        run_step "restic check" env RESTIC_REPOSITORY="$repo" RESTIC_PASSWORD_COMMAND="$pw_cmd" restic check --read-data-subset=1/12 ||
+            fail_run "${STEP_ERROR:-restic check failed}"
+        write_ts "$STATE_LAST_CHECK"
+    fi
+
+    local snap_json snapshots
+    snap_json=$(RESTIC_REPOSITORY="$repo" RESTIC_PASSWORD_COMMAND="$pw_cmd" restic snapshots --json --host "$host" 2>/dev/null || true)
+    snapshots=$(python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    data = []
+print(len(data) if isinstance(data, list) else 0)
+' <<<"$snap_json" 2>/dev/null || printf '0')
+
+    if (( RUN_MOUNTED )); then
+        sync || true
+        udisksctl unmount -b "$dev" --no-user-interaction >/dev/null 2>&1 || true
+        RUN_MOUNTED=0
+    fi
+
+    write_ts "$STATE_LAST_SUCCESS"
+    rm -f "$STATE_LAST_ERROR"
+    if (( already_mounted )); then
+        notify_done "$snapshots" "drive left mounted"
+    else
+        notify_done "$snapshots" "safe to unplug"
+    fi
+    log_msg "backup done: $snapshots snapshots"
+    return 0
+}
+
+store_secret() {
+    local uuid=$1 password=$2
+    if ! command -v secret-tool >/dev/null 2>&1; then
+        printf 'secret-tool is not installed; cannot store the backup password in the Secret Service.\n' >&2
+        return 1
+    fi
+    if ! printf '%s' "$password" | secret-tool store --label "case-os backup ($HOST_SHORT)" service case-os-backup fs-uuid "$uuid"; then
+        printf 'secret-tool could not store the password: is the Secret Service (oo7-daemon) running and the keyring unlocked?\n' >&2
+        return 1
+    fi
+}
+
+SETUP_DEV=""
+SETUP_MOUNTED=0
+cleanup_setup() {
+    if [[ ${SETUP_MOUNTED:-0} -eq 1 && -n ${SETUP_DEV:-} ]]; then
+        sync || true
+        udisksctl unmount -b "$SETUP_DEV" --no-user-interaction >/dev/null 2>&1 || true
+        SETUP_MOUNTED=0
+    fi
+}
+
+cmd_setup() {
+    local conf_dir="$CONFIG_DIR"
+    local lsblk_json
+    if ! lsblk_json=$(lsblk -J -p -o NAME,PATH,TYPE,RM,HOTPLUG,TRAN,FSTYPE,UUID,LABEL,SIZE,MOUNTPOINTS,MODEL); then
+        printf 'Could not list block devices with lsblk.\n' >&2
+        return 1
+    fi
+
+    local device_info
+    device_info=$(python3 -c '
+import json, sys
+
+def truthy(v):
+    if isinstance(v, bool):
+        return v
+    if isinstance(v, (int, float)):
+        return v == 1
+    if isinstance(v, str):
+        return v.strip().lower() in ("1", "true", "yes")
+    return False
+
+def usable(node):
+    fs = (node.get("fstype") or "").strip()
+    if not fs or fs in ("swap", "crypto_LUKS", "LVM2_member"):
+        return False
+    return bool((node.get("uuid") or "").strip())
+
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+
+def walk(node, disk):
+    if node.get("type") == "disk":
+        disk = node
+    if disk is not None:
+        is_usb = (disk.get("tran") == "usb" or truthy(disk.get("rm")) or truthy(disk.get("hotplug")))
+        if is_usb and usable(node):
+            label = (node.get("label") or "").strip() or "no label"
+            fs = (node.get("fstype") or "").strip()
+            size = (node.get("size") or "").strip()
+            path = (node.get("path") or node.get("name") or "").strip()
+            model = (disk.get("model") or node.get("model") or "").strip()
+            uid = (node.get("uuid") or "").strip()
+            print(f"{label} ({fs}, {size}) \u2014 {model} \u2014 {path}\t{uid}\t{path}")
+    for child in node.get("children") or []:
+        walk(child, disk)
+
+for dev in data.get("blockdevices") or []:
+    walk(dev, None)
+' <<<"$lsblk_json") || {
+        printf 'Could not parse the lsblk output.\n' >&2
+        return 1
+    }
+
+    local -a displays=() uuids=() paths=()
+    local disp uid path
+    while IFS=$'\t' read -r disp uid path; do
+        [[ -n $disp ]] || continue
+        displays+=("$disp")
+        uuids+=("$uid")
+        paths+=("$path")
+    done <<<"$device_info"
+
+    if [[ ${#displays[@]} -eq 0 ]]; then
+        cat >&2 <<'EOF'
+No USB drive with a usable filesystem was found.
+
+Plug in a USB drive and run this again. To prepare an empty drive, partition it and
+make an ext4 (or exFAT) filesystem with a label, for example (this ERASES the drive;
+check the device name first with lsblk):
+
+  sudo parted /dev/sdX mklabel gpt mkpart backup ext4 0% 100%
+  sudo mkfs.ext4 -L backup /dev/sdX1
+EOF
+        return 1
+    fi
+
+    local idx=""
+    if [[ -n ${WAYLAND_DISPLAY:-} ]]; then
+        if ! idx=$(printf '%s\n' "${displays[@]}" | /usr/libexec/case-os/menu --index "Backup drive"); then
+            printf 'Cancelled.\n' >&2
+            return 0
+        fi
+        if [[ ! $idx =~ ^[0-9]+$ ]] || (( idx >= ${#displays[@]} )); then
+            printf 'Invalid selection.\n' >&2
+            return 1
+        fi
+    else
+        printf 'Available USB drives:\n'
+        local i
+        for i in "${!displays[@]}"; do
+            printf '  %d) %s\n' "$((i + 1))" "${displays[$i]}"
+        done
+        local choice=""
+        printf 'Select the backup drive [1-%d]: ' "${#displays[@]}"
+        if ! IFS= read -r choice; then
+            printf '\nCancelled.\n' >&2
+            return 0
+        fi
+        if [[ ! $choice =~ ^[0-9]+$ ]] || (( choice < 1 || choice > ${#displays[@]} )); then
+            printf 'Invalid selection.\n' >&2
+            return 1
+        fi
+        idx=$((choice - 1))
+    fi
+    local dev=${paths[$idx]} uuid=${uuids[$idx]}
+
+    SETUP_DEV=$dev
+    SETUP_MOUNTED=0
+    trap cleanup_setup EXIT
+
+    local mountpoint
+    mountpoint=$(get_mountpoint "$dev" || true)
+    if [[ -z $mountpoint ]]; then
+        if ! udisksctl mount -b "$dev" --no-user-interaction >/dev/null; then
+            printf 'Could not mount %s.\n' "$dev" >&2
+            return 1
+        fi
+        SETUP_MOUNTED=1
+        mountpoint=$(get_mountpoint "$dev" || true)
+        if [[ -z $mountpoint ]]; then
+            printf 'Mounted %s but could not determine its mountpoint.\n' "$dev" >&2
+            return 1
+        fi
+    fi
+    printf 'Using %s mounted at %s\n' "$dev" "$mountpoint"
+
+    local subdir="case-os-backup/$HOST_SHORT"
+    local repo="$mountpoint/$subdir"
+    local password="" pw_cmd
+    pw_cmd="secret-tool lookup service case-os-backup fs-uuid $uuid"
+
+    if [[ -f $repo/config ]]; then
+        printf 'A backup repository already exists at %s.\n' "$repo"
+        local answer=""
+        printf 'Reuse it? [Y/n] '
+        if ! IFS= read -r answer; then
+            printf '\nCancelled.\n' >&2
+            return 0
+        fi
+        answer=${answer,,}
+        if [[ $answer == n || $answer == no ]]; then
+            printf 'Leaving the existing repository untouched.\n' >&2
+            return 1
+        fi
+        printf 'Repository password: '
+        if ! IFS= read -r -s password; then
+            printf '\nCancelled.\n' >&2
+            return 0
+        fi
+        printf '\n'
+        if [[ -z $password ]]; then
+            printf 'The password cannot be empty.\n' >&2
+            return 1
+        fi
+        store_secret "$uuid" "$password" || return 1
+        if ! RESTIC_REPOSITORY="$repo" RESTIC_PASSWORD_COMMAND="$pw_cmd" restic cat config >/dev/null 2>&1; then
+            secret-tool clear service case-os-backup fs-uuid "$uuid" >/dev/null 2>&1 || true
+            printf 'That password did not open the repository.\n' >&2
+            return 1
+        fi
+    else
+        password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')
+        if [[ -z $password ]]; then
+            printf 'Could not generate a password.\n' >&2
+            return 1
+        fi
+        store_secret "$uuid" "$password" || return 1
+        mkdir -p "$repo"
+        if ! RESTIC_REPOSITORY="$repo" RESTIC_PASSWORD_COMMAND="$pw_cmd" restic init; then
+            printf 'restic init failed for %s.\n' "$repo" >&2
+            return 1
+        fi
+    fi
+
+    printf '\nBackup password (shown once, keep a copy somewhere safe):\n\n    %s\n\n' "$password"
+    printf 'If you lose it and have no 1Password copy, the backup is unreadable.\n'
+    printf 'Press Enter when you have saved it... '
+    if ! IFS= read -r _; then
+        printf '\n'
+    fi
+
+    if command -v op >/dev/null 2>&1; then
+        if op whoami >/dev/null 2>&1; then
+            printf 'Save it to 1Password too? [y/N] '
+            local save_op=""
+            if ! IFS= read -r save_op; then
+                printf '\n'
+            fi
+            save_op=${save_op,,}
+            if [[ $save_op == y || $save_op == yes ]]; then
+                if printf '%s' "$password" | python3 -c '
+import json, sys
+password = sys.stdin.read()
+host = sys.argv[1]
+print(json.dumps({
+    "title": f"case-os backup ({host})",
+    "category": "PASSWORD",
+    "fields": [
+        {
+            "id": "password",
+            "type": "CONCEALED",
+            "purpose": "PASSWORD",
+            "label": "password",
+            "value": password,
+        }
+    ],
+}))
+' "$HOST_SHORT" | op item create - >/dev/null; then
+                    printf 'Saved to 1Password.\n'
+                else
+                    printf 'Saving to 1Password failed; the password is still in the Secret Service.\n' >&2
+                fi
+            fi
+        else
+            printf '1Password CLI is not signed in (op whoami failed); skipping the 1Password copy.\n'
+        fi
+    else
+        printf '1Password CLI (op) not found; skipping the 1Password copy.\n'
+    fi
+
+    mkdir -p "$conf_dir"
+    (
+        umask 077
+        printf 'FS_UUID=%s\nREPO_SUBDIR=%s\n' "$uuid" "$subdir" > "$CONFIG_FILE"
+    )
+    chmod 0600 "$CONFIG_FILE"
+
+    local unitdir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+    local escaped
+    escaped=$(systemd-escape --path --suffix=device "/dev/disk/by-uuid/$uuid")
+    rm -f "$unitdir"/dev-disk-by*.device.wants/case-os-backup-plug.service
+    mkdir -p "$unitdir/$escaped.wants"
+    ln -sf /usr/lib/systemd/user/case-os-backup-plug.service "$unitdir/$escaped.wants/case-os-backup-plug.service"
+    systemctl --user daemon-reload >/dev/null 2>&1 || true
+
+    cleanup_setup
+    local run_rc=0
+    "$0" run --trigger setup || run_rc=$?
+
+    cleanup_setup
+    trap - EXIT
+
+    cat <<EOF
+
+Restore: run 'case-os backup browse' to browse snapshots in yazi and copy files back to your
+home directory, or use 'restic restore latest --target ~/restore --include ~/Documents'.
+The repository password is in the Secret Service (and in 1Password if you saved a copy).
+EOF
+    return "$run_rc"
+}
+
+cmd_status() {
+    local cfg_rc=0
+    load_config || cfg_rc=$?
+    if (( cfg_rc == 1 )); then
+        printf 'Backup: not configured (run: case-os backup setup)\n'
+        return 0
+    elif (( cfg_rc != 0 )); then
+        printf 'Backup: configuration error: %s\n' "$CONFIG_ERROR"
+        return 0
+    fi
+    local dev
+    dev="/dev/disk/by-uuid/$FS_UUID"
+    printf 'Backup: configured (drive UUID %s, repository %s)\n' "$FS_UUID" "$REPO_SUBDIR"
+    local now last_s
+    now=$(date +%s)
+    last_s=$(read_ts "$STATE_LAST_SUCCESS")
+    if [[ -n $last_s ]]; then
+        local age=$((now - last_s))
+        (( age < 0 )) && age=0
+        printf 'Last success: %s (%s ago)\n' "$(format_local_time "$last_s")" "$(format_age "$age")"
+    else
+        printf 'Last success: never\n'
+    fi
+    if [[ -f $STATE_LAST_ERROR ]]; then
+        local last_err=""
+        IFS= read -r last_err < "$STATE_LAST_ERROR" || true
+        printf 'Last error: %s\n' "${last_err:-unknown}"
+    else
+        printf 'Last error: none\n'
+    fi
+    if [[ ! -e $dev ]]; then
+        printf 'Drive: not connected\n'
+        return 0
+    fi
+    printf 'Drive: connected (%s)\n' "$dev"
+    local mp mounted_here=0
+    mp=$(get_mountpoint "$dev" || true)
+    if [[ -z $mp ]]; then
+        if ! udisksctl mount -b "$dev" --no-user-interaction >/dev/null 2>&1; then
+            printf 'Repository: could not mount the drive\n'
+            return 0
+        fi
+        mounted_here=1
+        mp=$(get_mountpoint "$dev" || true)
+        if [[ -z $mp ]]; then
+            printf 'Repository: could not determine the mountpoint\n'
+            sync || true
+            udisksctl unmount -b "$dev" --no-user-interaction >/dev/null 2>&1 || true
+            return 0
+        fi
+    fi
+    local repo="$mp/$REPO_SUBDIR"
+    local pw_cmd
+    pw_cmd=$(password_command)
+    local host
+    host=$(hostname)
+    if [[ ! -d $repo ]]; then
+        printf 'Repository: not found at %s\n' "$repo"
+    else
+        local snap_json snapshots stats_json stats_out total_size human
+        snap_json=$(RESTIC_REPOSITORY="$repo" RESTIC_PASSWORD_COMMAND="$pw_cmd" restic snapshots --json --host "$host" 2>/dev/null || true)
+        snapshots=$(python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    data = []
+print(len(data) if isinstance(data, list) else 0)
+' <<<"$snap_json" 2>/dev/null || printf '?')
+        stats_json=$(RESTIC_REPOSITORY="$repo" RESTIC_PASSWORD_COMMAND="$pw_cmd" restic stats --mode raw-data --json 2>/dev/null || true)
+        stats_out=$(python3 -c '
+import json, sys
+
+def human(n):
+    if n < 1024:
+        return f"{n} B"
+    if n < 1024 ** 2:
+        return f"{n / 1024:.1f} KiB"
+    if n < 1024 ** 3:
+        return f"{n / 1024 ** 2:.1f} MiB"
+    return f"{n / 1024 ** 3:.2f} GiB"
+
+try:
+    data = json.load(sys.stdin)
+    size = int(data.get("total_size", 0))
+except Exception:
+    print("? ?")
+    sys.exit(0)
+print(size, human(size))
+' <<<"$stats_json" 2>/dev/null || printf '? ?')
+        total_size=${stats_out%% *}
+        human=${stats_out#* }
+        printf 'Snapshots: %s\n' "${snapshots:-?}"
+        printf 'Repository size: %s (%s bytes)\n' "${human:-?}" "${total_size:-?}"
+    fi
+    if (( mounted_here )); then
+        sync || true
+        udisksctl unmount -b "$dev" --no-user-interaction >/dev/null 2>&1 || true
+    fi
+    return 0
+}
+
+MOUNTPID=""
+BROWSEDEV=""
+BROWSEMOUNTED=0
+BDIR=""
+cleanup_browse() {
+    if [[ -n ${MOUNTPID:-} ]]; then
+        kill "$MOUNTPID" 2>/dev/null || true
+        wait "$MOUNTPID" 2>/dev/null || true
+        MOUNTPID=""
+    fi
+    if [[ -n ${BDIR:-} ]] && mountpoint -q "$BDIR" 2>/dev/null; then
+        fusermount3 -u "$BDIR" 2>/dev/null || true
+    fi
+    if [[ ${BROWSEMOUNTED:-0} -eq 1 && -n ${BROWSEDEV:-} ]]; then
+        sync || true
+        udisksctl unmount -b "$BROWSEDEV" --no-user-interaction >/dev/null 2>&1 || true
+        BROWSEMOUNTED=0
+    fi
+}
+
+cmd_browse() {
+    local cfg_rc=0
+    load_config || cfg_rc=$?
+    if (( cfg_rc == 1 )); then
+        log_msg "not configured (run: case-os backup setup)"
+        return 1
+    elif (( cfg_rc != 0 )); then
+        log_msg "configuration error: $CONFIG_ERROR"
+        return 1
+    fi
+    local dev
+    dev="/dev/disk/by-uuid/$FS_UUID"
+    if [[ ! -e $dev ]]; then
+        log_msg "Backup drive not connected"
+        return 1
+    fi
+    local mp browse_mounted=0
+    mp=$(get_mountpoint "$dev" || true)
+    if [[ -z $mp ]]; then
+        if ! udisksctl mount -b "$dev" --no-user-interaction >/dev/null 2>&1; then
+            log_msg "could not mount $dev"
+            return 1
+        fi
+        browse_mounted=1
+        mp=$(get_mountpoint "$dev" || true)
+        if [[ -z $mp ]]; then
+            sync || true
+            udisksctl unmount -b "$dev" --no-user-interaction >/dev/null 2>&1 || true
+            log_msg "could not determine the mountpoint"
+            return 1
+        fi
+    fi
+    BROWSEDEV=$dev
+    BROWSEMOUNTED=$browse_mounted
+    BDIR="$HOME/Backups"
+    MOUNTPID=""
+    trap cleanup_browse EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    trap 'exit 129' HUP
+
+    local repo="$mp/$REPO_SUBDIR"
+    local pw_cmd
+    pw_cmd=$(password_command)
+    mkdir -p "$BDIR"
+    RESTIC_REPOSITORY="$repo" RESTIC_PASSWORD_COMMAND="$pw_cmd" restic mount "$BDIR" >/dev/null 2>&1 &
+    MOUNTPID=$!
+    local i
+    for (( i = 0; i < 60; i++ )); do
+        [[ -d $BDIR/snapshots ]] && break
+        if ! kill -0 "$MOUNTPID" 2>/dev/null; then
+            break
+        fi
+        sleep 0.5
+    done
+    if [[ ! -d $BDIR/snapshots ]]; then
+        cleanup_browse
+        trap - EXIT INT TERM HUP
+        log_msg "restic mount did not start (repository, password or FUSE problem)"
+        return 1
+    fi
+    printf 'Copy files out with yazi: select them, press y to copy, then go to your home directory and press p to paste.\n'
+    yazi "$BDIR/snapshots/latest" || true
+    cleanup_browse
+    trap - EXIT INT TERM HUP
+    return 0
+}
+
+cmd_bar() {
+    local cfg_rc=0
+    load_config >/dev/null 2>&1 || cfg_rc=$?
+    if (( cfg_rc != 0 )); then
+        return 0
+    fi
+    local now dev
+    now=$(date +%s)
+    dev="/dev/disk/by-uuid/$FS_UUID"
+    local last_s
+    last_s=$(read_ts "$STATE_LAST_SUCCESS")
+    local state_running=0 error_newer=0 stale=0
+    if [[ -f $STATE_RUNNING ]]; then
+        local pid=""
+        IFS= read -r pid < "$STATE_RUNNING" || true
+        if [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+            state_running=1
+        fi
+    fi
+    if [[ -f $STATE_LAST_ERROR ]]; then
+        local err_mtime
+        err_mtime=$(stat -c %Y "$STATE_LAST_ERROR" 2>/dev/null || printf '0')
+        if [[ -z $last_s ]] || (( err_mtime > last_s )); then
+            error_newer=1
+        fi
+    fi
+    if [[ -z $last_s ]] || (( now - last_s > 7 * 86400 )); then
+        stale=1
+    fi
+    local class icon
+    if (( state_running )); then
+        class=running
+        icon='󰑮'
+    elif (( error_newer )); then
+        class=error
+        icon='󰁯'
+    elif (( stale )); then
+        class=stale
+        icon='󰁯'
+    else
+        class=ok
+        icon='󰁯'
+    fi
+    local last_line drive_line tooltip
+    if [[ -n $last_s ]]; then
+        local age=$((now - last_s))
+        (( age < 0 )) && age=0
+        last_line="Last backup: $(format_local_time "$last_s") ($(format_age "$age") ago)"
+    else
+        last_line="Last backup: never"
+    fi
+    if [[ -e $dev ]]; then
+        drive_line="Drive: connected"
+    else
+        drive_line="Drive: not connected"
+    fi
+    tooltip="$last_line"$'\n'"$drive_line"
+    if [[ -f $STATE_LAST_ERROR ]]; then
+        local err_line=""
+        IFS= read -r err_line < "$STATE_LAST_ERROR" || true
+        tooltip+=$'\n'"Last error: ${err_line:-unknown}"
+    fi
+    python3 -c 'import json, sys; print(json.dumps({"text": sys.argv[1], "tooltip": sys.argv[2], "class": sys.argv[3]}, ensure_ascii=False))' "$icon" "$tooltip" "$class"
+}
+
+main() {
+    local cmd=${1:-}
+    case $cmd in
+        setup) cmd_setup ;;
+        run)
+            shift
+            cmd_run "$@"
+            ;;
+        now)
+            cmd_run --trigger now
+            ;;
+        status) cmd_status ;;
+        browse) cmd_browse ;;
+        bar) cmd_bar ;;
+        -h|--help|"")
+            usage
+            return 2
+            ;;
+        *)
+            log_msg "unknown command: $cmd"
+            usage
+            return 2
+            ;;
+    esac
+}
+
+main "$@"

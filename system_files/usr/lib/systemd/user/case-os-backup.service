@@ -1,0 +1,11 @@
+# Hourly check from case-os-backup.timer; the script runs only when the drive is present and the
+# last backup is more than 24 hours old.
+[Unit]
+Description=case-os restic backup to USB drive (hourly check)
+ConditionPathExists=%h/.config/case-os/backup.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/case-os/backup run --trigger timer
+Nice=10
+IOSchedulingClass=idle

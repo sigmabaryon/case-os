@@ -23,6 +23,7 @@
   ],
   "modules-right": [
     "custom/agent-usage",
+    "custom/backup",
     "custom/notification",
     "group/system"
   ],
@@ -214,6 +215,16 @@
     "signal": 9,
     "format": "{}",
     "on-click": "/usr/libexec/case-os/agent-usage --refresh; pkill -RTMIN+9 waybar"
+  },
+  // USB restic backup state; prints nothing until `case-os backup setup` has written the config,
+  // so the module hides itself.
+  "custom/backup": {
+    "exec": "/usr/libexec/case-os/backup bar",
+    "return-type": "json",
+    "interval": 60,
+    "signal": 10,
+    "format": "{}",
+    "on-click": "ghostty --class=org.case_os.popup --title=Backup --wait-after-command=true -e case-os backup status"
   },
   // swaync prints the count as text, "0" included; this shows the count only when there is one.
   // Left click toggles the panel, right click toggles do-not-disturb.

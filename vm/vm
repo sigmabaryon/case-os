@@ -11,6 +11,8 @@
 #   vm/vm type TEXT    type TEXT and Enter into the VM (lower-case letters, digits, '-')
 #   vm/vm key KEYS     send one key or chord in QEMU's names, e.g. ret, alt-ret, ctrl-alt-f2
 #   vm/vm serial LINE  send LINE and Enter to the guest's serial console (log: .build/vm/serial-run.log)
+#   vm/vm usb-plug [SIZE]  add .build/vm/usb.img (default 4G) as a removable USB stick
+#   vm/vm usb-unplug       remove the virtual USB stick from the running VM
 #   VM_RES=WIDTHxHEIGHT vm/vm start [vnc|window] sets the virtual display's preferred mode, e.g. VM_RES=3840x2160.
 #   VM_NVME=1 vm/vm start [vnc|window] attaches a 1 GiB NVMe device (serial case-os-vm-nvme) for testing smartd.
 set -euo pipefail
@@ -58,5 +60,10 @@ type)       text=$2
             done
             echo "sendkey ret" | monitor ;;
 serial)     printf '%s\n' "$2" | docker exec -i "$name" socat - UNIX-CONNECT:/state/serial.sock >/dev/null ;;
-*)          sed -n '2,14p' "$0"; exit 2 ;;
+usb-plug)   [[ -e $state/usb.img ]] || truncate -s "${2:-4G}" "$state/usb.img"
+            printf '%s\n' \
+                'drive_add 0 if=none,id=usbstick,format=raw,file=/state/usb.img' \
+                'device_add usb-storage,drive=usbstick,id=usbstick,removable=on,bus=xhci.0' | monitor ;;
+usb-unplug) printf '%s\n' 'device_del usbstick' 'drive_del usbstick' | monitor ;;
+*)          sed -n '2,16p' "$0"; exit 2 ;;
 esac

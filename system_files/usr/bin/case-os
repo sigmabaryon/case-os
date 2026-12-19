@@ -9,6 +9,8 @@
 #   case-os tailscale-operator [user]  let a user run tailscale without sudo (per tailscale account)
 #   case-os remote-host enable <user>|disable|status  Sunshine remote-desktop host (off by default)
 #   case-os battery-limit on|off|toggle|status  battery charge limit at about 80% (off by default)
+#   case-os backup setup|now|status|browse   USB restic backup of your home directory
+#   case-os notify-summary     Summarize recent notifications in one notification (on demand only)
 set -euo pipefail
 
 usage() {
@@ -25,6 +27,8 @@ Commands:
   tailscale-operator [user]  Let a user (default: you) run tailscale without sudo, on the selected account
   remote-host enable <user>|disable|status   Make this machine a Sunshine remote-desktop host (off by default)
   battery-limit on|off|toggle|status  Battery charge limit at about 80% (off by default)
+  backup setup|now|status|browse   USB restic backup of your home directory
+  notify-summary     Summarize recent notifications in one notification (on demand only)
 EOF
 }
 
@@ -294,6 +298,8 @@ case "${1:-}" in
     tailscale-operator) shift; cmd_tailscale_operator "$@" ;;
     remote-host) shift; cmd_remote_host "$@" ;;
     battery-limit) shift; cmd_battery_limit "$@" ;;
+    backup) shift; exec /usr/libexec/case-os/backup "$@" ;;
+    notify-summary) shift; exec /usr/libexec/case-os/notify-summary "$@" ;;
     doctor)   shift; cmd_doctor "$@" ;;
     -h|--help|"") usage ;;
     *) echo "case-os: unknown command: $1" >&2; usage >&2; exit 2 ;;

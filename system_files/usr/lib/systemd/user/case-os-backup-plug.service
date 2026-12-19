@@ -1,0 +1,11 @@
+# Started when the backup USB drive appears. The .wants link under the device unit's directory
+# (~/.config/systemd/user/dev-disk-by\x2duuid-<uuid>.device.wants/) is made by `case-os backup setup`.
+[Unit]
+Description=case-os restic backup to USB drive when plugged in
+ConditionPathExists=%h/.config/case-os/backup.conf
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/case-os/backup run --trigger plug
+Nice=10
+IOSchedulingClass=idle

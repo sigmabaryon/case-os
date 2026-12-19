@@ -25,7 +25,7 @@ tooltip label {
   padding: 2px 4px;
 }
 
-#workspaces, #layout, #window, #clock, #system, #custom-logo, #custom-notification, #custom-calendar, #custom-agent-usage {
+#workspaces, #layout, #window, #clock, #system, #custom-logo, #custom-notification, #custom-calendar, #custom-agent-usage, #custom-backup {
   background: @bg_dark_alpha;
   border: 1px solid @border_subtle;
   border-radius: 8px;
@@ -153,6 +153,15 @@ tooltip label {
 #custom-agent-usage.warning { color: @yellow; }
 #custom-agent-usage.critical { color: @red; }
 
+#custom-backup {
+  color: @fg_white;
+  padding: 0 12px;
+}
+
+#custom-backup.stale { color: @warning; }
+#custom-backup.error { color: @error; }
+#custom-backup.running { color: @accent; }
+
 /* tray and power moved into the system pill's drawer, so they no longer get a pill background */
 #custom-power {
   color: @bright_red;
@@ -166,7 +175,7 @@ tooltip label {
   padding: 0 6px;
 }
 
-#custom-notification:hover, #clock:hover, #custom-calendar:hover, #custom-agent-usage:hover {
+#custom-notification:hover, #clock:hover, #custom-calendar:hover, #custom-agent-usage:hover, #custom-backup:hover {
   background: @bg_surface;
 }
 

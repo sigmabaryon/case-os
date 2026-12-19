@@ -26,11 +26,12 @@ dnf5 remove -y sway sway-config-fedora sway-systemd grimshot sddm sddm-wayland-s
 # gtklock replaces swaylock.
 dnf5 remove -y firefox firefox-langpacks dunst rofi rofi-themes pavucontrol blueman swaylock
 
-### Default command-line tools. bat, btop, duf, eza, fd-find, fzf, gh, jq, lazygit, ripgrep and
-# zoxide from Fedora, plus starship and yazi from Containerfile stages, ship in the image, so they
-# update with it. The dotfiles turn the same tools off in mise on case-os and bring their configs;
-# agent CLIs, language toolchains and language servers stay in mise. git-delta is not added because
-# the dotfiles do not use it.
+### Default command-line tools. bat, btop, duf, eza, fd-find, fzf, gh, jq, lazygit, restic, ripgrep
+# and zoxide from Fedora, plus starship and yazi from Containerfile stages, ship in the image, so
+# they update with it. The dotfiles turn the same tools off in mise on case-os and bring their
+# configs; agent CLIs, language toolchains and language servers stay in mise. git-delta is not
+# added because the dotfiles do not use it. fuse3 is already in the base image, which `restic mount`
+# in `case-os backup browse` uses.
 dnf5 install -y --setopt=install_weak_deps=False \
     mango \
     greetd greetd-selinux \
@@ -39,7 +40,7 @@ dnf5 install -y --setopt=install_weak_deps=False \
     adw-gtk3-theme NetworkManager-tui playerctl libva-utils \
     ddcutil \
     file ffmpeg-free 7zip jq poppler-utils fd-find ripgrep fzf zoxide ImageMagick wl-clipboard \
-    bat btop duf eza gh lazygit \
+    bat btop duf eza gh lazygit restic \
     ibm-plex-sans-fonts ibm-plex-serif-fonts ibm-plex-mono-fonts \
     chezmoi \
     tailscale \
@@ -188,7 +189,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight /usr/libexec/case-os/wallpaper \
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
     /usr/libexec/case-os/runtime-pm /usr/libexec/case-os/zed-config /usr/libexec/case-os/zen-prefs /usr/libexec/case-os/brotab-mediator \
-    /usr/bin/case-os
+    /usr/libexec/case-os/backup /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css \
     /etc/profile.d/zz-case-os-shell.sh /etc/gitconfig
@@ -721,6 +722,8 @@ for f in /usr/libexec/case-os/user-setup.d/[0-9][0-9]-*; do
     bash -n "$f"
 done
 systemctl --global enable case-os-user-setup.service
+# Captures desktop notifications for on-demand summaries (case-os notify-summary).
+systemctl --global enable case-os-notify-capture.service
 for f in /usr/bin/mise /etc/mise/config.toml \
          /usr/lib/systemd/user/case-os-user-setup.service \
          /usr/libexec/case-os/user-setup /usr/lib/mise/.disable-self-update; do
@@ -856,6 +859,8 @@ systemctl --global enable vicinae.service
 # Seed or migrate ~/.config/ghostty/config.ghostty so image updates to /usr/share/case-os/ghostty/config
 # reach existing accounts (leaves edited files untouched).
 systemctl --global enable case-os-ghostty-config.service
+# Hourly check for the USB restic backup; it skips until `case-os backup setup` writes the config.
+systemctl --global enable case-os-backup.timer
 # grub2-tools' user timer marks the boot successful in /boot/grub2/grubenv two minutes into each
 # session. /boot is read-only on an image-based system, so it can only fail, every session.
 systemctl --global mask grub-boot-success.timer

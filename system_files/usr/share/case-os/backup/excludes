@@ -1,0 +1,25 @@
+# Generic restic exclude patterns for case-os USB backups.
+# restic expands environment variables in exclude files (os.ExpandEnv), so $HOME works for the
+# user's home directory; a literal ~ is not expanded by restic.
+
+# Caches and re-downloadable toolchain/container data
+$HOME/.cache
+$HOME/.local/share/Trash
+$HOME/.local/share/mise/installs
+$HOME/.local/share/mise/downloads
+$HOME/.local/share/mise/cache
+$HOME/.local/share/containers
+$HOME/.local/share/docker
+$HOME/.var/app/*/cache
+$HOME/.cargo/registry
+$HOME/.rustup/toolchains
+$HOME/go/pkg/mod
+$HOME/.npm/_cacache
+
+# The browse mountpoint (never back up the mounted repository itself)
+$HOME/Backups
+
+# Re-downloadable dependency and bytecode directories anywhere
+node_modules
+.venv
+__pycache__

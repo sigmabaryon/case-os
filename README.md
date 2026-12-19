@@ -17,7 +17,7 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Boot splash | Plymouth `two-step` (Fedora's own plugin), with a case-os theme generated at build time | The wave on the wallpaper's navy, a pixel ring while booting and a passphrase card in the login screen's style. See [Boot splash](#boot-splash). |
 | Bar, notifications, menus | `waybar` (in `/etc/xdg/waybar`), `swaync`, `swayosd` (`erikreider/swayosd` COPR), `vicinae` (`scottames/vicinae` COPR), `fuzzel`, `wlr-which-key` (v1.3.0, built in a Containerfile stage) | Pill-shaped modules with Nerd Font icons; a notification centre with do-not-disturb and media controls; `swayosd` (replacing `wob`) for volume, brightness and caps-lock OSD, with SwayOSD's own keycap icons for the lock keys and its volume and microphone names linked to Adwaita's symbolic icons, which its GResource lacks; Vicinae as the app launcher (see [Launcher](#launcher)); Vicinae also for clipboard history, the window list and the power, Wi-Fi, keybind and display pickers; `fuzzel` (replacing `rofi` and `wlogout`) for those pickers and the launcher while Vicinae's server is down; a layer-shell which-key popup (`$mod+d`). All Dark Modern HC, the dotfiles' palette. |
 | Bar widgets | `calinator` v0.2.8 (pinned release tarball in a Containerfile stage), `oo7-daemon` (Fedora's Secret Service, enabled for every user), `/usr/libexec/case-os/agent-usage` | The next meeting beside the clock, from Calinator's own `--bar` mode; Calinator opens in the Ghostty popup from the clock, the module or the launcher. Its reminder daemon is `calinator.service` in the image, tied to the graphical session and started by `calinator.path` once a calendar file exists, instead of the unit `calinator daemon --install` writes into the home directory. Agent quota (Claude Code, agy, OpenCode) and a notification count with a do-not-disturb state. See [Bar](#bar). |
-| Displays | `ddcutil` (Fedora), `wlr-randr` (in the base), `/usr/libexec/case-os/brightness`, `/usr/libexec/case-os/display` | Brightness keys and `$mod+d d b`/`B` act on the focused monitor: the laptop panel through its backlight, any other monitor over DDC/CI with `ddcutil` (its I2C bus found once with `ddcutil detect` and cached in `$XDG_RUNTIME_DIR`; a held key is coalesced into writes of the newest value only). Fedora's package loads `i2c-dev` and tags the buses `uaccess`, so there is no `i2c` group and no out-of-tree `ddcci` driver, which Secure Boot would refuse to load. `$mod+d d s` sets the focused monitor's scale (with a suggestion from its EDID size, about 110 logical PPI) and its place left of, right of or above the other monitor, by writing one `monitor_rule` per monitor, matched by make, model and serial, into `~/.config/mango/monitors.conf`, which MangoWC re-applies on hotplug and reloads on change. `kanshi` and `wdisplays` were declined: that file is the setting. |
+| Displays | `ddcutil` (Fedora), `wlr-randr` (in the base), `/usr/libexec/case-os/brightness`, `/usr/libexec/case-os/display` | Brightness keys and `$mod+d h d b`/`B` act on the focused monitor: the laptop panel through its backlight, any other monitor over DDC/CI with `ddcutil` (its I2C bus found once with `ddcutil detect` and cached in `$XDG_RUNTIME_DIR`; a held key is coalesced into writes of the newest value only). Fedora's package loads `i2c-dev` and tags the buses `uaccess`, so there is no `i2c` group and no out-of-tree `ddcci` driver, which Secure Boot would refuse to load. `$mod+d h d s` sets the focused monitor's scale (with a suggestion from its EDID size, about 110 logical PPI) and its place left of, right of or above the other monitor, by writing one `monitor_rule` per monitor, matched by make, model and serial, into `~/.config/mango/monitors.conf`, which MangoWC re-applies on hotplug and reloads on change. `kanshi` and `wdisplays` were declined: that file is the setting. |
 | Audio, network and Bluetooth | `wiremix`, `bluetui` (v0.8.3, pinned musl binary in a Containerfile stage), `nmtui`, `nm-applet`, `nm-connection-editor` | Keyboard TUIs in a floating Ghostty popup (`org.case_os.popup`) opened from the leader menu or bar icons. `pavucontrol` and `blueman` were removed (Waybar's native Bluetooth module replaces `blueman-applet`). |
 | Screenshots | `grim`, `slurp`, `swappy`, `/usr/libexec/case-os/color-picker` | Region, focused-window (via MangoWC IPC) and full-screen captures annotated in `swappy`, plus a zero-dependency colour picker (`slurp -p` + `grim` PPM + `wl-copy` + swatch notification) instead of `hyprpicker` so the Hyprland stack stays out of the image. |
 | Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, fuzzel, Vicinae, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The same palette generates bat, btop, eza, lazygit and ripgrep themes, plus the shell's colour variables (LS_COLORS, fzf, grep, jq, less, gh's glamour style), written to `/usr/share/case-os/` (btop's to `/usr/share/btop/themes/`), and git's colours in `/etc/gitconfig`, which also sets `init.defaultBranch = main`. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
@@ -26,7 +26,7 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Command-line tools | `bat`, `btop`, `duf`, `eza`, `fd-find`, `fzf`, `gh`, `jq`, `lazygit`, `ripgrep`, `zoxide` from Fedora; `starship` v1.28.0 as a pinned musl release in a Containerfile stage | The default tool set updates with the image (`duf` gives a clean, readable disk-free table on composefs/btrfs where raw `df -h` is noisy). `/etc/profile.d/zz-case-os-shell.sh` turns them on for an account without the dotfiles: starship's plain two-line prompt from `/usr/share/case-os/starship.toml` (unless `STARSHIP_CONFIG` or `~/.config/starship.toml` exists), a 100000-line timestamped history appended after every command, `zoxide init`, `fzf --bash` with `fd` as the search command and previews (bat for files, `eza --tree` for directories, the whole command for Ctrl-R with Ctrl-Y to copy), `eza` aliases for `ls`/`ll`/`la`/`lt`, the `lg`/`cm` aliases, `y` (yazi that leaves the shell where yazi was), mise activation when the account has mise, `EDITOR=zed --wait` in a graphical session when Zed is installed, and `bat` as `MANPAGER` (only when unset). The text the tools print for `eval` is cached in `~/.cache/case-os/bash/`, keyed on the binary and on a build-time stamp for `/usr` (ostree's mtimes are all 0), so a shell starts without running them. Their configs and colours are image defaults too — bat (theme and a cache built at image build time), eza, lazygit, ripgrep, yazi, readline (`inputrc`) and the shell's colour variables, all generated from the palette except yazi's config and the inputrc. Each is reached through an environment variable set only while the account has no file of its own, re-decided in every shell; lazygit layers the user's `config.yml` over the image's. The interactive part is bash and interactive only, skips its interactive part when `CASE_OS_SHELL=off`, and a user's own `~/.bashrc` wins. The agent CLIs, language toolchains and servers come from `/etc/mise/config.toml` and install per user at login (see [Per-user setup](#per-user-setup)); that file leaves out the tools the image ships. `starship` is not packaged in Fedora and the `atim/starship` COPR has failed every Fedora build since 1.19. `git-delta` was not added because nothing uses it. |
 | Homebrew | `ublue-os/brew`'s OCI image, pinned by digest (`latest.20261213`, Homebrew 5.0.8) | The tarball, `brew-setup.service` unpacking it to `/var/home/linuxbrew` owned by the first user on the first boot, `/etc/profile.d/brew.sh` (which puts brew after the system's directories in PATH, guarded by uid >= 1000 because Homebrew belongs to uid 1000 and SELinux denies the greeter's xdm_t executing it). ublue's `brew-update` and `brew-upgrade` timers are disabled; `case-os-update-user.timer` runs `brew update` and `brew upgrade` on AC and unmetered networks (see [Flatpak, Homebrew and mise](#flatpak-homebrew-and-mise)). The dotfiles' Brewfile needs a Homebrew, and only root can create `/home/linuxbrew` on this system. |
 | Apps | 1Password, Zed, Zen, Moonlight, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zed is a pinned release tarball in a Containerfile stage, installed at `/usr/lib/zed.app` with `/usr/bin/zed` and its desktop entry; it is not the Flatpak, whose sandbox hides mise's language servers on `PATH`. Updates come with image releases, never from Zed's own updater, since `/usr` is read-only. Settings, keymap and tasks are seeded once per user from `/usr/share/case-os/zed/` by `/usr/libexec/case-os/zed-config`, the theme is linked so it stays current, `auto_update` is off, and anything naming hosts (`ssh_connections`) is the user's own to add. Zen and Moonlight are installed from Flathub by `case-os-flatpaks.service`, which runs on the first boot with a network and again whenever an image update changes `/usr/share/case-os/flatpaks.txt` (its stamp is a copy of the list last installed); Zen is the default browser. Zen's prefs that case-os owns — hiding the container indicator (`zen.workspaces.hide-default-container-indicator` off) and keeping native-messaging hosts in the sandbox's own `~/.mozilla` (`widget.use-xdg-desktop-portal.native-messaging` 0) — are pinned in the profile's `user.js` at each login by `/usr/libexec/case-os/zen-prefs`; brotab (`bt`, from mise) drives Zen's tabs through a mediator that `/usr/libexec/case-os/brotab-mediator` vendors into Zen's sandbox, which needs the image's Zen override (`persistent=.mozilla`, linked into `/var/lib/flatpak/overrides` by tmpfiles because Flatpak has no other system-wide override location); install the BroTab extension in Zen and restart Zen once. Firefox is removed. `foot`, Print Settings, Thunar's Bulk Rename and Preferences, Xfce's "Panel", `btop`, Sunshine's three launcher entries and Vicinae's own are hidden from the launcher with `NoDisplay` (`foot` stays as the `$mod+Shift+Return` fallback terminal; `xfce4-panel` stays because Thunar links its library; `case-os remote-host` is the door to Sunshine, and Vicinae's entry would start a second server beside its unit). |
-| Tooling and updates | `/usr/bin/case-os`, `case-os-groups.service`, `case-os-stage-updates.timer`, `case-os-update-flatpaks.{service,timer}`, `case-os-update-user.{service,timer}`, `xdg-desktop-portal-{wlr,gtk}`, `10-composefs.conf`, `mango-session.target.d/10-xdg-autostart.conf` | `case-os` CLI (`update`, `update --check`, `update --status`, `rollback`, `status`, `keys`, read-only `tpm`, `remote-host`, `tailscale-operator`, `doctor`); `case-os-groups.service` adds wheel users to `docker` (adapted from Bluefin's `bluefin-dx-groups`); daily update staging (`bootc upgrade --quiet`, never `--apply`/auto-reboot); daily system Flatpak and per-user Flatpak/Homebrew/mise updates on AC and unmetered networks (see [Flatpak, Homebrew and mise](#flatpak-homebrew-and-mise)); `xdg-desktop-portal-wlr` configured with `fuzzel --dmenu` for screen sharing in Zen; `systemd-remount-fs.service` drop-in (`ConditionPathIsReadWrite=/`) skipping remount on read-only composefs roots; XDG autostart works through a `mango-session.target` drop-in (mango starts that target itself), which is what starts 1Password `--silent` through `/etc/xdg/autostart/com.onepassword.OnePassword.desktop` (the image ships it with `NoDisplay=true`; a user hides it with their own `~/.config/autostart` copy containing `Hidden=true`). |
+| Tooling and updates | `/usr/bin/case-os`, `restic`, `case-os-groups.service`, `case-os-stage-updates.timer`, `case-os-update-flatpaks.{service,timer}`, `case-os-update-user.{service,timer}`, `xdg-desktop-portal-{wlr,gtk}`, `10-composefs.conf`, `mango-session.target.d/10-xdg-autostart.conf` | `case-os` CLI (`update`, `update --check`, `update --status`, `rollback`, `status`, `keys`, read-only `tpm`, `remote-host`, `tailscale-operator`, `doctor`, `backup`, `notify-summary`); `restic` for the USB backup of the home directory (see [Backup](#backup)); `case-os-groups.service` adds wheel users to `docker` (adapted from Bluefin's `bluefin-dx-groups`); daily update staging (`bootc upgrade --quiet`, never `--apply`/auto-reboot); daily system Flatpak and per-user Flatpak/Homebrew/mise updates on AC and unmetered networks (see [Flatpak, Homebrew and mise](#flatpak-homebrew-and-mise)); `xdg-desktop-portal-wlr` configured with `fuzzel --dmenu` for screen sharing in Zen; `systemd-remount-fs.service` drop-in (`ConditionPathIsReadWrite=/`) skipping remount on read-only composefs roots; XDG autostart works through a `mango-session.target` drop-in (mango starts that target itself), which is what starts 1Password `--silent` through `/etc/xdg/autostart/com.onepassword.OnePassword.desktop` (the image ships it with `NoDisplay=true`; a user hides it with their own `~/.config/autostart` copy containing `Hidden=true`). |
 | Network and containers | `tailscale`, `moby-engine`, `docker-compose` | All from Fedora's repositories. |
 | Remote desktop | `Sunshine` (LizardByte's `lizardbyte/stable` COPR, disabled after the install), Moonlight (`com.moonlight_stream.Moonlight`, Flathub), the firewalld zone `tailscale`, `/usr/libexec/case-os/stream-output` | Every machine is both a Moonlight client and a possible Sunshine host, with no difference between images. Sunshine stays off until `case-os remote-host enable <user>`. It captures a MangoWC virtual output (`HEADLESS-1`) through wlroots screencopy and encodes with VA-API; input arrives through `/dev/uinput`, which the RPM's udev rule gives the active session (`uaccess`) on every machine. `cap_sys_admin` is stripped from `/usr/bin/sunshine` (only needed for KMS capture), `cap_sys_nice` kept. Rejected: the Sunshine Flatpak (portal-only capture asks a chooser nobody at the host can answer), wayvnc (no audio, no hardware H.264 a tablet can use), RDP (no server works with wlroots), RustDesk (xdg-desktop-portal-wlr has no RemoteDesktop portal, so no input), Fedora's `moonlight-qt` (its `ffmpeg-free` has no H.264/HEVC); Moonlight from Flathub carries its own FFmpeg and gets the Intel VA-API driver from the Flathub runtime. |
 | Media codecs | `intel-media-driver` and `ffmpeg` from RPM Fusion (swapped for Fedora's `libva-intel-media-driver` and `ffmpeg-free`), `libva-utils` | Fedora's Intel VA-API driver is built with H.264 and HEVC compiled out, and Sunshine refuses an encoder without H.264; `ffmpeg-free` cannot decode H.264 or HEVC, which yazi's video previews need. Fedora's `libva` stays. The RPM Fusion release packages are removed again in the same build step, so nothing else comes from RPM Fusion. Packages that linked the `-free` libraries (`gstreamer1-plugin-libav`, `libheif-ffmpeg`, `libchromaprint`) move to `ffmpeg-libs`; Thunar's thumbnailer has no FFmpeg plugin here. No GStreamer freeworld plugins. negativo17 (Universal Blue's source) was declined in favour of RPM Fusion. `vainfo` is for `case-os doctor`. |
@@ -155,6 +155,7 @@ the initramfs is built: IBM Plex Sans on this image.
 | `build_files/build.sh` | every package and service change | ours |
 | `theme/dark-modern-hc.toml`, `build_files/gen-theme.py`, `build_files/gen-wallpaper.sh` | single palette source of truth, stdlib theme generator (`--check` in `build.sh`), and ImageMagick wallpaper script | ours (palette shared with dotfiles) |
 | `build_files/keys.toml`, `build_files/gen-keys.py`, `build_files/mango-keys.conf` | single source of truth for keys; generates `mango-keys.conf`, `wlr-which-key/config.yaml`, and `keys.tsv` (`--check` in `build.sh`) | ours |
+| `system_files/usr/libexec/case-os/power-profile`, `system_files/usr/libexec/case-os/battery-limit-toggle`, `system_files/usr/libexec/case-os/selinux-alerts` | `power-profile` sets or prints the system D-Bus `org.freedesktop.UPower.PowerProfiles` active profile and notifies; `battery-limit-toggle` toggles `case-os battery-limit on\|off` and notifies its status; `selinux-alerts` prints setroubleshoot alerts or this boot's AVC denials | ours |
 | `build_files/gen-plymouth.py`, `system_files/usr/lib/bootc/kargs.d/10-case-os-splash.toml` | the Plymouth theme generator (run in the Containerfile's `plymouth-theme` stage; `--preview DIR` renders a review GIF/APNG and the prompt) and the kernel arguments that turn the splash on | ours |
 | `system_files/usr/libexec/case-os/stream-output` | creates `HEADLESS-1` and fits it to the client's resolution and refresh rate for Sunshine | ours (after Bazzite's `sunshine-start-vmon`) |
 | `system_files/usr/libexec/case-os/zen-prefs`, `system_files/usr/libexec/case-os/brotab-mediator`, `system_files/usr/libexec/case-os/user-setup.d/40-zen-prefs`, `system_files/usr/libexec/case-os/user-setup.d/41-brotab-mediator`, `system_files/usr/share/case-os/flatpak/overrides/app.zen_browser.zen`, `system_files/usr/lib/tmpfiles.d/case-os-flatpak-overrides.conf` | pins the image's Zen prefs in the profile's `user.js` at login, vendors brotab's mediator into Zen's sandbox, and links Zen's Flatpak override into `/var/lib/flatpak/overrides` at boot | ours |
@@ -168,6 +169,8 @@ the initramfs is built: IBM Plex Sans on this image.
 | `system_files/etc/mise/config.toml`, `system_files/usr/lib/systemd/user/case-os-user-setup.service`, `system_files/usr/libexec/case-os/user-setup{,.d/}`, `system_files/usr/lib/mise/.disable-self-update` | the system toolchain config, the per-login user unit, its runner and install step, and mise's package-manager marker that turns off self-update | ours |
 | `system_files/usr/share/case-os/zed/`, `system_files/usr/libexec/case-os/zed-config`, `system_files/usr/libexec/case-os/user-setup.d/16-zed-config` | Zed's seed settings, keymap, tasks and generated theme, and the setup step that copies them once per user and links the theme | ours |
 | `system_files/usr/libexec/case-os/agent-usage` | the bar's agent quota line: reads the Claude Code limits file the image's status line writes, `agy usage --json` (cached, refreshed in the background) and `opencode stats` | ours |
+| `system_files/usr/libexec/case-os/backup`, `system_files/usr/lib/systemd/user/case-os-backup{,-plug}.service`, `system_files/usr/lib/systemd/user/case-os-backup.timer`, `system_files/usr/share/case-os/backup/excludes` | USB restic backup of the home directory: the `case-os backup` implementation, the plug and hourly timer units, and the generic restic exclude list | ours |
+| `system_files/usr/libexec/case-os/{notify-capture,notify-summary}`, `system_files/usr/lib/systemd/user/case-os-notify-capture.service`, `system_files/usr/share/case-os/notify-summary/opencode.json` | passive Notify capture service and per-user store, the on-demand notification summarizer, and its tool-less OpenCode agent config | ours |
 | `system_files/usr/libexec/case-os/claude-statusline`, `system_files/usr/libexec/case-os/user-setup.d/`, `system_files/usr/share/case-os/{claude,herdr,opencode}/`, `system_files/etc/skel/.config/btop/btop.conf` | Claude Code's status line wrapper (caches the `rate_limits` object `agent-usage` reads and draws the model · directory line), the `case-os-user-setup` steps that seed or merge per-account configs, and the seeded herdr and OpenCode configs, Claude theme, generated herdr theme and btop default | ours |
 | `system_files/usr/lib/systemd/user/calinator.{service,path}`, `system_files/usr/share/applications/calinator.desktop`, `system_files/etc/skel/.config/calinator/config.toml` | Calinator's reminder daemon, its launcher entry (opens in the Ghostty popup; upstream's is `Terminal=true`, which fuzzel cannot open) and a first config that turns its self-updater off | ours |
 | `system_files/usr/lib/systemd/user/oo7-daemon.service.d/10-case-os.conf` | keeps the Secret Service out of system users' managers (the greeter) | ours |
@@ -209,19 +212,35 @@ Animations stay on but short, so motion shows where a window went without making
 | `Super+v`, `Print`, `Super+Print`, `Super+Ctrl+Print`, `Super+Shift+Print`, `Super+Shift+c` | clipboard history, region screenshot to clipboard, region/window/full-screen to swappy, colour picker |
 | `Super+Escape` | lock |
 | `Super+d` | leader popup (`wlr-which-key`) |
-| `Super+/` | searchable list of every binding (generated from `keys.toml`) |
+| `Super+/` | searchable list of every binding (generated from `keys.toml`; Enter runs the choice) |
 
 `Super+x` opens the notification centre. The bar's icons are clickable: Bluetooth, network and
 volume open their tool, the bell toggles the notification centre (right click: do not disturb),
 the clock and the next meeting open Calinator, and the power button, in the drawer behind `<` on
 the right, opens the power menu.
 
-`Super+d` opens `wlr-which-key` with `a` apps (terminal, Zen, `yazi`, `Thunar`, 1Password, `r` Moonlight
-for remote desktop), `v` audio, `b` Bluetooth, `n` network, `x` notifications, `w` window list,
-`c` clipboard, `d` display (`b`/`B` brightness on the focused monitor, held to repeat; `s` scale and
-position), `Space` launcher, `p` power (lock,
-suspend, reboot, power off, log out, `m` power menu), `r` reload the config, and `Escape` to close.
-`Super+/` opens a searchable list of every direct and leader binding generated from `build_files/keys.toml`.
+`Super+d` opens `wlr-which-key` (`Escape` closes). Its root keys and submenus:
+
+| Root key | Opens |
+| --- | --- |
+| `Space` | launcher (Vicinae) |
+| `a` | apps: `t` Ghostty, `b` Zen, `e` Zed, `f` yazi, `F` Thunar, `o` 1Password, `r` Moonlight |
+| `w` | windows: `w` window list (Vicinae), `o` overview of this tag (`toggleoverview,1`), `O` overview of every tag (`toggleoverview`), `j` jump to a window (`togglejump`) |
+| `c` | clipboard history (Vicinae) |
+| `s` | screenshots: `r` region to clipboard, `a` region in swappy, `w` focused window, `f` full screen, `c` colour picker |
+| `n` | notifications: `n` notification centre, `s` summarize, `d` do not disturb, `c` clear all |
+| `h` | hardware: `v` audio (wiremix), `b` Bluetooth (bluetui), `n` network (nmtui), `W` Wi-Fi picker, `d` display (`b`/`B` brightness on the focused monitor, held to repeat; `s` scale and position), `p` power profile (`s` power saver, `b` balanced, `p` performance), `l` battery charge limit |
+| `m` | maintenance: `d` doctor, `u` updates (`n` update now, `s` status), `b` backup (`n` back up now, `s` status, `b` browse, `S` set up), `e` SELinux alerts, `r` reload MangoWC config |
+| `p` | session: `l` lock screen, `s` suspend, `r` reboot, `o` power off, `e` log out |
+| `?` | searchable list of every binding |
+
+`?` inside the leader and `Super+/` both open the searchable list of every direct and leader
+binding generated from `build_files/keys.toml` (`keys-picker` reading `/usr/share/case-os/keys.tsv`).
+Type to filter by group, chord or description; `Enter` runs the chosen binding, spawning its command
+or sending its MangoWC dispatch, and `Escape` cancels. The overview rows use `toggleoverview,1` (this
+tag's windows), `toggleoverview` (every tag's windows) and `togglejump` (jump by label); MangoWC
+0.19.8's `docs/bindings/keys.md` says "Passing `1` only shows the current tagset's windows in the
+overview instead of all tags".
 
 ## Launcher
 
@@ -232,10 +251,10 @@ is the launcher on `Super+Space` and the leader's `Space`. Its server is the RPM
 server answers. The window is a layer-shell surface (`layer-shell-qt`), so it floats over the
 tiles by itself.
 
-`Super+v` and the leader's `c` open Vicinae's clipboard history and the leader's `w` its Switch
+`Super+v` and the leader's `c` open Vicinae's clipboard history and the leader's `w w` its Switch
 Windows, through `launcher clipboard|windows` (deeplinks `vicinae://launch/clipboard/history` and
 `vicinae://launch/wm/switch-windows`); with the server down they only send a notification, since
-there is no second history. The other pickers (`Super+/`, the leader's `W`, `p m` and `d s`) go
+there is no second history. The other pickers (`Super+/`, the leader's `h W` and `h d s`) go
 through `/usr/libexec/case-os/menu`, a dmenu wrapper that runs `vicinae dmenu` when `vicinae ping`
 answers and `fuzzel --dmenu` otherwise, with the same interface either way (`--index` numbers from
 0 in both, empty lines dropped; `--password` redacts). fuzzel stays installed for that fallback and
@@ -280,7 +299,7 @@ Waybar's default config is `/etc/xdg/waybar/config.jsonc` with `style.css` and t
 
 - **Left:** the case-os logo button (the SVG mark; clicking it runs `/usr/libexec/case-os/launcher`, so the launcher is one click from the bar), tags, layout, key mode, window title.
 - **Centre:** the clock and the next meeting.
-- **Right:** agent usage, notifications, then one pill with network, Bluetooth, audio, the
+- **Right:** agent usage, backup, notifications, then one pill with network, Bluetooth, audio, the
   charge-limit indicator (when the machine has a knob) and battery. Tray, idle inhibitor, power
   profile, backlight and the power button sit in a drawer that slides out of the `<` at the pill's
   left edge on hover.
@@ -345,6 +364,39 @@ mise's `PATH`.
 
 `swaync-client -swb` drives the bell. swaync prints the count as the module's text, `0` included,
 so `jq` blanks it at zero. Under do-not-disturb the bell is crossed out and yellow.
+
+### Notification summary
+
+Nothing is sent anywhere until you press `Super+d n s` or the notification centre's Summarize
+button, which run `case-os notify-summary`. Its user service, `case-os-notify-capture.service`,
+runs with the graphical session and passively monitors
+`org.freedesktop.Notifications.Notify` on the session bus, appending one JSON object per line to
+`${XDG_STATE_HOME:-~/.local/state}/case-os/notifications.jsonl` (0700 directory, 0600 file, only
+the last 48 hours and at most the newest 500 entries). It drops 1Password notifications, its own
+`case-os summary` notifications and apps listed one per line in
+`${XDG_CONFIG_HOME:-~/.config}/case-os/summarize-exclude`. Before writing, summaries and bodies
+mask text after a password/passcode/passwd/pin/otp/code/token/secret/key keyword, groups of 4-10
+digits, and 12+ character letter-and-digit tokens (API keys, base64, hex).
+
+On demand, it takes entries since
+`${XDG_STATE_HOME:-~/.local/state}/case-os/notify-summary.last` (or the last 12 hours when there
+is no mark or it is older than 12 hours), caps the list at the newest 200 entries / 24 kB, and
+sends it on stdin, never in argv, to OpenCode Go's DeepSeek V4.1 Flash by default:
+`opencode run --standalone --model opencode-go/deepseek-v4.1-flash --agent case-os-summarize`
+runs in a fresh temporary directory with `OPENCODE_CONFIG` pointing at
+`/usr/share/case-os/notify-summary/opencode.json`, an agent with every permission denied and no
+tools, and a 60-second timeout. The result is one `notify-send -a "case-os summary"` notification
+titled `Notifications since HH:MM` (body truncated to 1500 characters), and the mark moves only
+after that succeeds. With nothing new it sends `No new notifications since HH:MM` and leaves the
+mark alone. If OpenCode is missing or `opencode auth list` shows no OpenCode credential, it sends
+`Notification summary needs OpenCode` (install with mise and run `opencode auth login`, choosing
+OpenCode Go) and exits 1; model errors, timeouts and empty output send `Notification summary
+failed` with a one-line reason and also leave the mark alone.
+
+`${XDG_CONFIG_HOME:-~/.config}/case-os/summarize.toml` can override `model` (default
+`opencode-go/deepseek-v4.1-flash`), `timeout` (60 seconds), `hours` (12, the look-back with no mark
+or an old mark) and `command` (an argv run instead of OpenCode, with the same stdin, cwd and
+timeout).
 
 ## Per-user setup
 
@@ -505,6 +557,69 @@ ModemManager is installed because NetworkManager's ModemManager plugin depends o
 case-os machines have no WWAN modem: the unit is disabled and its
 `dbus-org.freedesktop.ModemManager1.service` activation alias removed, so nothing starts it.
 
+## Backup
+
+`case-os backup setup` configures restic to back up the home directory to a USB drive. Before it
+runs, the drive needs a filesystem (ext4 or exFAT) with a label; `setup` never formats anything. It
+lists removable USB filesystems, mounts the chosen drive with `udisksctl`, generates a repository
+password (or asks for the existing repository's password), initialises the repository at
+`<mount>/case-os-backup/<hostname>`, saves the password in the Secret Service (oo7-daemon) as the
+`case-os-backup` / `fs-uuid <uuid>` entry, writes `~/.config/case-os/backup.conf` (0600), links
+`case-os-backup-plug.service` under the drive's systemd device unit so plugging it in starts a
+backup, and runs the first backup in the foreground.
+
+Backups use `restic backup "$HOME" --one-file-system --exclude-caches` with the generic excludes in
+`/usr/share/case-os/backup/excludes` (caches, Trash, mise/containers/docker data, package caches,
+`~/Backups`, `node_modules`, `.venv`, `__pycache__`) and the user's optional
+`~/.config/case-os/backup-excludes`. Retention is `--keep-daily 7 --keep-weekly 4 --keep-monthly 12`;
+a `restic forget --prune` runs when the last prune is over 7 days old, and
+`restic check --read-data-subset=1/12` when the last check is over 30 days old.
+
+Triggers are the plug-in device unit (runs if the last success is more than 6 hours ago), the
+hourly `case-os-backup.timer` (runs only when the drive is present and the last success is more
+than 24 hours ago), and `case-os backup now`. A run is skipped while a battery below 20 % is
+discharging (no Mains/USB supply online); runs hold a lock, write a `running` PID file and remove
+the drive themselves only if they mounted it.
+
+The password lives only in the Secret Service; `setup` can optionally save a copy to 1Password
+(titled `case-os backup (<hostname>)`) when `op` is signed in. If both copies are lost the backup
+is unreadable. The password is never written to a file or the repository.
+
+Commands:
+
+```sh
+case-os backup setup    # pick and initialise a drive, save the password, enable plug-in trigger
+case-os backup now      # back up now (mounts the drive and unmounts it afterwards if it did)
+case-os backup status   # configured/drive state, last success and error, snapshot count and size
+case-os backup browse   # mount snapshots read-only in yazi (~/Backups/snapshots/latest)
+```
+
+The bar shows a Nerd Font backup icon once configured: ok, stale after 7 days without a success,
+error when the last error is newer than the last success, and running while a backup is in
+progress. Click it for `case-os backup status`.
+
+### Restore
+
+- **Browse and copy files:** attach the drive and run `case-os backup browse`. yazi opens at
+  `~/Backups/snapshots/latest` (a read-only restic mount); copy files with yazi (`y`) and paste
+  them into your home directory (`p`). Leaving yazi unmounts the restic mount and, if browse mounted
+  the drive, the drive.
+- **Whole-directory restore from the branch:** mount the drive, then for example
+
+  ```sh
+  drive=$(lsblk -J -p -o MOUNTPOINTS,UUID | jq -r '.blockdevices[] | select(.uuid=="<uuid>") | .mountpoints[0]')
+  RESTIC_PASSWORD_COMMAND="secret-tool lookup service case-os-backup fs-uuid <uuid>" \
+    restic -r "$drive/case-os-backup/$(hostname)" restore latest --target ~/restore --include ~/Documents
+  ```
+
+- **On a new machine:** mount the drive and list snapshots with the password from 1Password (or
+  your saved copy), then let `setup` reuse the repository:
+
+  ```sh
+  restic -r /run/media/$USER/<label>/case-os-backup/<host> snapshots
+  case-os backup setup   # choose the drive, answer Y to "Reuse it?" and enter the password
+  ```
+
 ## Power
 
 Wi-Fi power save is never enabled: 802.11 power save made Wi-Fi unusable on an RTL8852CE
@@ -632,6 +747,7 @@ vm/vm start vnc   # or headless, viewed at vnc://127.0.0.1:5901
 ```
 
 `VM_RES=3840x2160 vm/vm start vnc` gives the guest a 4K preferred mode, for checking HiDPI screens such as the greeter.
+`vm/vm usb-plug [SIZE]` attaches a raw, sparse USB stick (default 4G) from `.build/vm/usb.img` to the running VM and `vm/vm usb-unplug` removes it. The stick is unformatted on first use, so format it in the guest with `sudo mkfs.ext4 -L backup /dev/sdX` (check the device name with `lsblk`) to test backups.
 
 `VM_NVME=1 vm/vm start` creates `.build/vm/nvme.qcow2` (1 GiB) if missing and attaches it as
 `/dev/nvme0` (QEMU serial `case-os-vm-nvme`) in the run phase only, for testing smartd. To
