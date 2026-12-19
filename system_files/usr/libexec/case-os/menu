@@ -115,6 +115,8 @@ if vicinae ping >/dev/null 2>&1; then
     if [ "$password" -eq 1 ]; then
         set -- "$@" --password
     fi
+    # Measured in the VM: dmenu row 38 px, search bar 78 px, footer 42 px (shown from 500 px wide).
+    footer=1
     if [ -n "$width" ]; then
         w=$((width * 12))
         if [ "$w" -lt 480 ]; then
@@ -123,12 +125,17 @@ if vicinae ping >/dev/null 2>&1; then
         if [ "$w" -gt 770 ]; then
             w=770
         fi
+        if [ "$w" -lt 500 ]; then
+            footer=0
+        fi
         set -- "$@" -W "$w"
     fi
-    if [ -n "$lines" ]; then
-        h=$((80 + 48 * lines))
-        if [ "$h" -lt 80 ]; then
-            h=80
+    if [ "$lines" = 0 ]; then
+        set -- "$@" -H 60 --no-footer
+    elif [ -n "$lines" ]; then
+        h=$((78 + 38 * lines))
+        if [ "$footer" -eq 1 ]; then
+            h=$((h + 42))
         fi
         if [ "$h" -gt 480 ]; then
             h=480
