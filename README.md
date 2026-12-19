@@ -249,6 +249,21 @@ mise's `PATH`.
 `swaync-client -swb` drives the bell. swaync prints the count as the module's text, `0` included,
 so `jq` blanks it at zero. Under do-not-disturb the bell is crossed out and yellow.
 
+## Power
+
+Power profiles go through `tuned-ppd`. On battery PPD's `balanced` selects
+`/usr/lib/tuned/profiles/case-os-balanced-battery`, which includes `balanced-battery` and adds
+802.11 power save (the Wi-Fi radio sleeps between beacons; this is not PCI runtime PM) with
+tuned's `enable_wifi_powersave`; stopping the profile on AC calls `disable_wifi_powersave` for low
+latency. `/etc/tuned/ppd.conf`'s `[battery]` `balanced` line points at it.
+
+`case-os-runtime-pm.service` runs `/usr/libexec/case-os/runtime-pm` on machines with a battery
+(`ConditionPathExistsGlob=/sys/class/power_supply/BAT*`, leaving desktops and remote hosts alone).
+It sets PCI runtime PM to `auto` on everything except network controllers and the bridges/root
+ports above them, which stay `on`: on some laptops (an RTL8852CE Wi-Fi card in particular) runtime
+PM suspends the card to D3cold until a full power-off. NVMe, card readers and SoC devices get
+`auto` so the package can reach deeper idle states on battery.
+
 ## Build
 
 

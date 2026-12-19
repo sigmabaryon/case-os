@@ -1,0 +1,15 @@
+# Sets PCI runtime PM to auto on laptops, except network controllers and the PCI bridges/root
+# ports above them, which stay on. ConditionPathExistsGlob leaves machines without a battery
+# (desktops and remote-desktop hosts) alone.
+[Unit]
+Description=Enable PCI runtime power management on laptop devices
+ConditionPathExistsGlob=/sys/class/power_supply/BAT*
+After=systemd-udevd.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/libexec/case-os/runtime-pm
+
+[Install]
+WantedBy=multi-user.target

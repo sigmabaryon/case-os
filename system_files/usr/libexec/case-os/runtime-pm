@@ -1,0 +1,63 @@
+#!/bin/sh
+# Enable PCI runtime PM on laptops, never on network cards or the ports above them.
+# on some machines (an RTL8852CE wifi card in particular) PCI runtime PM suspends the card to D3cold and only a full power-off brings it back, so network controllers and the ports above them keep `on`; everything else (NVMe, card reader, SoC devices) gets `auto` so the package can reach deeper idle states on battery. Only machines with a battery: desktops and remote-desktop hosts are left alone.
+# CASE_OS_SYSFS overrides the sysfs root for testing; it defaults to /sys.
+set -eu
+
+SYS=${CASE_OS_SYSFS:-/sys}
+SYS=${SYS%/}
+SYS_REAL=$(readlink -f "$SYS" 2>/dev/null || printf '%s\n' "$SYS")
+
+# Mark every ancestor under /sys/devices/pci* of a network-class (0x02*) device as protected.
+protected=""
+for dev in "$SYS"/bus/pci/devices/*; do
+    [ -e "$dev" ] || continue
+    [ -r "$dev/class" ] || continue
+    class=$(cat "$dev/class")
+    case "$class" in
+        0x02*) ;;
+        *) continue ;;
+    esac
+
+    dir=$(readlink -f "$dev")
+    while :; do
+        dir=$(dirname "$dir")
+        case "$dir" in
+            "$SYS_REAL"/devices/pci*)
+                protected="$protected
+$dir"
+                ;;
+            *) break ;;
+        esac
+    done
+done
+
+is_protected() {
+    case "
+$protected
+" in
+        *"
+$1
+"*) return 0 ;;
+    esac
+    return 1
+}
+
+for dev in "$SYS"/bus/pci/devices/*; do
+    [ -e "$dev" ] || continue
+    name=${dev##*/}
+    class=
+    [ -r "$dev/class" ] && class=$(cat "$dev/class")
+    case "$class" in
+        0x02*) continue ;;
+    esac
+    if is_protected "$(readlink -f "$dev")"; then
+        continue
+    fi
+
+    ctl="$dev/power/control"
+    [ -e "$ctl" ] || continue
+    [ -w "$ctl" ] || continue
+    printf 'auto\n' > "$ctl"
+    printf '%s: auto\n' "$name"
+done

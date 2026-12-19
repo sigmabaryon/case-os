@@ -174,8 +174,10 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/brightness /usr/libexec/case-os/display \
     /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight /usr/libexec/case-os/wallpaper \
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
+    /usr/libexec/case-os/runtime-pm \
     /usr/bin/case-os
-chmod 0755 /usr/libexec/case-os/groups
+chmod 0755 /usr/libexec/case-os/groups \
+    /usr/lib/tuned/profiles/case-os-balanced-battery/script.sh
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css \
     /etc/profile.d/case-os-shell.sh
 
@@ -214,9 +216,21 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /usr/share/vicinae/themes/dark-modern-hc.toml /usr/share/case-os/vicinae/settings.json /usr/share/case-os/vicinae/case-os.jsonc /usr/bin/node \
          /usr/share/case-os/ghostty/config /usr/share/case-os/ghostty/stub.ghostty /etc/skel/.config/ghostty/config.ghostty /usr/libexec/case-os/ghostty-config-migrate \
          /etc/profile.d/case-os-shell.sh /usr/share/case-os/starship.toml \
-         /usr/libexec/case-os/greeter /usr/libexec/case-os/wallpaper; do
+         /usr/libexec/case-os/greeter /usr/libexec/case-os/wallpaper \
+         /usr/libexec/case-os/runtime-pm /usr/lib/systemd/system/case-os-runtime-pm.service; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
+# Wi-Fi power save on battery: tuned-ppd maps PPD "balanced" on battery to tuned's
+# balanced-battery, which leaves 802.11 power save off (only powersave turns it on). Point the
+# [battery] balanced entry at our derived profile. This is 802.11 power save (the radio sleeps
+# between beacons), NOT PCI runtime PM.
+sed -i 's/^balanced=balanced-battery$/balanced=case-os-balanced-battery/' /etc/tuned/ppd.conf
+grep -qx 'balanced=case-os-balanced-battery' /etc/tuned/ppd.conf || { echo "ppd.conf: battery balanced is not case-os-balanced-battery" >&2; exit 1; }
+for f in /usr/lib/tuned/profiles/case-os-balanced-battery/tuned.conf \
+         /usr/lib/tuned/profiles/case-os-balanced-battery/script.sh; do
+    [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
+done
+bash -n /usr/lib/tuned/profiles/case-os-balanced-battery/script.sh
 cmp -s /etc/skel/.config/ghostty/config.ghostty /usr/share/case-os/ghostty/stub.ghostty || { echo "ghostty stub differs from /etc/skel" >&2; exit 1; }
 ghostty +validate-config --config-file=/usr/share/case-os/ghostty/config
 # The default starship prompt must parse; print-config also expands every module.
@@ -316,6 +330,9 @@ systemctl enable greetd.service tailscaled.service docker.socket case-os-flatpak
 systemctl preset brew-setup.service brew-update.timer brew-upgrade.timer
 # Puts the wheel users in the docker group (usr/libexec/case-os/groups).
 systemctl enable case-os-groups.service
+# PCI runtime PM on laptops only; the unit's battery condition leaves desktops and remote hosts
+# alone, and the script keeps network controllers and their bridges on.
+systemctl enable case-os-runtime-pm.service
 # swaync runs as Fedora's user unit, started with graphical-session.target (which MangoWC's
 # mango-session.target reaches) and D-Bus activated otherwise. Starting it from autostart.sh as
 # well raced the activation, and the copy that lost left swaync.service failed.
