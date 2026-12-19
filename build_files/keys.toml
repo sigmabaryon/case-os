@@ -393,8 +393,22 @@ group = "Layout"
 [[default]]
 mods = "$mod"
 key = "grave"
+action = "toggleworkspaceoverview,"
+desc = "Workspace overview (drag windows between workspaces)"
+group = "Layout"
+
+[[default]]
+mods = "$mod+SHIFT"
+key = "grave"
 action = "toggleoverview,"
-desc = "Toggle workspace overview"
+desc = "Window overview (all windows as a grid)"
+group = "Layout"
+
+[[default]]
+mods = "$mod"
+key = "o"
+action = "togglejump,"
+desc = "Jump to a window by its label"
 group = "Layout"
 
 # Utilities

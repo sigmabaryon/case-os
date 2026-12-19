@@ -231,9 +231,19 @@ set_opt() {    # change one existing option; fail the build if upstream renamed 
     [[ $(grep -c -E "^$1 *=" /tmp/mango.conf) -eq 1 ]] || { echo "mango option $1: expected exactly once" >&2; exit 1; }
     sed -i -E "s|^$1 *=.*|$1=$2|" /tmp/mango.conf
 }
-# No animations: a key press shows its result at once. Thin, slightly rounded borders; colours live in /etc/mango/colors.conf.
-set_opt animations 0
+# Animations on but short, so motion shows where a window went without making a key press wait;
+# layer surfaces — bar, launcher, popups, notifications — stay instant. Thin, slightly rounded
+# borders; colours live in /etc/mango/colors.conf.
+set_opt animations 1
 set_opt layer_animations 0
+set_opt animation_duration_open 180
+set_opt animation_duration_close 150
+set_opt animation_duration_move 180
+set_opt animation_duration_tag 200
+set_opt animation_duration_focus 0
+set_opt animation_duration_workspace_overview_open 200
+set_opt animation_duration_workspace_overview_close 180
+set_opt animation_duration_workspace_overview_move 220
 set_opt border_px 2
 set_opt border_radius 8
 set_opt gap_inner_horizontal 6

@@ -83,6 +83,7 @@ version, Bluefin's format. The dotfiles detect the machine by `VARIANT_ID`.
 
 Everything the window manager takes is on `Super`; `Alt` and `Ctrl` are left to applications.
 The modifier is one variable, `mod`; a machine can change it in `/etc/mango/local.conf`.
+Animations stay on but short, so motion shows where a window went without making a key press wait; layer surfaces (bar, launcher, popups, notifications) stay instant.
 
 | Key | Does |
 | --- | --- |
@@ -92,6 +93,7 @@ The modifier is one variable, `mod`; a machine can change it in `/etc/mango/loca
 | `Super+q` | close the window |
 | `Super+h/j/k/l` or arrows | focus; with `Shift`, swap with the neighbour |
 | `Super+Tab`, `Super+Shift+Tab`, `Super+u` | last-used tag, last-focused window, focus urgent window |
+| `` Super+` ``, `` Super+Shift+` ``, `Super+o` | workspace overview (drag windows between workspaces), window overview (all windows as a grid), jump to a window by its label |
 | `Super+1..9` | show a tag; with `Shift`, send the window there |
 | `Super+,` `Super+.` | focus the other monitor; with `Shift`, send the window there |
 | `Super+f`, `Super+m`, `Super+Shift+Space` | fullscreen, maximise, float |

@@ -35,7 +35,9 @@ $mod+Shift+Space	Toggle floating	Layout
 $mod+n	Next layout	Layout
 $mod+-	Narrower main area	Layout
 $mod+=	Wider main area	Layout
-$mod+`	Toggle workspace overview	Layout
+$mod+`	Workspace overview (drag windows between workspaces)	Layout
+$mod+Shift+`	Window overview (all windows as a grid)	Layout
+$mod+o	Jump to a window by its label	Layout
 $mod+x	Toggle notification centre	System
 $mod+v	Clipboard history	System
 Print	Region screenshot to clipboard	Screenshots
