@@ -1,0 +1,237 @@
+// Zed key bindings on top of vim mode. Leader is space, with the same groups as nvim:
+//   f find    s search   c code   g git     d debug   x diagnostics
+//   u UI      b buffers  w panes  a AI      l language (tasks from ~/.config/zed/tasks.json)
+// A key that exists in both editors does the same thing (the nvim key definitions and the plugin
+// `keys` specs are the reference); keys only one editor has are extras.
+// The which-key popup (settings.json) lists a group's keys after a short pause.
+// LSP navigation stays on Zed's vim defaults: gd, gD, gy, gI, grr, grn, gra, grt, K, ]d, [d, ]c, [c.
+// Action names: `zed: open default keymap`, or `dev: open key context view` for contexts.
+[
+  {
+    // normal, visual and operator-pending mode in an editor
+    "context": "VimControl && !menu",
+    "bindings": {
+      // Space is the leader and nothing else, as in nvim (Zed's vim mode has it as "move right").
+      // Unbound, Zed waits for the rest of the sequence instead of giving up after 1s, which is
+      // what lets which_key.delay_ms in settings.json go above that.
+      "space": null,
+      "space space": "file_finder::Toggle",
+      "space /": "pane::DeploySearch",
+      "space :": "command_palette::Toggle",
+
+      // f: find
+      "space f f": "file_finder::Toggle",
+      "space f b": "tab_switcher::ToggleAll",
+      // the file finder lists recently opened files first
+      "space f r": "file_finder::Toggle",
+      "space f p": "projects::OpenRecent",
+      "space f R": "projects::OpenRemote",
+      "space f c": "zed::OpenSettingsFile",
+      "space f e": "project_panel::ToggleFocus",
+      "space f t": ["task::Spawn", { "task_name": "ghostty: file directory" }],
+      "space f T": "workspace::OpenInTerminal",
+
+      // s: search
+      "space s g": "pane::DeploySearch",
+      "space s R": ["pane::DeploySearch", { "replace_enabled": true }],
+      "space s w": ["pane::DeploySearch", { "whole_word": true }],
+      "space s b": "buffer_search::Deploy",
+      "space s s": "outline::Toggle",
+      "space s S": "project_symbols::Toggle",
+      "space s o": "outline_panel::ToggleFocus",
+      "space s c": "command_palette::Toggle",
+      "space s k": "zed::OpenKeymap",
+
+      // c: code
+      "space c a": "editor::ToggleCodeActions",
+      "space c d": "editor::Hover", // line diagnostics (and hover)
+      "space c r": "editor::Rename",
+      "space c f": "editor::Format",
+      "space c F": "workspace::SaveWithoutFormat",
+      "space c o": "editor::OrganizeImports",
+      "space c s": "editor::ShowSignatureHelp",
+      "space c l": "lsp_tool::ToggleMenu",
+      "space c L": "dev::OpenLanguageServerLogs",
+      "space c R": "editor::RestartLanguageServer",
+
+      // g: git
+      "space g g": ["task::Spawn", { "task_name": "lazygit", "reveal_target": "center" }],
+      "space g c": "git_panel::ToggleFocus",
+      "space g C": "git::Commit",
+      "space g d": "git::Diff",
+      "space g f": "git::FileHistory",
+      "space g L": "git::FileHistory",
+      "space g l": "git_graph::Open",
+      "space g b": "git::Blame",
+      "space g B": "git::Branch",
+      "space g i": "editor::ToggleGitBlameInline",
+      "space g p": "editor::ToggleSelectedDiffHunks",
+      "space g s": "git::StageAndNext",
+      "space g S": "git::StageFile",
+      "space g r": "git::Restore",
+      "space g R": "git::RestoreFile",
+      "space g P": "git::Push",
+      "space g F": "git::Pull",
+      "space g o": "editor::OpenPermalinkToLine",
+      "space g y": "editor::CopyPermalinkToLine",
+
+      // d: debug
+      "space d d": "debugger::Start",
+      "space d b": "editor::ToggleBreakpoint",
+      // breakpoint editor: log message, Tab switches to condition and hit count
+      "space d B": "editor::EditLogBreakpoint",
+      "space d X": "debugger::ClearAllBreakpoints",
+      "space d c": "debugger::Continue",
+      "space d C": "debugger::RunToCursor",
+      "space d l": "debugger::Rerun",
+      "space d o": "debugger::StepOver",
+      "space d i": "debugger::StepInto",
+      "space d O": "debugger::StepOut",
+      "space d p": "debugger::Pause",
+      "space d r": "debugger::FocusConsole",
+      "space d R": "debugger::Restart",
+      "space d t": "debugger::Stop",
+      "space d v": "debug_panel::ToggleFocus",
+
+      // x: diagnostics
+      "space x x": "diagnostics::DeployCurrentFile",
+      "space x X": "diagnostics::Deploy",
+      "space x n": "editor::GoToDiagnostic",
+      "space x p": "editor::GoToPreviousDiagnostic",
+      "space x e": ["editor::GoToDiagnostic", { "severity": "error" }],
+      "space x w": "diagnostics::ToggleWarnings",
+      "space x i": "editor::ToggleInlineDiagnostics",
+
+      // u: UI toggles
+      "space u h": "editor::ToggleInlayHints",
+      "space u w": "editor::ToggleSoftWrap",
+      "space u f": "settings_profile_selector::Toggle",
+      "space u l": "editor::ToggleRelativeLineNumbers",
+      "space u L": "editor::ToggleLineNumbers",
+      "space u d": "editor::ToggleDiagnostics",
+      "space u v": "editor::ToggleInlineDiagnostics",
+      "space u i": "editor::ToggleIndentGuides",
+      "space u N": "workspace::ClearAllNotifications",
+      "space u m": "editor::ToggleMinimap",
+      "space u e": "editor::ToggleEditPrediction",
+      "space u z": "workspace::ToggleZoom",
+      "space u c": "workspace::ToggleCenteredLayout",
+      "space u p": "workspace::ToggleLeftDock",
+      "space u t": "terminal_panel::Toggle",
+      "space u T": "theme_selector::Toggle",
+
+      // b: buffers (tabs)
+      "space b b": "pane::AlternateFile",
+      "space b n": "workspace::NewFile",
+      "space b d": "pane::CloseActiveItem",
+      "space b o": "pane::CloseOtherItems",
+      "space b a": "pane::CloseAllItems",
+      "space b u": "pane::ReopenClosedItem",
+      "space b P": "pane::TogglePinTab",
+      "space b r": "pane::RevealInProjectPanel",
+      "space b s": "workspace::SaveAll",
+
+      // w: panes
+      "space w v": "pane::SplitRight",
+      "space w s": "pane::SplitDown",
+      "space w d": "pane::CloseAllItems",
+      "space w h": "workspace::ActivatePaneLeft",
+      "space w j": "workspace::ActivatePaneDown",
+      "space w k": "workspace::ActivatePaneUp",
+      "space w l": "workspace::ActivatePaneRight",
+      "space w H": "workspace::SwapPaneLeft",
+      "space w J": "workspace::SwapPaneDown",
+      "space w K": "workspace::SwapPaneUp",
+      "space w L": "workspace::SwapPaneRight",
+      "space w w": "workspace::ActivateNextPane",
+      "space w o": "workspace::CloseInactiveTabsAndPanes",
+      "space w m": "vim::MaximizePane",
+      "space w =": "vim::ResetPaneSizes",
+      "space w z": "workspace::ToggleZoom",
+
+      // a: AI (Claude Code through ACP)
+      "space a c": "agent::Toggle",
+      "space a f": "agent::ToggleFocus",
+      "space a n": ["agent::NewExternalAgentThread", { "agent": "claude-acp" }],
+      "space a t": "agent::NewTerminalThread",
+      "space a m": "agent::ToggleModelSelector",
+      "space a s": "agent::AddSelectionToThread",
+      "space a a": "agent::KeepAll",
+      "space a d": "agent::RejectAll",
+      "space a D": "agent::OpenAgentDiff",
+      "space a R": "git::ReviewDiff",
+
+      // l: language. In Go and Python files t/f/T/r test and run like nvim's; tasks by label
+      "space l a": "task::Spawn",
+      "space l R": "task::Rerun",
+      "space l t": "editor::SpawnNearestTask",
+
+      // gitsigns' hunk motions; Zed's ]c [c still work
+      "] h": "editor::GoToHunk",
+      "[ h": "editor::GoToPreviousHunk",
+      // nvim's <C-arrows>: resize the split
+      "ctrl-up": "vim::ResizePaneUp",
+      "ctrl-down": "vim::ResizePaneDown",
+      "ctrl-left": "vim::ResizePaneLeft",
+      "ctrl-right": "vim::ResizePaneRight",
+    },
+  },
+  {
+    // nvim's - (mini.files at the current file): reveal it in the project panel, where - goes up
+    "context": "Editor && VimControl && vim_mode == normal && !menu",
+    "bindings": {
+      "-": "pane::RevealInProjectPanel",
+    },
+  },
+  {
+    "context": "Editor && VimControl && !menu && extension == py",
+    "bindings": {
+      "space l f": ["task::Spawn", { "task_name": "pytest: file" }],
+      "space l T": ["task::Spawn", { "task_name": "pytest: all" }],
+      "space l r": ["task::Spawn", { "task_name": "uv: run file" }],
+      "space l s": "toolchain::Select",
+      "space l u": ["task::Spawn", { "task_name": "uv: sync" }],
+    },
+  },
+  {
+    "context": "Editor && VimControl && !menu && extension == go",
+    "bindings": {
+      "space l f": ["task::Spawn", { "task_name": "go: test package" }],
+      "space l T": ["task::Spawn", { "task_name": "go: test all" }],
+      "space l r": ["task::Spawn", { "task_name": "go: run package" }],
+      "space l v": ["task::Spawn", { "task_name": "go: vet package" }],
+      "space l m": ["task::Spawn", { "task_name": "go: mod tidy" }],
+    },
+  },
+  {
+    "context": "Editor && VimControl && !menu && (extension == tf || extension == tfvars)",
+    "bindings": {
+      "space l i": ["task::Spawn", { "task_name": "terraform: init" }],
+      "space l v": ["task::Spawn", { "task_name": "terraform: validate" }],
+      "space l p": ["task::Spawn", { "task_name": "terraform: plan" }],
+      "space l l": ["task::Spawn", { "task_name": "tflint" }],
+    },
+  },
+  {
+    // no editor open (empty pane, shared screen): the leader keys that make sense without one
+    "context": "EmptyPane || SharedScreen",
+    "bindings": {
+      "space space": "file_finder::Toggle",
+      "space f f": "file_finder::Toggle",
+      "space f r": "file_finder::Toggle",
+      "space f p": "projects::OpenRecent",
+      "space f R": "projects::OpenRemote",
+      "space f c": "zed::OpenSettingsFile",
+      "space f e": "project_panel::ToggleFocus",
+      "space s g": "pane::DeploySearch",
+      "space s S": "project_symbols::Toggle",
+      "space g g": ["task::Spawn", { "task_name": "lazygit", "reveal_target": "center" }],
+      "space g c": "git_panel::ToggleFocus",
+      "space x X": "diagnostics::Deploy",
+      "space a c": "agent::Toggle",
+      "space a n": ["agent::NewExternalAgentThread", { "agent": "claude-acp" }],
+      "space l a": "task::Spawn",
+      "space u t": "terminal_panel::Toggle",
+    },
+  },
+]

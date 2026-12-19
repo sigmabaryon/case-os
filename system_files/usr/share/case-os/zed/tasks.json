@@ -1,0 +1,107 @@
+// Global Zed tasks (`space l a` lists them with the built-in and project ones). Keys in
+// ~/.config/zed/keymap.json spawn some of these by label, so keep labels and bindings in sync.
+// Tasks run in the project's shell environment (mise tools on PATH).
+[
+  // --- Go ---------------------------------------------------------------------------------
+  {
+    "label": "go: test package",
+    "command": "go test .",
+    "cwd": "$ZED_DIRNAME",
+    "save": "current",
+    "allow_concurrent_runs": true,
+  },
+  {
+    "label": "go: test all",
+    "command": "go test ./...",
+    "save": "all",
+    "allow_concurrent_runs": true,
+  },
+  {
+    "label": "go: run package",
+    "command": "go run .",
+    "cwd": "$ZED_DIRNAME",
+    "save": "current",
+  },
+  {
+    "label": "go: vet package",
+    "command": "go vet .",
+    "cwd": "$ZED_DIRNAME",
+    "save": "current",
+  },
+  {
+    "label": "go: mod tidy",
+    "command": "go mod tidy",
+    "cwd": "$ZED_DIRNAME",
+  },
+
+  // --- Terraform (in the module of the current file) --------------------------------------
+  {
+    "label": "terraform: init",
+    "command": "terraform init",
+    "cwd": "$ZED_DIRNAME",
+  },
+  {
+    "label": "terraform: validate",
+    "command": "terraform validate",
+    "cwd": "$ZED_DIRNAME",
+    "save": "all",
+  },
+  {
+    "label": "terraform: plan",
+    "command": "terraform plan",
+    "cwd": "$ZED_DIRNAME",
+    "save": "all",
+  },
+  {
+    "label": "tflint",
+    "command": "tflint",
+    "cwd": "$ZED_DIRNAME",
+    "save": "all",
+  },
+
+  // --- Python (uv projects) ---------------------------------------------------------------
+  {
+    "label": "pytest: file",
+    "command": "uv run pytest \"$ZED_FILE\"",
+    "save": "current",
+    "allow_concurrent_runs": true,
+  },
+  {
+    "label": "pytest: all",
+    "command": "uv run pytest",
+    "save": "all",
+    "allow_concurrent_runs": true,
+  },
+  {
+    "label": "uv: run file",
+    "command": "uv run \"$ZED_FILE\"",
+    "save": "current",
+  },
+  {
+    "label": "uv: sync",
+    "command": "uv sync",
+  },
+
+  // --- tools ------------------------------------------------------------------------------
+  {
+    "label": "lazygit",
+    "command": "lazygit -p \"$ZED_WORKTREE_ROOT\"",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": true,
+    "hide": "always",
+    "show_summary": false,
+    "show_command": false,
+  },
+  {
+    // A Ghostty window in the current file's directory (the project root without a file).
+    // Desktop only: over SSH this would run on the remote host.
+    "label": "ghostty: file directory",
+    "command": "setsid -f ghostty --working-directory=\"${ZED_DIRNAME:.}\" >/dev/null 2>&1",
+    "use_new_terminal": true,
+    "allow_concurrent_runs": true,
+    "reveal": "never",
+    "hide": "always",
+    "show_summary": false,
+    "show_command": false,
+  },
+]

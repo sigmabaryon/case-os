@@ -174,7 +174,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/brightness /usr/libexec/case-os/display \
     /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight /usr/libexec/case-os/wallpaper \
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
-    /usr/libexec/case-os/runtime-pm \
+    /usr/libexec/case-os/runtime-pm /usr/libexec/case-os/zed-config \
     /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css \
@@ -241,6 +241,8 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /usr/share/case-os/sunshine/sunshine.conf /usr/share/case-os/sunshine/apps.json \
          /usr/share/vicinae/themes/dark-modern-hc.toml /usr/share/case-os/vicinae/settings.json /usr/share/case-os/vicinae/case-os.jsonc /usr/bin/node \
          /usr/share/case-os/ghostty/config /usr/share/case-os/ghostty/stub.ghostty /etc/skel/.config/ghostty/config.ghostty /usr/libexec/case-os/ghostty-config-migrate \
+         /usr/share/case-os/zed/settings.json /usr/share/case-os/zed/keymap.json /usr/share/case-os/zed/tasks.json \
+         "/usr/share/case-os/zed/themes/Dark Modern HC.json" \
          /etc/profile.d/zz-case-os-shell.sh /usr/share/case-os/starship.toml \
          /usr/libexec/case-os/greeter /usr/libexec/case-os/wallpaper \
          /usr/libexec/case-os/runtime-pm /usr/lib/systemd/system/case-os-runtime-pm.service \
@@ -298,6 +300,94 @@ values=$(env -i HOME="$profile_home" PATH=/usr/bin:/usr/sbin BAT_CONFIG_PATH="$b
 [[ $values == "unset $profile_home/.config/ripgrep/config" ]] ||
     { echo "shell defaults: user files did not override inherited defaults: $values" >&2; exit 1; }
 rm -rf "$profile_home"
+# zed-config seeds a new account's ~/.config/zed and leaves existing files alone; exercise it.
+T=$(mktemp -d)
+HOME=$T /usr/libexec/case-os/zed-config
+for f in settings.json keymap.json tasks.json; do
+    [[ -f $T/.config/zed/$f ]] || { echo "zed-config: did not seed $f" >&2; exit 1; }
+done
+grep -q "$T/.local/share/mise/installs/claude" "$T/.config/zed/settings.json" ||
+    { echo "zed-config: CLAUDE_CODE_EXECUTABLE did not expand HOME" >&2; exit 1; }
+if grep -q '@HOME@' "$T/.config/zed/settings.json"; then
+    echo "zed-config: settings.json still contains @HOME@" >&2; exit 1
+fi
+theme_link="$T/.config/zed/themes/Dark Modern HC.json"
+[[ -L $theme_link && -e $theme_link ]] || { echo "zed-config: theme is not a live symlink" >&2; exit 1; }
+second=$(HOME=$T /usr/libexec/case-os/zed-config)
+[[ -z $second ]] || { echo "zed-config: second run printed: $second" >&2; exit 1; }
+HOME=$T /usr/libexec/case-os/zed-config --check || { echo "zed-config --check: expected 0" >&2; exit 1; }
+python3 - "$T/.config/zed/settings.json" "$T/.config/zed/keymap.json" "$T/.config/zed/tasks.json" <<'PY'
+import json, sys
+
+def strip_jsonc(text):
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            out.append(ch)
+            i += 1
+            while i < n:
+                c = text[i]
+                out.append(c)
+                i += 1
+                if c == '\\' and i < n:
+                    out.append(text[i])
+                    i += 1
+                elif c == '"':
+                    break
+        elif text.startswith('//', i):
+            j = text.find('\n', i)
+            i = n if j == -1 else j
+        elif text.startswith('/*', i):
+            j = text.find('*/', i + 2)
+            i = n if j == -1 else j + 2
+        else:
+            out.append(ch)
+            i += 1
+    text = ''.join(out)
+    out = []
+    i, n = 0, len(text)
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            out.append(ch)
+            i += 1
+            while i < n:
+                c = text[i]
+                out.append(c)
+                i += 1
+                if c == '\\' and i < n:
+                    out.append(text[i])
+                    i += 1
+                elif c == '"':
+                    break
+        elif ch == ',':
+            j = i + 1
+            while j < n and text[j] in ' \t\r\n':
+                j += 1
+            if j < n and text[j] in '}]':
+                i += 1
+                continue
+            out.append(ch)
+            i += 1
+        else:
+            out.append(ch)
+            i += 1
+    return ''.join(out)
+
+for path in sys.argv[1:]:
+    try:
+        json.loads(strip_jsonc(open(path, encoding='utf-8').read()))
+    except Exception as exc:
+        print(f"zed-config: {path} is not valid JSONC: {exc}", file=sys.stderr)
+        sys.exit(1)
+PY
+rm "$T/.config/zed/keymap.json"
+rc=0
+HOME=$T /usr/libexec/case-os/zed-config --check || rc=$?
+[[ $rc -eq 2 ]] || { echo "zed-config --check: expected 2, got $rc" >&2; exit 1; }
+rm -rf "$T"
 # 802.11 power save made Wi-Fi unusable on an RTL8852CE; it must never be turned on. PPD's
 # power-saver selects tuned's powersave, whose script enables 802.11 power save, so point the
 # [profiles] power-saver entry at our derived profile that drops only that script.

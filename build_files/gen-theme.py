@@ -1327,6 +1327,217 @@ teal = "{c['type']}"
 mauve = "{c['control']}"
 peach = "{c['string']}"
 """
+def zed_alpha(color, alpha):
+    """#rrggbb with an alpha byte: Zed's #rrggbbaa, for overlays drawn on top of other colors."""
+    return f"{color}{round(alpha * 255):02x}"
+
+
+# Zed highlight captures -> (fg role or None, font_style, font_weight). Zed matches a capture
+# to the longest key that is a dot-separated prefix of it ("keyword.control.import" uses
+# "keyword.control"), so only the captures that need a different role than their parent are
+# listed. Captures come from Zed's bundled grammars and the terraform/lua/toml extensions.
+ZED_SYNTAX = {
+    "attribute": ("variable", None, None),
+    "boolean": ("keyword", None, None),
+    "comment": ("comment", None, None),
+    "comment.doc": ("comment", None, None),
+    "constant": ("constant", None, None),
+    "constant.builtin": ("keyword", None, None),
+    "constructor": ("type", None, None),
+    "diff.delta": ("modified", None, None),
+    "diff.minus": ("removed", None, None),
+    "diff.plus": ("added", None, None),
+    "embedded": ("fg", None, None),
+    "emphasis": (None, "italic", None),
+    "emphasis.strong": (None, None, 700),
+    "enum": ("type", None, None),
+    "field": ("variable", None, None),
+    "function": ("function", None, None),
+    "hint": ("muted", None, None),
+    "keyword": ("keyword", None, None),
+    "keyword.control": ("control", None, None),
+    "keyword.directive": ("control", None, None),
+    "keyword.import": ("control", None, None),
+    "keyword.preproc": ("control", None, None),
+    "label": ("label", None, None),
+    "lifetime": ("keyword", None, None),
+    "link_text": ("accent_fg", None, None),
+    "link_uri": ("link", None, None),
+    "module": ("type", None, None),
+    "namespace": ("type", None, None),
+    "number": ("number", None, None),
+    "operator": ("operator", None, None),
+    "predictive": ("muted", "italic", None),
+    "preproc": ("control", None, None),
+    "primary": ("fg", None, None),
+    "property": ("variable", None, None),
+    "punctuation": ("punctuation", None, None),
+    "punctuation.list_marker": ("keyword", None, None),
+    "punctuation.markup": ("muted", None, None),
+    "punctuation.special": ("keyword", None, None),
+    "selector": ("escape", None, None),
+    "string": ("string", None, None),
+    "string.escape": ("escape", None, None),
+    "string.regex": ("regex", None, None),
+    "string.special": ("escape", None, None),
+    "string.special.symbol": ("constant", None, None),
+    "tag": ("keyword", None, None),
+    "tag.component": ("type", None, None),
+    "text.literal": ("string", None, None),
+    "title": ("heading", None, 700),
+    "type": ("type", None, None),
+    "variable": ("variable", None, None),
+    "variable.builtin": ("keyword", None, None),
+    "variable.special": ("keyword", None, None),
+    "variant": ("constant", None, None),
+}
+
+# Zed status colors (diagnostics, git status in lists, inline diagnostic backgrounds) -> role
+ZED_STATUS = {
+    "conflict": "conflict", "created": "added", "deleted": "removed", "error": "error",
+    "hidden": "muted", "hint": "hint", "ignored": "ignored", "info": "info", "modified": "modified",
+    "predictive": "muted", "renamed": "type", "success": "success", "unreachable": "muted",
+    "warning": "warning",
+}
+
+
+def render_zed(pal, c) -> str:
+    bg = c["bg"]
+    clear = "#00000000"
+    s = {
+        "background.appearance": "opaque",
+        # chrome: Dark Modern draws side bars, tab bar, title and status bar one step darker
+        "background": c["bg_dark"],
+        "surface.background": c["bg_dark"],
+        "elevated_surface.background": c["bg_popup"],
+        "border": c["border"],
+        "border.variant": c["bg_surface"],
+        "border.focused": c["accent"],
+        "border.selected": c["accent"],
+        "border.transparent": clear,
+        "border.disabled": c["bg_surface"],
+        "element.background": c["bg_surface"],
+        "element.hover": c["bg_list_inactive"],
+        "element.active": c["bg_list_active"],
+        "element.selected": c["bg_list_active"],
+        "element.disabled": c["bg_surface"],
+        "element.selection_background": c["bg_selection"],
+        "drop_target.background": zed_alpha(c["accent"], 0.25),
+        "drop_target.border": c["accent"],
+        "ghost_element.background": clear,
+        "ghost_element.hover": c["bg_list_inactive"],
+        "ghost_element.active": c["bg_list_active"],
+        "ghost_element.selected": c["bg_list_active"],
+        "ghost_element.disabled": clear,
+        "text": c["fg"],
+        "text.muted": c["fg_dim"],
+        "text.placeholder": c["muted"],
+        "text.disabled": c["subtle"],
+        "text.accent": c["accent_fg"],
+        "icon": c["fg"],
+        "icon.muted": c["fg_dim"],
+        "icon.disabled": c["subtle"],
+        "icon.placeholder": c["muted"],
+        "icon.accent": c["accent_fg"],
+        "debugger.accent": c["red"],
+        "status_bar.background": c["bg_dark"],
+        "title_bar.background": c["bg_dark"],
+        "title_bar.inactive_background": c["bg_dark"],
+        "toolbar.background": bg,
+        "tab_bar.background": c["bg_dark"],
+        "tab.inactive_background": c["bg_dark"],
+        "tab.active_background": bg,
+        "search.match_background": c["bg_search"],
+        "search.active_match_background": c["bg_search_current"],
+        "panel.background": c["bg_dark"],
+        "panel.focused_border": c["accent"],
+        "panel.indent_guide": c["border"],
+        "panel.indent_guide_hover": c["subtle"],
+        "panel.indent_guide_active": c["subtle"],
+        "panel.overlay_background": c["bg_popup"],
+        "panel.overlay_hover": c["bg_list_inactive"],
+        "pane.focused_border": c["accent"],
+        "pane_group.border": c["border"],
+        "scrollbar.thumb.background": zed_alpha(c["muted"], 0.4),
+        "scrollbar.thumb.hover_background": zed_alpha(c["muted"], 0.7),
+        "scrollbar.thumb.active_background": zed_alpha(c["fg_dim"], 0.7),
+        "scrollbar.thumb.border": clear,
+        "scrollbar.track.background": clear,
+        "scrollbar.track.border": clear,
+        "minimap.thumb.background": zed_alpha(c["muted"], 0.2),
+        "minimap.thumb.hover_background": zed_alpha(c["muted"], 0.35),
+        "minimap.thumb.active_background": zed_alpha(c["fg_dim"], 0.35),
+        "minimap.thumb.border": clear,
+        # editor
+        "editor.foreground": c["fg"],
+        "editor.background": bg,
+        "editor.gutter.background": bg,
+        "editor.subheader.background": c["bg_dark"],
+        "editor.active_line.background": c["bg_cursorline"],
+        "editor.highlighted_line.background": c["bg_surface"],
+        "editor.debugger_active_line.background": blend(c["yellow"], bg, 0.25),
+        "editor.line_number": c["subtle"],
+        "editor.active_line_number": c["fg"],
+        "editor.hover_line_number": c["fg_dim"],
+        "editor.invisible": c["subtle"],
+        "editor.wrap_guide": c["bg_surface"],
+        "editor.active_wrap_guide": c["border"],
+        "editor.indent_guide": c["border"],
+        "editor.indent_guide_active": c["subtle"],
+        "editor.document_highlight.read_background": c["bg_list_inactive"],
+        "editor.document_highlight.write_background": c["bg_diff_text"],
+        "editor.document_highlight.bracket_background": c["bg_list_inactive"],
+        "link_text.hover": c["link"],
+        # git: gutter, file lists, word diff and conflict markers (diff hunk fills derive from these)
+        "version_control.added": c["added"],
+        "version_control.deleted": c["removed"],
+        "version_control.modified": c["modified"],
+        "version_control.renamed": c["type"],
+        "version_control.conflict": c["conflict"],
+        "version_control.ignored": c["ignored"],
+        "version_control.word_added": zed_alpha(c["added"], 0.35),
+        "version_control.word_deleted": zed_alpha(c["removed"], 0.35),
+        "version_control.conflict_marker.ours": c["bg_diff_add"],
+        "version_control.conflict_marker.theirs": c["bg_diff_change"],
+        # integrated terminal: the same colors as Ghostty
+        "terminal.background": bg,
+        "terminal.foreground": c["fg"],
+        "terminal.bright_foreground": c["fg_bright"],
+        "terminal.dim_foreground": c["fg_dim"],
+        "terminal.ansi.background": bg,
+    }
+    for name in ANSI[:8]:
+        s[f"terminal.ansi.{name}"] = c[name]
+        s[f"terminal.ansi.bright_{name}"] = c[f"bright_{name}"]
+        s[f"terminal.ansi.dim_{name}"] = blend(c[name], bg, 0.7)
+    for name, role in ZED_STATUS.items():
+        s[name] = c[role]
+        s[f"{name}.background"] = blend(c[role], bg, 0.08)  # status text on it stays >= 4.5
+        s[f"{name}.border"] = blend(c[role], bg, 0.4)
+    s["players"] = [{"cursor": c["cursor"], "background": c["accent"], "selection": c["bg_selection"]}] + [
+        {"cursor": c[r], "background": c[r], "selection": zed_alpha(c[r], 0.25)}
+        for r in ("bright_magenta", "bright_green", "bright_yellow", "bright_cyan", "bright_red", "control")
+    ]
+    s["accents"] = [c["function"], c["control"], c["link"]]
+    syntax = {}
+    for capture, (role, font_style, font_weight) in ZED_SYNTAX.items():
+        h = {}
+        if role:
+            h["color"] = c[role]
+        if font_style:
+            h["font_style"] = font_style
+        if font_weight:
+            h["font_weight"] = font_weight
+        syntax[capture] = h
+    s["syntax"] = syntax
+    family = {
+        "$schema": "https://zed.dev/schema/themes/v0.2.0.json",
+        "$comment": f"{pal['name']}: VS Code Dark Modern with better contrast. {GENERATED}",
+        "name": pal["name"],
+        "author": "case-os",
+        "themes": [{"name": pal["name"], "appearance": "dark", "style": s}],
+    }
+    return json.dumps(family, indent=2) + "\n"
 
 
 def targets(pal, c):
@@ -1350,6 +1561,7 @@ def targets(pal, c):
         "system_files/etc/gitconfig": render_gitconfig(pal, c),
         "system_files/usr/share/case-os/claude/themes/vscode-dark-modern.json": render_claude(pal, c),
         "system_files/usr/share/case-os/herdr/theme.toml": render_herdr_theme(pal, c),
+        "system_files/usr/share/case-os/zed/themes/Dark Modern HC.json": render_zed(pal, c),
     }
 
 

@@ -1,0 +1,66 @@
+#!/bin/bash
+# Seed Zed's image defaults into ~/.config/zed/ once per user: settings.json, keymap.json and
+# tasks.json are copied (with @HOME@ replaced by the user's home), and the generated theme is
+# linked so image updates keep it current. Existing files and symlinks are never overwritten or
+# deleted; the user's own copy wins. `--check` reports whether seeding would do anything.
+set -euo pipefail
+
+check=0
+if (( $# > 1 )); then
+    echo "usage: zed-config [--check]" >&2
+    exit 2
+fi
+if (( $# == 1 )); then
+    if [[ $1 == --check ]]; then
+        check=1
+    else
+        echo "usage: zed-config [--check]" >&2
+        exit 2
+    fi
+fi
+
+src=${CASE_OS_ZED_DEFAULTS:-/usr/share/case-os/zed}
+dir=${XDG_CONFIG_HOME:-$HOME/.config}/zed
+theme_rel="themes/Dark Modern HC.json"
+
+todo=()
+for f in settings.json keymap.json tasks.json; do
+    if [[ ! -e $dir/$f && ! -L $dir/$f ]]; then
+        todo+=("$f")
+    fi
+done
+need_theme=0
+if [[ ! -e $dir/$theme_rel && ! -L $dir/$theme_rel ]]; then
+    need_theme=1
+fi
+
+if (( check )); then
+    if (( ${#todo[@]} > 0 || need_theme )); then
+        exit 2
+    fi
+    exit 0
+fi
+
+if (( ${#todo[@]} == 0 && need_theme == 0 )); then
+    exit 0
+fi
+mkdir -p "$dir/themes"
+
+for f in "${todo[@]}"; do
+    tmp=$(mktemp "$dir/.$f.XXXXXX")
+    content=$(cat "$src/$f" && printf x)
+    content=${content%x}
+    content=${content//@HOME@/"$HOME"}
+    printf '%s' "$content" > "$tmp"
+    chmod 0644 "$tmp"
+    if mv -n -- "$tmp" "$dir/$f" && [[ ! -e $tmp ]]; then
+        printf 'zed-config: seeded ~/.config/zed/%s\n' "$f"
+    else
+        rm -f -- "$tmp"
+    fi
+done
+
+if (( need_theme )); then
+    ln -s -- "$src/$theme_rel" "$dir/$theme_rel"
+    printf 'zed-config: linked theme ~/.config/zed/%s\n' "$theme_rel"
+fi
