@@ -1,0 +1,9 @@
+# smartd command-line options, read by smartd.service's EnvironmentFile.
+# -q nodev0: exit 0 (not a failed unit) when there is no SMART-capable device,
+#   such as a VM with only virtio-blk; smartd still runs normally when devices exist.
+# -w: run the warning hook directly from smartd's fsdaemon_t domain. fsdaemon_t is
+#   a syslog_client_type and can execute bin_t/exec_type, so the hook's logger can
+#   write /dev/log. Running the packaged smartd_warning.sh instead transitions to
+#   smartdwarn_t, which cannot write /dev/log, and the hook must not call loginctl,
+#   runuser or notify-send itself. case-os-smartd-notify does the desktop side.
+smartd_opts="-q nodev0 --capabilities=mail -w /usr/libexec/case-os/smartd-alert-hook"

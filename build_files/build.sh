@@ -130,6 +130,13 @@ setcap cap_sys_nice+p /usr/bin/sunshine
 # ours imports it and only changes the colours, so its layout rules stay upstream's.
 cp /etc/xdg/swaync/style.css /etc/xdg/swaync/style-upstream.css
 
+### SELinux alerts and disk health
+# setroubleshoot-server provides sedispatch (the active audit dispatcher plugin in
+# /etc/audit/plugins.d/sedispatch.conf), setroubleshootd and sealert. The setroubleshoot
+# package is not installed: it is the seapplet GTK tray applet, and case-os has its own
+# notification listener instead. smartmontools brings smartd and its SELinux module.
+dnf5 install -y --setopt=install_weak_deps=False setroubleshoot-server smartmontools
+
 ### Image identity, marked the way Universal Blue marks its images (ublue-os/bluefin,
 # build_files/base/00-image-info.sh, commit 86422ce): VARIANT_ID names the image, which is what
 # the dotfiles detect a case-os machine by, and image-info.json records where updates come from.
@@ -497,6 +504,62 @@ rm -rf "$shell_home"
 # The tailscale0 zone and the Sunshine service (system_files/usr/lib/firewalld) must load.
 firewall-offline-cmd --check-config
 [[ $(firewall-offline-cmd --get-zone-of-interface=tailscale0) == tailscale ]] || { echo "firewalld: tailscale0 is not in the tailscale zone" >&2; exit 1; }
+
+### SELinux alerts, disk health and ModemManager
+# The listeners, units and configs added above exist and parse; sealert comes from
+# setroubleshoot-server, without the seapplet package.
+for f in /usr/libexec/case-os/selinux-alerts /usr/libexec/case-os/notify-session \
+         /usr/libexec/case-os/smartd-alert-hook /usr/libexec/case-os/smartd-notify \
+         /usr/lib/systemd/user/case-os-selinux-alerts.service \
+         /usr/lib/systemd/system/case-os-smartd-notify.service \
+         /usr/lib/systemd/system/smartd.service.d/10-case-os.conf \
+         /etc/smartmontools/smartd.conf /etc/sysconfig/smartmontools \
+         /usr/bin/sealert /usr/bin/setroubleshootd /usr/bin/sedispatch /usr/bin/smartd; do
+    [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
+done
+chmod 0755 /usr/libexec/case-os/selinux-alerts /usr/libexec/case-os/notify-session \
+    /usr/libexec/case-os/smartd-alert-hook /usr/libexec/case-os/smartd-notify
+bash -n /usr/libexec/case-os/notify-session
+bash -n /usr/libexec/case-os/smartd-alert-hook
+for f in /usr/libexec/case-os/selinux-alerts /usr/libexec/case-os/smartd-notify; do
+    python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$f"
+done
+if rpm -q setroubleshoot >/dev/null 2>&1; then
+    echo "setroubleshoot applet is installed" >&2
+    exit 1
+fi
+grep -qx 'active = yes' /etc/audit/plugins.d/sedispatch.conf ||
+    { echo "sedispatch is not active in audit plugins.d" >&2; exit 1; }
+grep -qx 'DEVICESCAN -H -m <nomailer> -M exec /usr/libexec/case-os/smartd-alert-hook' \
+    /etc/smartmontools/smartd.conf ||
+    { echo "smartd.conf: unexpected DEVICESCAN line" >&2; exit 1; }
+grep -q -- '-q nodev0' /etc/sysconfig/smartmontools ||
+    { echo "smartmontools: nodev0 quit mode is not set" >&2; exit 1; }
+
+systemctl enable smartd.service case-os-smartd-notify.service
+systemctl --global enable case-os-selinux-alerts.service
+for u in smartd.service case-os-smartd-notify.service; do
+    state=$(systemctl is-enabled "$u" 2>/dev/null || true)
+    [[ $state == enabled ]] || { echo "$u is not enabled: $state" >&2; exit 1; }
+done
+state=$(systemctl --global is-enabled case-os-selinux-alerts.service 2>/dev/null || true)
+[[ $state == enabled ]] ||
+    { echo "case-os-selinux-alerts.service is not enabled globally: $state" >&2; exit 1; }
+
+# Case-os machines have no WWAN modem. NetworkManager's ModemManager plugin depends on
+# the package, so it stays installed, but the unit and its D-Bus activation alias go so
+# nothing starts ModemManager at boot or on demand.
+systemctl disable ModemManager.service
+mm_state=$(systemctl is-enabled ModemManager.service 2>&1 || true)
+[[ $mm_state == disabled ]] ||
+    { echo "ModemManager.service is not disabled: $mm_state" >&2; exit 1; }
+mm_alias=$(systemctl is-enabled dbus-org.freedesktop.ModemManager1.service 2>&1 || true)
+if [[ $mm_alias != not-found ||
+      -e /etc/systemd/system/dbus-org.freedesktop.ModemManager1.service ||
+      -L /etc/systemd/system/dbus-org.freedesktop.ModemManager1.service ]]; then
+    echo "ModemManager D-Bus alias is still present: $mm_alias" >&2
+    exit 1
+fi
 
 ### Zen: zen-prefs pins the image's prefs in the active profile's user.js at every login, and
 # brotab-mediator vendors brotab's mediator into Zen's sandbox. Check the scripts' syntax and

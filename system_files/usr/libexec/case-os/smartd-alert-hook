@@ -1,0 +1,13 @@
+#!/bin/bash
+# Run directly by smartd (-w) for each warning, in smartd's fsdaemon_t domain.
+# It only records the warning in the journal: fsdaemon_t is a syslog_client_type
+# and may execute bin_t/exec_type programs, so logger reaches /dev/log, while
+# loginctl/runuser/notify-send are not allowed there (and going through the
+# packaged smartd_warning.sh would run in smartdwarn_t, which cannot write to
+# /dev/log either). case-os-smartd-notify follows this tag on the journal.
+set -u
+
+failtype=${SMARTD_FAILTYPE:-warning}
+message=${SMARTD_MESSAGE:-${SMARTD_SUBJECT:-}}
+message=${message//$'\n'/ }
+exec /usr/bin/logger -t smartd-alert -p daemon.crit -- "$failtype: $message"

@@ -1,0 +1,84 @@
+#!/bin/bash
+# Send a desktop notification to every active local graphical session as root, or to
+# the caller's session as a normal user, and always log it to the journal. Always
+# exits 0 so callers such as the smartd listener never fail on a missing desktop.
+set -uo pipefail
+
+log() {
+    logger -t case-os-notify -- "$*" 2>/dev/null || true
+}
+
+usage() {
+    echo "usage: notify-session [-u low|normal|critical] [-a APP_NAME] [-i ICON] SUMMARY [BODY]" >&2
+}
+
+urgency=normal
+app=
+icon=
+while getopts ":u:a:i:" opt; do
+    case $opt in
+        u) urgency=$OPTARG ;;
+        a) app=$OPTARG ;;
+        i) icon=$OPTARG ;;
+        :) echo "notify-session: -$OPTARG needs an argument" >&2; exit 0 ;;
+        \?) echo "notify-session: unknown option -$OPTARG" >&2; usage; exit 0 ;;
+    esac
+done
+shift $((OPTIND - 1))
+
+case $urgency in
+    low|normal|critical) ;;
+    *) echo "notify-session: invalid urgency '$urgency'" >&2; usage; exit 0 ;;
+esac
+if [[ $# -lt 1 || $# -gt 2 ]]; then
+    usage
+    exit 0
+fi
+summary=$1
+body=${2:-}
+
+log "$summary: $body"
+
+args=(-u "$urgency")
+[[ -n $app ]] && args+=(-a "$app")
+[[ -n $icon ]] && args+=(-i "$icon")
+args+=("$summary")
+[[ -n $body ]] && args+=("$body")
+
+if [[ ${EUID:-$(id -u)} -ne 0 ]]; then
+    timeout 10 notify-send "${args[@]}" >/dev/null 2>&1 || true
+    exit 0
+fi
+
+# A user can be logged in on several sessions; one notification per user is enough.
+declare -A seen=()
+sessions=$(loginctl list-sessions --no-legend 2>/dev/null || true)
+while read -r sid _rest; do
+    [[ -n $sid ]] || continue
+    props=$(loginctl show-session "$sid" \
+        -p Active -p Type -p Class -p Remote -p Name -p User 2>/dev/null || true)
+    active='' type='' class='' remote='' name='' uid=''
+    while IFS='=' read -r key value; do
+        case $key in
+            Active) active=$value ;;
+            Type) type=$value ;;
+            Class) class=$value ;;
+            Remote) remote=$value ;;
+            Name) name=$value ;;
+            User) uid=$value ;;
+        esac
+    done <<<"$props"
+    [[ $active == yes && $class == user && $remote == no ]] || continue
+    case $type in
+        wayland|x11) ;;
+        *) continue ;;
+    esac
+    [[ -n $name && -n $uid ]] || continue
+    [[ -z ${seen[$name]:-} ]] || continue
+    seen[$name]=1
+    timeout 10 runuser -u "$name" -- \
+        env XDG_RUNTIME_DIR="/run/user/$uid" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=/run/user/$uid/bus" \
+            notify-send "${args[@]}" >/dev/null 2>&1 || true
+done <<<"$sessions"
+exit 0

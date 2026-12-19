@@ -1,0 +1,15 @@
+[Unit]
+Description=Notify desktop sessions of smartd disk warnings
+# Wait until our journal reader is attached before smartd can log a warning,
+# so a warning at smartd startup (including -M test) is not missed.
+After=systemd-journald.service
+Before=smartd.service
+
+[Service]
+Type=notify
+ExecStart=/usr/libexec/case-os/smartd-notify
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

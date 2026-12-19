@@ -37,6 +37,15 @@ if [[ -n ${VM_RES:-} ]]; then
     # VM_RES sets the EDID preferred mode, which the guest's display picks at boot.
     res=,xres=${VM_RES%x*},yres=${VM_RES#*x}
 fi
+# VM_NVME=1 adds a 1 GiB NVMe namespace for testing smartd. It is only attached in the run
+# phase: the installer has no reason to see it and it is not part of the installed system.
+nvme=()
+if [[ -n ${VM_NVME:-} ]]; then
+    [[ -f /state/nvme.qcow2 ]] || qemu-img create -q -f qcow2 /state/nvme.qcow2 1G
+    nvme=(-drive 'file=/state/nvme.qcow2,if=none,id=nvme0,format=qcow2'
+          -device 'nvme,serial=case-os-vm-nvme,drive=nvme0')
+fi
+
 if [[ ${VM_DISPLAY:-vnc} == window ]]; then
     display=(-device "virtio-vga-gl${res}" -display gtk,gl=on,zoom-to-fit=on)
 else
@@ -93,7 +102,7 @@ run)
     # Secure Boot firmware with Microsoft's keys enrolled, as a real machine ships. The variable
     # store is kept between runs; it starts from Fedora's pre-enrolled template.
     [[ -s vars-run.qcow2 ]] || cp "$ovmf/OVMF_VARS_4M.secboot.qcow2" vars-run.qcow2
-    exec qemu-system-x86_64 "${common[@]}" "${display[@]}" \
+    exec qemu-system-x86_64 "${common[@]}" "${nvme[@]}" "${display[@]}" \
         -global driver=cfi.pflash01,property=secure,value=on \
         -drive if=pflash,format=qcow2,unit=0,readonly=on,file="$ovmf/OVMF_CODE_4M.secboot.qcow2" \
         -drive if=pflash,format=qcow2,unit=1,file=/state/vars-run.qcow2 \

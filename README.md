@@ -174,6 +174,9 @@ the initramfs is built: IBM Plex Sans on this image.
 | `build_files/1password.sh` | 1Password install for an image-based system | BlueBuild `modules`, commit `15f6d53`, unmodified, Apache-2.0 |
 | `system_files/etc/mango/`, `system_files/etc/greetd/` | session autostart, bar, login screen | ours; bar modules as MangoWC documents them |
 | `system_files/usr/libexec/case-os/tpm-enroll`, `case-os-tpm-enroll.service` | automatic TPM sealing at boot | ours |
+| `system_files/usr/libexec/case-os/selinux-alerts`, `system_files/usr/lib/systemd/user/case-os-selinux-alerts.service` | notifies desktop sessions of new SELinux denials with setroubleshoot's summary | ours |
+| `system_files/usr/libexec/case-os/notify-session` | sends a desktop notification to every active local graphical session, or directly as a user | ours |
+| `system_files/usr/libexec/case-os/smartd-alert-hook`, `system_files/usr/libexec/case-os/smartd-notify`, `system_files/etc/smartmontools/smartd.conf`, `system_files/etc/sysconfig/smartmontools`, `system_files/usr/lib/systemd/system/case-os-smartd-notify.service`, `system_files/usr/lib/systemd/system/smartd.service.d/10-case-os.conf` | smartd records health warnings in the journal and a system service notifies desktop sessions | ours |
 | `system_files/usr/libexec/case-os/groups`, `case-os-groups.service` | adds wheel users to the `docker` group at boot | Universal Blue `bluefin-dx-groups`, commit `86422ce`, Apache-2.0, adapted |
 | `system_files/usr/libexec/case-os/doctor`, `after-update`, `health-lib.sh`, `system_files/usr/lib/systemd/user/case-os-after-update.{service,timer}` | `case-os doctor`'s read-only health report and the after-update notification, sharing the failed-unit, AVC and image checks | ours |
 | `/usr/share/case-os/` | `flatpaks.txt`, `keys.tsv`, `image-info.json` | image data; the directory and `VARIANT_ID=case-os` in `/usr/lib/os-release` mark a case-os machine |
@@ -456,6 +459,50 @@ choice wins and a pre-existing dotfiles setup keeps its own files.
 - **`40-zen-prefs`** runs `/usr/libexec/case-os/zen-prefs`: pins the Zen prefs case-os owns in the active profile's `user.js`, printing nothing when there is no profile or the prefs are current.
 - **`41-brotab-mediator`** runs `/usr/libexec/case-os/brotab-mediator`: vendors brotab's native-messaging mediator into Zen's Flatpak sandbox, exiting 0 silently when Zen is not installed, printing the missing prerequisite and exiting 75 when the override, mise, mise's `pipx:brotab` or uv is missing, and printing nothing when already current.
 
+## SELinux alerts and disk health
+
+`setroubleshoot-server` and `smartmontools` are installed; the `setroubleshoot` package (the
+`seapplet` GTK tray applet) is not. `setroubleshoot-server` adds 5 MiB (`setroubleshoot-server`,
+`setroubleshoot-plugins`, `python3-rpm`, `python3-systemd`; Fedora 45 lists no weak dependencies
+for it), and the combined install with `smartmontools` adds 7 MiB including
+`smartmontools-selinux`. Fedora's `sedispatch` audit plugin is already active in
+`/etc/audit/plugins.d/sedispatch.conf` and `auditd` is enabled in the base image;
+`setroubleshootd.service` is D-Bus activated as `org.fedoraproject.Setroubleshootd`.
+
+An ordinary user may receive `org.fedoraproject.SetroubleshootdIface.alert` and call
+`get_all_alerts`, `get_alert`, `start` and `finish`: the D-Bus policy allows them for the
+default context, and `setroubleshoot.conf` sets `client_users = *`. `sealert -l <id>` also works
+as a normal user: `/run/setroubleshoot` is 0711, the server socket is 0666, and `sealert` only
+calls the allowed D-Bus `start`/`finish` methods before querying that socket.
+
+`case-os-selinux-alerts.service` is a user unit started with `graphical-session.target`. It
+subscribes to the `alert(level, local_id)` signal on the system bus, reads setroubleshoot's own
+one-line summary with `get_all_alerts` (falling back to `sealert -l`), and runs `notify-send -a
+SELinux` with the summary and `sealert -l <local_id>` as the body; urgency is `critical` for
+level `red` and `normal` otherwise. The same local id is skipped for 60 s. If
+setroubleshoot-server is absent or its bus name never appears, the listener only waits. It runs
+as the user in `unconfined_t`, so it causes no AVCs.
+
+`smartd` monitors every device's health with `DEVICESCAN -H` in
+`/etc/smartmontools/smartd.conf` (for NVMe, `-H` checks all Critical Warning bits in its
+SMART/Health log), with `-m <nomailer> -M exec /usr/libexec/case-os/smartd-alert-hook` so every
+warning, including `-M test`, invokes the hook without sending mail.
+`/etc/sysconfig/smartmontools` sets `-q nodev0`, so smartd exits 0 (not a failed unit) when no
+SMART-capable device exists, such as the test VM's virtio-blk disk, and `-w
+/usr/libexec/case-os/smartd-alert-hook` so smartd runs the hook directly. smartd runs in
+`fsdaemon_t`, which is a `syslog_client_type` and may execute `bin_t`/`exec_type`; the hook
+therefore only runs `logger -t smartd-alert` to record the warning in the journal. Calling
+`loginctl`, `runuser` or `notify-send` from the hook would be denied, and going through Fedora's
+`smartd_warning.sh` would run it in `smartdwarn_t`, which cannot write to `/dev/log`. A drop-in
+clears Fedora's `ConditionVirtualization=no` so smartd also runs in VMs with a passed-through
+NVMe device. `case-os-smartd-notify.service` follows `SYSLOG_IDENTIFIER=smartd-alert` with
+`python3-systemd` and calls `notify-session -u critical -a smartd`; with no devices and no
+warnings it does nothing.
+
+ModemManager is installed because NetworkManager's ModemManager plugin depends on it, but
+case-os machines have no WWAN modem: the unit is disabled and its
+`dbus-org.freedesktop.ModemManager1.service` activation alias removed, so nothing starts it.
+
 ## Power
 
 Wi-Fi power save is never enabled: 802.11 power save made Wi-Fi unusable on an RTL8852CE
@@ -583,6 +630,23 @@ vm/vm start vnc   # or headless, viewed at vnc://127.0.0.1:5901
 ```
 
 `VM_RES=3840x2160 vm/vm start vnc` gives the guest a 4K preferred mode, for checking HiDPI screens such as the greeter.
+
+`VM_NVME=1 vm/vm start` creates `.build/vm/nvme.qcow2` (1 GiB) if missing and attaches it as
+`/dev/nvme0` (QEMU serial `case-os-vm-nvme`) in the run phase only, for testing smartd. To
+trigger a test warning through the real smartd path in the VM:
+
+```sh
+printf '/dev/nvme0 -H -m <nomailer> -M exec /usr/libexec/case-os/smartd-alert-hook -M test\n' |
+    sudo tee /tmp/smartd-test.conf
+sudo systemctl stop smartd
+sudo smartd -q onecheck -w /usr/libexec/case-os/smartd-alert-hook -c /tmp/smartd-test.conf
+sudo systemctl start smartd
+```
+
+The hook records `EmailTest: TEST EMAIL from smartd for device: /dev/nvme0` in the journal,
+`case-os-smartd-notify` forwards it, and every active desktop session gets a critical `smartd
+test warning` notification with that message as its body. `-w` is needed when running smartd by
+hand because it does not read `/etc/sysconfig/smartmontools`.
 
 In the window, `Ctrl+Alt+G` grabs and releases the keyboard. The window needs this session's
 Wayland socket and the GPU's render node, which SELinux denies a confined container, so that one

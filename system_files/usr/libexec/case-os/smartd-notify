@@ -1,0 +1,53 @@
+#!/usr/bin/python3
+"""Notify active desktop sessions of smartd warnings recorded by the journal hook."""
+import os
+import subprocess
+import sys
+
+from systemd import daemon, journal
+
+TAG = "smartd-alert"
+NOTIFY_SESSION = "/usr/libexec/case-os/notify-session"
+
+
+def notify(line):
+    failtype, separator, message = line.partition(": ")
+    if failtype == "EmailTest":
+        summary = "smartd test warning"
+        body = message if separator else line
+    else:
+        summary = "SMART disk warning"
+        body = line
+    try:
+        subprocess.run(
+            [NOTIFY_SESSION, "-u", "critical", "-a", "smartd", summary, body],
+            check=False,
+            timeout=60,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def main():
+    reader = journal.Reader()
+    reader.seek_tail()
+    reader.add_match(SYSLOG_IDENTIFIER=TAG)
+    if "NOTIFY_SOCKET" in os.environ:
+        daemon.notify("READY=1")
+
+    while True:
+        state = reader.wait(30)
+        if state not in (journal.APPEND, journal.INVALIDATE):
+            continue
+        for entry in reader:
+            raw = entry.get("MESSAGE", "")
+            if isinstance(raw, bytes):
+                raw = raw.decode("utf-8", "replace")
+            line = " ".join(str(raw).split())
+            if line:
+                notify(line)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

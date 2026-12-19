@@ -12,6 +12,7 @@
 #   vm/vm key KEYS     send one key or chord in QEMU's names, e.g. ret, alt-ret, ctrl-alt-f2
 #   vm/vm serial LINE  send LINE and Enter to the guest's serial console (log: .build/vm/serial-run.log)
 #   VM_RES=WIDTHxHEIGHT vm/vm start [vnc|window] sets the virtual display's preferred mode, e.g. VM_RES=3840x2160.
+#   VM_NVME=1 vm/vm start [vnc|window] attaches a 1 GiB NVMe device (serial case-os-vm-nvme) for testing smartd.
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 state=$repo/.build/vm
@@ -21,8 +22,9 @@ image=case-os-vm-runner:latest
 mkdir -p "$state"
 runner() {    # $1 = extra docker flag (-d or --rm), $2 = guest.sh mode, $3 = window or vnc
     cp "$repo/vm/ks.cfg" "$repo/vm/guest.sh" "$state/"
-    local display=() res=()
+    local display=() res=() nvme=()
     [[ -n ${VM_RES:-} ]] && res=(-e VM_RES)
+    [[ -n ${VM_NVME:-} ]] && nvme=(-e VM_NVME)
     if [[ ${3:-vnc} == window ]]; then
         # QEMU's window needs this session's Wayland socket and the GPU's render node. SELinux
         # lets a confined container reach neither, so labelling is switched off for this one
@@ -34,7 +36,7 @@ runner() {    # $1 = extra docker flag (-d or --rm), $2 = guest.sh mode, $3 = wi
     fi
     # Host networking because docker's bridge has no route out on this laptop; QEMU's own
     # user-mode network is what the guest sees. :Z relabels .build/vm for the container.
-    docker run "$1" --name "$name" --user "$(id -u):$(id -g)" --network host "${res[@]}" "${display[@]}" \
+    docker run "$1" --name "$name" --user "$(id -u):$(id -g)" --network host "${res[@]}" "${nvme[@]}" "${display[@]}" \
         --device /dev/kvm -v "$state:/state:Z" --entrypoint /bin/bash "$image" /state/guest.sh "$2"
 }
 monitor() { docker exec -i "$name" socat - UNIX-CONNECT:/state/monitor.sock >/dev/null; }

@@ -1,0 +1,137 @@
+#!/usr/bin/python3
+"""Notify the desktop of new SELinux denials reported by setroubleshootd.
+
+setroubleshootd emits org.fedoraproject.SetroubleshootdIface.alert(level, local_id)
+on the system bus. The alert's summary comes from its own get_all_alerts method
+(the D-Bus policy allows every user to call it), one notification per alert id,
+and the body is the sealert command that opens the full report.
+"""
+import subprocess
+import sys
+import time
+
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+
+BUS_NAME = "org.fedoraproject.Setroubleshootd"
+OBJECT_PATH = "/org/fedoraproject/Setroubleshootd"
+INTERFACE = "org.fedoraproject.SetroubleshootdIface"
+DEDUP_SECONDS = 60
+
+_seen = {}
+
+
+def one_line(text):
+    """setroubleshoot summaries can wrap; a notification title is one line."""
+    return " ".join(str(text).split())
+
+
+def dbus_summary(connection, local_id):
+    try:
+        reply = connection.call_sync(
+            BUS_NAME,
+            OBJECT_PATH,
+            INTERFACE,
+            "get_all_alerts",
+            None,
+            GLib.VariantType.new("(a(ssi))"),
+            Gio.DBusCallFlags.NONE,
+            5000,
+            None,
+        )
+    except GLib.Error:
+        return ""
+    for alert_id, summary, _count in reply.unpack()[0]:
+        if alert_id == local_id:
+            return one_line(summary)
+    return ""
+
+
+def sealert_summary(local_id):
+    """Fallback for a daemon that answered the signal but not get_all_alerts."""
+    try:
+        result = subprocess.run(
+            ["sealert", "-l", local_id],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    for line in result.stdout.splitlines():
+        if line.strip():
+            return one_line(line)
+    return ""
+
+
+def notify(summary, body, urgency):
+    try:
+        subprocess.run(
+            ["notify-send", "-a", "SELinux", "-u", urgency, summary, body],
+            check=False,
+            timeout=10,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def on_alert(connection, _sender, _path, _interface, _signal, parameters):
+    try:
+        level, local_id = parameters.unpack()
+    except (TypeError, ValueError):
+        return
+    local_id = str(local_id)
+    if not local_id:
+        return
+
+    now = time.monotonic()
+    last = _seen.get(local_id)
+    if last is not None and now - last < DEDUP_SECONDS:
+        return
+    _seen[local_id] = now
+    if len(_seen) > 100:
+        for key, stamp in list(_seen.items()):
+            if now - stamp >= DEDUP_SECONDS:
+                del _seen[key]
+
+    summary = dbus_summary(connection, local_id) or sealert_summary(local_id)
+    if not summary:
+        summary = f"SELinux denial {local_id}"
+    urgency = "critical" if str(level).lower() == "red" else "normal"
+    notify(summary, f"sealert -l {local_id}", urgency)
+
+
+def main():
+    connection = None
+    while connection is None:
+        try:
+            connection = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+        except GLib.Error as exc:
+            # The system bus is normally already up; wait rather than crash-loop.
+            print(f"selinux-alerts: system bus unavailable: {exc}", file=sys.stderr, flush=True)
+            time.sleep(5)
+
+    # No check for the daemon's name owner: if setroubleshoot-server is not
+    # installed, or setroubleshootd has not been activated yet, matching simply
+    # waits and the service stays alive without a failed unit.
+    connection.signal_subscribe(
+        BUS_NAME,
+        INTERFACE,
+        "alert",
+        OBJECT_PATH,
+        None,
+        Gio.DBusSignalFlags.NONE,
+        on_alert,
+    )
+    try:
+        GLib.MainLoop().run()
+    except KeyboardInterrupt:
+        pass
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
