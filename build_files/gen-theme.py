@@ -267,50 +267,528 @@ def render_gtk_colors(pal, c, comment: str) -> str:
 
 
 def render_swaync(pal, c) -> str:
-    r, g, b = rgb(c["bg_popup"])
-    return f"""/* {pal['name']} stylesheet for swaync. Imports upstream layout rules from style-upstream.css. */
+    # The action buttons' text must stay readable on their surface and accent backgrounds.
+    for fg_role, bg_role in (("fg", "bg_surface"), ("fg_bright", "accent"),
+                             ("fg_dim", "bg_popup"), ("error", "bg_popup")):
+        r = contrast(c[fg_role], c[bg_role])
+        if r < 4.5:
+            sys.exit(f"gen-theme: swaync {fg_role} on {bg_role}: contrast {r:.2f} < 4.5")
+    return f"""/* {pal['name']} stylesheet for swaync 0.12's GTK4 widget tree. */
 /* {GENERATED} */
-@import url("style-upstream.css");
 
-:root {{
-  --cc-bg: {rgba_css(c['bg_dark'], 0.97)};
-  --noti-border-color: {c['border']};
-  --noti-bg: {r}, {g}, {b};
-  --noti-bg-alpha: 0.97;
-  --noti-bg-darker: {c['bg_dark']};
-  --noti-bg-hover: {c['bg_cursorline']};
-  --noti-bg-focus: {c['bg_surface']};
-  --noti-close-bg: {c['bg_list_inactive']};
-  --noti-close-bg-hover: {c['border']};
-  --text-color: {c['bright_white']};
-  --text-color-disabled: {c['bright_black']};
-  --bg-selected: {c['accent']};
-  --border-radius: 10px;
-  --font-size-body: 13px;
-  --font-size-summary: 14px;
-  --notification-icon-size: 48px;
+* {{
+  font-family: "IBM Plex Sans", "BlexMono Nerd Font";
+  font-size: 13px;
+  text-shadow: none;
+  box-shadow: none;
 }}
-@define-color cc-bg {rgba_css(c['bg_dark'], 0.97)};
-@define-color noti-border-color {c['border']};
-@define-color noti-bg {rgba_css(c['bg_popup'], 0.97)};
-@define-color noti-bg-opaque {c['bg_popup']};
-@define-color noti-bg-darker {c['bg_dark']};
-@define-color noti-bg-hover {c['bg_cursorline']};
-@define-color noti-bg-focus {c['bg_surface']};
-@define-color noti-close-bg {c['bg_list_inactive']};
-@define-color noti-close-bg-hover {c['border']};
-@define-color text-color {c['bright_white']};
-@define-color text-color-disabled {c['bright_black']};
-@define-color bg-selected {c['accent']};
 
-* {{ font-family: "IBM Plex Sans", "BlexMono Nerd Font"; }}
-.notification-row .notification-background .notification.critical {{ border: 1px solid {c['red']}; }}
-.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .summary {{ color: {c['fg_bright']}; }}
-.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .time {{ color: {c['muted']}; font-weight: normal; font-size: 12px; }}
-.notification-row .notification-background .notification .notification-default-action .notification-content .text-box .body {{ color: {c['fg_dim']}; }}
-.notification-row .notification-background .notification.critical .notification-default-action .notification-content .text-box .summary {{ color: {c['bright_red']}; }}
-.widget-title > label {{ color: {c['fg_bright']}; font-weight: 600; }}
-.widget-dnd switch:checked {{ background: {c['accent']}; }}
+blankwindow, notificationwindow,
+.blank-window, .floating-notifications {{
+  background: transparent;
+}}
+
+.floating-notifications scrolledwindow,
+.floating-notifications viewport,
+.floating-notifications list {{
+  background: transparent;
+}}
+
+.control-center {{
+  background: {rgba_css(c['bg_dark'], 0.97)};
+  color: {c['fg']};
+  border: 1px solid {c['border']};
+  border-radius: 12px;
+}}
+
+.control-center viewport {{
+  background: transparent;
+}}
+
+.widgets {{
+  background: transparent;
+  margin: 0;
+  padding: 0;
+}}
+
+scrollbar {{
+  background: transparent;
+  border: none;
+}}
+
+scrollbar slider {{
+  background: {c['border']};
+  border: none;
+  border-radius: 999px;
+  min-width: 4px;
+  min-height: 4px;
+}}
+
+scrollbar slider:hover {{
+  background: {c['muted']};
+}}
+
+.widget {{
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 12px;
+  background: transparent;
+}}
+
+.widget > label {{
+  color: {c['fg']};
+}}
+
+.widget-title {{
+  padding: 12px 12px 4px 12px;
+}}
+
+.widget-title > label {{
+  color: {c['fg_bright']};
+  font-size: 16px;
+  font-weight: 600;
+}}
+
+.widget-dnd {{
+  padding: 4px 12px;
+}}
+
+.widget-dnd > label {{
+  color: {c['fg']};
+  font-size: 13px;
+  font-weight: 500;
+  margin-right: 8px;
+}}
+
+.widget-dnd switch {{
+  background: {c['bg_surface']};
+  border: 1px solid {c['border']};
+  border-radius: 999px;
+  min-width: 38px;
+  min-height: 22px;
+  padding: 0;
+}}
+
+.widget-dnd switch slider {{
+  background: {c['muted']};
+  border: none;
+  border-radius: 999px;
+  min-width: 16px;
+  min-height: 16px;
+  margin: 2px;
+  box-shadow: none;
+}}
+
+.widget-dnd switch:checked {{
+  background: {c['accent']};
+  border-color: {c['accent']};
+}}
+
+.widget-dnd switch:checked slider {{
+  background: {c['fg_bright']};
+}}
+
+.widget-title > button,
+.widget-inhibitors > button,
+.widget-buttons-grid flowboxchild > button,
+.notification-alt-actions .notification-action > button,
+.inline-reply-button {{
+  background: {c['bg_surface']};
+  color: {c['fg']};
+  border: 1px solid {c['border']};
+  border-radius: 8px;
+  padding: 2px 10px;
+  min-height: 24px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 500;
+  box-shadow: none;
+  text-shadow: none;
+}}
+
+.widget-title > button:hover,
+.widget-title > button:focus,
+.widget-title > button:active,
+.widget-inhibitors > button:hover,
+.widget-inhibitors > button:focus,
+.widget-inhibitors > button:active,
+.widget-buttons-grid flowboxchild > button:hover,
+.widget-buttons-grid flowboxchild > button:focus,
+.widget-buttons-grid flowboxchild > button:active,
+.notification-alt-actions .notification-action > button:hover,
+.notification-alt-actions .notification-action > button:focus,
+.notification-alt-actions .notification-action > button:active,
+.inline-reply-button:hover,
+.inline-reply-button:focus,
+.inline-reply-button:active {{
+  background: {c['accent']};
+  color: {c['fg_bright']};
+  border-color: {c['accent']};
+}}
+
+.widget-title > button:disabled,
+.widget-inhibitors > button:disabled,
+.widget-buttons-grid flowboxchild > button:disabled,
+.notification-alt-actions .notification-action > button:disabled,
+.inline-reply-button:disabled {{
+  background: transparent;
+  color: {c['muted']};
+  border-color: {c['border']};
+}}
+
+.widget-buttons-grid {{
+  padding: 6px 12px 8px 12px;
+}}
+
+.widget-buttons-grid flowbox {{
+  margin: 0;
+  padding: 0;
+}}
+
+.widget-buttons-grid flowboxchild {{
+  margin: 0;
+  padding: 0;
+}}
+
+.widget-inhibitors {{
+  padding: 4px 12px;
+}}
+
+.widget-inhibitors > label {{
+  color: {c['fg_dim']};
+  font-size: 12px;
+  font-weight: 500;
+  margin-right: 8px;
+}}
+
+.widget-mpris {{
+  padding: 8px 12px 4px 12px;
+}}
+
+.widget-mpris-player {{
+  background: {c['bg_popup']};
+  border: 1px solid {c['border']};
+  border-radius: 12px;
+}}
+
+.widget-mpris .mpris-background {{
+  opacity: 0.35;
+}}
+
+.widget-mpris .mpris-overlay {{
+  padding: 10px 12px;
+  background: transparent;
+  border-radius: 12px;
+}}
+
+.widget-mpris-album-art {{
+  -gtk-icon-size: 56px;
+  border-radius: 8px;
+  color: {c['fg_dim']};
+}}
+
+.widget-mpris-title {{
+  color: {c['fg_bright']};
+  font-size: 13px;
+  font-weight: 600;
+}}
+
+.widget-mpris-subtitle {{
+  color: {c['fg_dim']};
+  font-size: 12px;
+}}
+
+.widget-mpris button {{
+  background: transparent;
+  color: {c['fg_dim']};
+  border: none;
+  border-radius: 999px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 2px;
+  box-shadow: none;
+  -gtk-icon-size: 16px;
+}}
+
+.widget-mpris button:hover {{
+  background: {c['bg_surface']};
+  color: {c['fg_bright']};
+}}
+
+.widget-mpris button:disabled {{
+  color: {c['subtle']};
+}}
+
+.widget-notifications {{
+  margin: 0;
+  padding: 0;
+}}
+
+.control-center-list {{
+  background: transparent;
+  padding: 0;
+}}
+
+.control-center-list-placeholder {{
+  padding: 32px 12px;
+  opacity: 1;
+}}
+
+.control-center-list-placeholder image {{
+  -gtk-icon-size: 40px;
+  color: {c['subtle']};
+  opacity: 0.8;
+}}
+
+.control-center-list-placeholder label {{
+  color: {c['muted']};
+  font-size: 13px;
+  font-weight: 500;
+}}
+
+.notification-row {{
+  background: none;
+  outline: none;
+}}
+
+.notification-row:focus {{
+  background: transparent;
+}}
+
+.notification-row .notification-background {{
+  padding: 4px 12px;
+}}
+
+.notification-row .notification-background .notification {{
+  background: {c['bg_popup']};
+  border: 1px solid {c['border']};
+  border-radius: 12px;
+  padding: 0;
+  box-shadow: none;
+  transition: background 0.15s ease-in-out, border-color 0.15s ease-in-out;
+}}
+
+.notification-row .notification-background .notification:hover,
+.notification-row .notification-background .notification .notification-default-action:hover {{
+  background: {c['bg_surface']};
+}}
+
+.notification-row .notification-background .notification.critical {{
+  border-left: 3px solid {c['error']};
+}}
+
+.notification-row .notification-background .notification.critical .notification-content .summary {{
+  color: {c['error']};
+}}
+
+.notification-row .notification-background .notification.low .notification-content .summary {{
+  color: {c['fg']};
+}}
+
+.notification-row .notification-background .notification.low .notification-content .body {{
+  color: {c['muted']};
+}}
+
+.notification-row .notification-background .notification.low .image {{
+  opacity: 0.75;
+}}
+
+.notification-row:focus .notification,
+.notification-group:focus .notification {{
+  border-color: {c['accent']};
+}}
+
+.notification-default-action {{
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 12px;
+  background: transparent;
+  color: {c['fg']};
+  box-shadow: none;
+  transition: background 0.15s ease-in-out;
+}}
+
+.notification-default-action:not(:only-child) {{
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 0;
+}}
+
+.notification-content {{
+  padding: 10px 12px;
+  background: transparent;
+  border-radius: 12px;
+}}
+
+.notification-content .image {{
+  -gtk-icon-size: 36px;
+  border-radius: 8px;
+  margin: 0 12px 0 0;
+  padding: 0;
+}}
+
+.notification-content .app-icon {{
+  -gtk-icon-size: 12px;
+  border-radius: 4px;
+  margin: 0;
+  padding: 0;
+}}
+
+.notification-content .text-box {{
+  margin: 0;
+  padding: 0;
+}}
+
+.notification-content .summary {{
+  color: {c['fg_bright']};
+  font-size: 14px;
+  font-weight: 600;
+}}
+
+.notification-content .time {{
+  color: {c['muted']};
+  font-size: 11px;
+  font-weight: normal;
+  margin-right: 26px;
+}}
+
+.notification-content .body {{
+  color: {c['fg_dim']};
+  font-size: 13px;
+  font-weight: normal;
+  margin-top: 2px;
+}}
+
+.notification-content progressbar {{
+  min-height: 4px;
+}}
+
+.notification-content progressbar trough {{
+  min-height: 4px;
+  border: none;
+  border-radius: 999px;
+  background: {c['bg_dark']};
+}}
+
+.notification-content progressbar progress {{
+  min-height: 4px;
+  border: none;
+  border-radius: 999px;
+  background: {c['accent']};
+}}
+
+.notification-content picture {{
+  border-radius: 8px;
+}}
+
+.inline-reply-entry {{
+  background: {c['bg_dark']};
+  color: {c['fg']};
+  border: 1px solid {c['border']};
+  border-radius: 8px;
+  padding: 4px 8px;
+  min-height: 24px;
+  caret-color: {c['accent_fg']};
+}}
+
+.inline-reply-entry:focus {{
+  border-color: {c['accent']};
+}}
+
+.inline-reply-button {{
+  margin-left: 6px;
+}}
+
+.notification-alt-actions {{
+  background: transparent;
+  padding: 0 12px 10px 12px;
+}}
+
+.notification-alt-actions .notification-action {{
+  padding: 0;
+  margin: 2px 4px 2px 0;
+  background: transparent;
+}}
+
+.close-button {{
+  background: {c['bg_surface']};
+  color: {c['fg_dim']};
+  border: 1px solid {c['border']};
+  border-radius: 999px;
+  padding: 0;
+  margin: 6px;
+  min-width: 20px;
+  min-height: 20px;
+  box-shadow: none;
+  -gtk-icon-size: 11px;
+  transition: background 0.15s ease-in-out;
+}}
+
+.close-button image {{
+  -gtk-icon-size: 11px;
+}}
+
+.close-button:hover {{
+  background: {c['bg_list_inactive']};
+  color: {c['fg_bright']};
+  border-color: {c['border']};
+}}
+
+.notification-group {{
+  background: transparent;
+}}
+
+.notification-group.not-expanded {{
+  opacity: 0.7;
+}}
+
+.notification-group.collapsed .notification-row:not(:last-child) .notification-default-action,
+.notification-group.collapsed .notification-row:not(:last-child) .notification-alt-actions {{
+  opacity: 0;
+}}
+
+.notification-group-headers {{
+  margin: 4px 14px 2px 14px;
+}}
+
+.notification-group-icon {{
+  -gtk-icon-size: 20px;
+  color: {c['fg_dim']};
+}}
+
+.notification-group-header {{
+  color: {c['fg_bright']};
+  font-size: 13px;
+  font-weight: 600;
+}}
+
+.notification-group-buttons {{
+  margin: 4px 12px;
+}}
+
+.notification-group-buttons button {{
+  background: transparent;
+  color: {c['fg_dim']};
+  border: none;
+  border-radius: 999px;
+  min-width: 20px;
+  min-height: 20px;
+  padding: 0;
+  box-shadow: none;
+}}
+
+.notification-group-buttons button:hover {{
+  background: {c['bg_surface']};
+  color: {c['fg_bright']};
+}}
+
+.notification-group-close-button .close-button {{
+  margin: 6px;
+}}
+
+.floating-notifications .notification-row .notification-background {{
+  padding: 4px 12px;
+}}
 """
 
 
