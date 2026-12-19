@@ -56,7 +56,7 @@ if ! err=$(gdbus call --system \
     --dest "$PROFILES_DEST" \
     --object-path "$PROFILES_PATH" \
     --method org.freedesktop.DBus.Properties.Set \
-    "$PROFILES_IFACE" ActiveProfile "'$profile'" 2>&1); then
+    "$PROFILES_IFACE" ActiveProfile "<'$profile'>" 2>&1); then
     fail "${err:-could not set power profile to $profile}"
 fi
 

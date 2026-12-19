@@ -21,7 +21,7 @@ common=(
     -tpmdev emulator,id=tpm0,chardev=chrtpm -device tpm-crb,tpmdev=tpm0
     -drive file=/state/disk.qcow2,if=virtio,format=qcow2,discard=unmap
     -netdev user,id=n0 -device virtio-net-pci,netdev=n0
-    -device qemu-xhci,id=xhci -device usb-tablet
+    -device qemu-xhci -device usb-tablet
     -monitor unix:/state/monitor.sock,server,nowait
     # .build/vm/share on the host is the 9p share "share" in the guest, for getting files out.
     -virtfs local,path=/state/share,mount_tag=share,security_model=none,id=share

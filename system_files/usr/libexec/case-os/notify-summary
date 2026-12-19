@@ -424,6 +424,7 @@ def main():
     if not kept:
         notify_failure("there were no notifications to summarize")
         return 1
+    title_clock = time.strftime("%H:%M", time.localtime(kept[0]["t"]))
     try:
         summary = call_model(prompt, cfg, opencode)
     except ModelTimeout:
@@ -439,7 +440,7 @@ def main():
         notify_failure("an unexpected error occurred")
         return 1
 
-    send_notification(f"Notifications since {clock}", summary[:MAX_BODY_CHARS])
+    send_notification(f"Notifications since {title_clock}", summary[:MAX_BODY_CHARS])
     try:
         write_mark(mark_path(), kept[-1]["t"])
     except Exception:

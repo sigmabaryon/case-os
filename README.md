@@ -610,21 +610,25 @@ progress. Click it for `case-os backup status`.
   `~/Backups/snapshots/latest` (a read-only restic mount); copy files with yazi (`y`) and paste
   them into your home directory (`p`). Leaving yazi unmounts the restic mount and, if browse mounted
   the drive, the drive.
-- **Whole-directory restore from the branch:** mount the drive, then for example
+- **Restore a directory:** mount the drive, then for example (the UUID is in
+  `~/.config/case-os/backup.conf`):
 
   ```sh
-  drive=$(lsblk -J -p -o MOUNTPOINTS,UUID | jq -r '.blockdevices[] | select(.uuid=="<uuid>") | .mountpoints[0]')
+  drive=$(lsblk -n -o MOUNTPOINT /dev/disk/by-uuid/<uuid>)
   RESTIC_PASSWORD_COMMAND="secret-tool lookup service case-os-backup fs-uuid <uuid>" \
     restic -r "$drive/case-os-backup/$(hostname)" restore latest --target ~/restore --include ~/Documents
   ```
 
-- **On a new machine:** mount the drive and list snapshots with the password from 1Password (or
-  your saved copy), then let `setup` reuse the repository:
+- **On a new machine:** `setup` looks for the repository at `case-os-backup/<this machine's
+  hostname>`, so with the same hostname it offers to reuse it (answer Y and enter the password
+  from 1Password or your saved copy). With a different hostname, restore directly with
 
   ```sh
-  restic -r /run/media/$USER/<label>/case-os-backup/<host> snapshots
-  case-os backup setup   # choose the drive, answer Y to "Reuse it?" and enter the password
+  restic -r <mount>/case-os-backup/<old hostname> restore latest --target ~/restore
   ```
+
+  (restic asks for the password), then run `case-os backup setup` to start a new repository for
+  the new machine.
 
 ## Power
 

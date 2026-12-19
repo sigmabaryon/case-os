@@ -30,6 +30,11 @@ usage: case-os backup setup|now|status|browse
 EOF
 }
 
+valid_fs_uuid() {
+    local value=$1
+    [[ $value =~ ^([0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}|[0-9A-Fa-f]{16}|[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12})$ ]]
+}
+
 FS_UUID=""
 REPO_SUBDIR=""
 CONFIG_ERROR=""
@@ -59,7 +64,7 @@ load_config() {
         fi
         case $key in
             FS_UUID)
-                if [[ ! $val =~ ^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$ ]]; then
+                if ! valid_fs_uuid "$val"; then
                     CONFIG_ERROR="$CONFIG_FILE:$lineno: invalid FS_UUID"
                     return 2
                 fi
@@ -399,8 +404,24 @@ cmd_run() {
     if [[ ! -t 1 ]]; then
         backup_args+=(--quiet)
     fi
-    run_step "restic backup" env RESTIC_REPOSITORY="$repo" RESTIC_PASSWORD_COMMAND="$pw_cmd" restic "${backup_args[@]}" ||
-        fail_run "${STEP_ERROR:-restic backup failed}"
+    local backup_rc=0 unreadable_errors=0
+    RUN_TMP_ERR=$(mktemp "${TMPDIR:-/tmp}/case-os-backup.XXXXXX")
+    env RESTIC_REPOSITORY="$repo" RESTIC_PASSWORD_COMMAND="$pw_cmd" restic "${backup_args[@]}" 2>"$RUN_TMP_ERR" || backup_rc=$?
+    if (( backup_rc != 0 && backup_rc != 3 )); then
+        STEP_ERROR=$(last_nonempty_line "$RUN_TMP_ERR")
+        if [[ -z $STEP_ERROR ]]; then
+            STEP_ERROR="restic backup failed (exit $backup_rc)"
+        fi
+        rm -f "$RUN_TMP_ERR"
+        RUN_TMP_ERR=""
+        fail_run "$STEP_ERROR"
+    fi
+    if (( backup_rc == 3 )); then
+        unreadable_errors=$(grep -c 'error:' "$RUN_TMP_ERR" || true)
+        log_msg "restic backup reported $unreadable_errors error: lines (some files could not be read)"
+    fi
+    rm -f "$RUN_TMP_ERR"
+    RUN_TMP_ERR=""
 
     local -a forget_args=(forget --keep-daily 7 --keep-weekly 4 --keep-monthly 12 --host "$host")
     local did_prune=0
@@ -439,10 +460,16 @@ print(len(data) if isinstance(data, list) else 0)
 
     write_ts "$STATE_LAST_SUCCESS"
     rm -f "$STATE_LAST_ERROR"
+    local suffix
     if (( already_mounted )); then
-        notify_done "$snapshots" "drive left mounted"
+        suffix="drive left mounted"
     else
-        notify_done "$snapshots" "safe to unplug"
+        suffix="safe to unplug"
+    fi
+    if (( backup_rc == 3 )); then
+        notify_done "$snapshots" "some files could not be read · $suffix"
+    else
+        notify_done "$snapshots" "$suffix"
     fi
     log_msg "backup done: $snapshots snapshots"
     return 0
@@ -577,6 +604,10 @@ EOF
         idx=$((choice - 1))
     fi
     local dev=${paths[$idx]} uuid=${uuids[$idx]}
+    if ! valid_fs_uuid "$uuid"; then
+        printf 'Unsupported filesystem UUID on %s: %s\n' "$dev" "$uuid" >&2
+        return 1
+    fi
 
     SETUP_DEV=$dev
     SETUP_MOUNTED=0
