@@ -489,12 +489,14 @@ SMART/Health log), with `-m <nomailer> -M exec /usr/libexec/case-os/smartd-alert
 warning, including `-M test`, invokes the hook without sending mail.
 `/etc/sysconfig/smartmontools` sets `-q nodev0`, so smartd exits 0 (not a failed unit) when no
 SMART-capable device exists, such as the test VM's virtio-blk disk, and `-w
-/usr/libexec/case-os/smartd-alert-hook` so smartd runs the hook directly. smartd runs in
-`fsdaemon_t`, which is a `syslog_client_type` and may execute `bin_t`/`exec_type`; the hook
-therefore only runs `logger -t smartd-alert` to record the warning in the journal. Calling
-`loginctl`, `runuser` or `notify-send` from the hook would be denied, and going through Fedora's
-`smartd_warning.sh` would run it in `smartdwarn_t`, which cannot write to `/dev/log`. A drop-in
-clears Fedora's `ConditionVirtualization=no` so smartd also runs in VMs with a passed-through
+/usr/libexec/case-os/smartd-alert-hook` so smartd runs the hook directly. smartd may run
+confined in `fsdaemon_t`, where programs it starts stay in that domain and may not reach a
+desktop session, or, as on this image, as `unconfined_service_t`; the hook therefore only runs
+`logger -t smartd-alert` to write the warning to the journal, which works in either case.
+Calling `loginctl`, `runuser` or `notify-send` from the hook would be denied under `fsdaemon_t`,
+and going through Fedora's `smartd_warning.sh` would run it in `smartdwarn_t`, which cannot
+write to `/dev/log`. A drop-in clears Fedora's `ConditionVirtualization=no` so smartd also runs
+in VMs with a passed-through
 NVMe device. `case-os-smartd-notify.service` follows `SYSLOG_IDENTIFIER=smartd-alert` with
 `python3-systemd` and calls `notify-session -u critical -a smartd`; with no devices and no
 warnings it does nothing.

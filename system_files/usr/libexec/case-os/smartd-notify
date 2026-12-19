@@ -30,8 +30,11 @@ def notify(line):
 
 def main():
     reader = journal.Reader()
-    reader.seek_tail()
     reader.add_match(SYSLOG_IDENTIFIER=TAG)
+    # seek_tail positions lazily: get_previous forces the tail position, and
+    # matches must be added before the seek so the reader starts on our entries.
+    reader.seek_tail()
+    reader.get_previous()
     if "NOTIFY_SOCKET" in os.environ:
         daemon.notify("READY=1")
 
@@ -39,7 +42,10 @@ def main():
         state = reader.wait(30)
         if state not in (journal.APPEND, journal.INVALIDATE):
             continue
-        for entry in reader:
+        while True:
+            entry = reader.get_next()
+            if not entry:
+                break
             raw = entry.get("MESSAGE", "")
             if isinstance(raw, bytes):
                 raw = raw.decode("utf-8", "replace")

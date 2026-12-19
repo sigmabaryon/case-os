@@ -1,10 +1,10 @@
 #!/bin/bash
-# Run directly by smartd (-w) for each warning, in smartd's fsdaemon_t domain.
-# It only records the warning in the journal: fsdaemon_t is a syslog_client_type
-# and may execute bin_t/exec_type programs, so logger reaches /dev/log, while
-# loginctl/runuser/notify-send are not allowed there (and going through the
-# packaged smartd_warning.sh would run in smartdwarn_t, which cannot write to
-# /dev/log either). case-os-smartd-notify follows this tag on the journal.
+# Run directly by smartd (-w) for each warning. smartd may run confined in
+# fsdaemon_t, where programs it starts stay in that domain and may not reach a
+# desktop session, or, as on this image, as unconfined_service_t. The hook only
+# records the warning in the journal with logger, so it works in either case
+# (going through the packaged smartd_warning.sh would run in smartdwarn_t, which
+# cannot write /dev/log). case-os-smartd-notify follows this tag on the journal.
 set -u
 
 failtype=${SMARTD_FAILTYPE:-warning}
