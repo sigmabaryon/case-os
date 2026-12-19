@@ -1,0 +1,9 @@
+; On every `systemctl daemon-reload`, systemd-getty-generator opens each serial console named in
+; /sys/class/tty/console/active (ttyS0 in the test VM; tty0 is a virtual console, skipped) with
+; O_RDWR|O_NOCTTY|O_NONBLOCK|O_NOFOLLOW to check it is a tty. While a user is logged in, login
+; has chowned /dev/ttyS0 to them with mode 0620, so the open fails with EACCES (the generator
+; lacks CAP_DAC_OVERRIDE). It skips that tty for this run, leaving the running getty alone; the
+; link is generated at boot or when nobody is on the line. The denial is a harmless probe with a
+; working fallback; allowing dac_override would let the generator open a tty another user owns
+; read-write.
+(dontaudit systemd_getty_generator_t self (capability (dac_override)))

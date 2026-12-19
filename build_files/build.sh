@@ -175,6 +175,10 @@ cp -avf /ctx/system_files/. /
 semodule -i /usr/share/selinux/packages/case-os/case-os-loadkeys.cil
 semodule -l | grep -qx 'case-os-loadkeys' || { echo "SELinux: case-os-loadkeys module is not loaded" >&2; exit 1; }
 
+### SELinux: dontaudit systemd-getty-generator's write probe on a serial tty a user is logged in on.
+semodule -i /usr/share/selinux/packages/case-os/case-os-getty-generator.cil
+semodule -l | grep -qx 'case-os-getty-generator' || { echo "SELinux: case-os-getty-generator module is not loaded" >&2; exit 1; }
+
 chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /usr/libexec/luks-disable-tpm2-autounlock.sh \
     /usr/libexec/case-os/osd /usr/libexec/case-os/lock /usr/libexec/case-os/power-menu \
     /usr/libexec/case-os/launcher \

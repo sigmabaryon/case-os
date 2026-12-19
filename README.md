@@ -664,12 +664,18 @@ nothing and logs the denial. Kernel arguments on case-os come from the image, ne
 before tuned-ppd switches it, so an empty `/etc/tuned/active_profile` on a fresh install does not
 start on stock `virtual-guest` (VM) or `balanced` (laptop) without the disabled unit.
 
-SELinux stays enforcing, and the image carries one local policy module, `case-os-loadkeys`. On the
-first console output, udev restarts `systemd-vconsole-setup.service`, which picks tty1 and runs
+SELinux stays enforcing, and the image carries two local policy modules, `case-os-loadkeys` and
+`case-os-getty-generator`. For the first: on the first console output, udev restarts `systemd-vconsole-setup.service`, which picks tty1 and runs
 `loadkeys -q -C /dev/tty1 -u us`; greetd already owns `/dev/tty1` with mode 0600, so loadkeys'
 write probe is denied and it falls back to opening the tty read-only, which succeeds and loads the
 keymap. The module `dontaudit`s that probe rather than allowing it: loading a keymap needs no write
 access, and granting `dac_override` would let root's loadkeys write a tty another user owns.
+
+Every `systemctl daemon-reload` reruns systemd-getty-generator, which opens each serial console
+read-write to check it is a working tty. While a user is logged in on it (the test VM's `ttyS0`),
+login has made it theirs with mode 0620, the open is denied, and the generator skips it for that
+run, leaving the running getty alone. `case-os-getty-generator` `dontaudit`s that probe rather
+than allowing `dac_override`, which would let the generator open a tty another user owns.
 
 `case-os-runtime-pm.service` runs `/usr/libexec/case-os/runtime-pm` on machines with a battery
 (`ConditionPathExistsGlob=/sys/class/power_supply/BAT*`, leaving desktops and remote hosts alone).
