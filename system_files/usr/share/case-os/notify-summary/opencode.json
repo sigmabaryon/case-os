@@ -1,0 +1,17 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "agents": {
+    "case-os-summarize": {
+      "description": "Summarizes desktop notifications in plain text",
+      "mode": "all",
+      "system": "You summarize desktop notifications for the user, concisely and in plain text.",
+      "permissions": [
+        {
+          "action": "*",
+          "resource": "*",
+          "effect": "deny"
+        }
+      ]
+    }
+  }
+}

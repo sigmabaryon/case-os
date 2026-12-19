@@ -1,0 +1,16 @@
+# Captures desktop notifications for on-demand summaries (case-os notify-summary).
+[Unit]
+Description=Capture desktop notifications for case-os notification summaries
+PartOf=graphical-session.target
+After=graphical-session.target
+ConditionUser=!@system
+
+[Service]
+Type=simple
+ExecStart=/usr/libexec/case-os/notify-capture
+Restart=on-failure
+RestartSec=5
+Nice=10
+
+[Install]
+WantedBy=graphical-session.target
