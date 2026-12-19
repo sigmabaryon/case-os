@@ -42,8 +42,30 @@ if command -v nm-online >/dev/null 2>&1; then
     }
 fi
 
+# Captured output (systemd journal, pipes, CI) gets mise's install progress snapshot every few
+# seconds: a "mise <bar> <n>/<n> · <time>s" header plus one indented row per active tool. No
+# mise setting drops just those snapshots: MISE_QUIET also hides the per-tool results and final
+# summary, while MISE_VERBOSE/MISE_RAW replace the summary with phase/debug lines (and --raw
+# serialises installs). Filter the snapshots out instead, keeping completion lines, errors and
+# the summary.
+drop_progress_snapshots() {
+    local line
+    while IFS= read -r line || [[ -n $line ]]; do
+        if [[ $line == "  "* ]]; then
+            continue
+        fi
+        if [[ $line == *"░"* || $line == *"█"* ]]; then
+            if [[ $line != *" installed "* && $line != *" removed "* && $line != *" resolved "* ]]; then
+                continue
+            fi
+        fi
+        printf '%s\n' "$line"
+    done
+}
+
 status=0
-timeout --kill-after=10 3600 "$mise" -C / install --yes || status=$?
+timeout --kill-after=10 3600 "$mise" -C / install --yes 2>&1 | drop_progress_snapshots
+status=${PIPESTATUS[0]}
 case $status in
     124|137) timed_out 3600 ;;
 esac
