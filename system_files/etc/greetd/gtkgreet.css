@@ -27,6 +27,11 @@ label#clock {
   font-weight: 300;
   color: @fg_bright;
   margin-bottom: 18px;
+  background-image: url("file:///usr/share/icons/hicolor/scalable/apps/case-os.svg");
+  background-repeat: no-repeat;
+  background-position: center top;
+  background-size: 96px 96px;
+  padding-top: 112px;
 }
 
 #body > box > box > label {

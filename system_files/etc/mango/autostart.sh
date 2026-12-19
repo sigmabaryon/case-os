@@ -3,7 +3,7 @@
 # crashing takes nothing else with it. Their configs are the system defaults in /etc/xdg, which
 # a user's own ~/.config replaces program by program.
 
-swaybg -m fill -i /usr/share/backgrounds/case-os/default.png &
+/usr/libexec/case-os/wallpaper &
 waybar &
 # swaync is not started here: Fedora's swaync.service starts it with the graphical session (build.sh).
 swayosd-server &                      # volume, brightness and caps-lock OSD

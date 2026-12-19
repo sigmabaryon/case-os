@@ -146,9 +146,11 @@ cat > /usr/share/case-os/image-info.json <<EOF
 }
 EOF
 sed -i -e "s|^VARIANT_ID=.*|VARIANT_ID=$IMAGE_NAME|" -e 's|^VARIANT=.*|VARIANT="case-os"|' \
-    -e 's|(Sway Atomic)|(case-os)|' /usr/lib/os-release
+    -e 's|(Sway Atomic)|(case-os)|' -e "s|^LOGO=.*|LOGO=$IMAGE_NAME|" /usr/lib/os-release
+grep -q '^LOGO=' /usr/lib/os-release || echo "LOGO=$IMAGE_NAME" >> /usr/lib/os-release
 echo "IMAGE_ID=\"$IMAGE_NAME\"" >> /usr/lib/os-release
 grep -qx "VARIANT_ID=$IMAGE_NAME" /usr/lib/os-release || { echo "os-release: VARIANT_ID not set" >&2; exit 1; }
+grep -qx "LOGO=$IMAGE_NAME" /usr/lib/os-release || { echo "os-release: LOGO not set" >&2; exit 1; }
 
 ### Verify generated theme and key files match their sources before copying anything.
 python3 /ctx/gen-theme.py --check --root /ctx
@@ -165,7 +167,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker \
     /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent \
     /usr/libexec/case-os/brightness /usr/libexec/case-os/display \
-    /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight \
+    /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight /usr/libexec/case-os/wallpaper \
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
     /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
@@ -192,7 +194,10 @@ sed -i -E 's/^(NotShowIn=.*;)$/\1mango;/' /etc/xdg/autostart/nm-applet.desktop
 grep -qx 'NotShowIn=.*;mango;' /etc/xdg/autostart/nm-applet.desktop || { echo "nm-applet.desktop: NotShowIn not extended" >&2; exit 1; }
 
 # Every file a config here points at must exist, or the screen it draws comes up broken.
-for f in /usr/share/backgrounds/case-os/default.png /etc/xdg/swaync/style-upstream.css \
+for f in /usr/share/backgrounds/case-os/default.png \
+         /usr/share/backgrounds/case-os/case-os-2560x1440.png /usr/share/backgrounds/case-os/case-os-3840x2160.png \
+         /usr/share/icons/hicolor/512x512/apps/case-os.png /usr/share/pixmaps/case-os.png \
+         /etc/xdg/swaync/style-upstream.css \
          /etc/xdg/fuzzel/fuzzel.ini /etc/xdg/wlr-which-key/config.yaml \
          "/usr/share/ghostty/themes/Dark Modern HC" /usr/libexec/lxqt-policykit-agent \
          /usr/share/homebrew.tar.zst /etc/profile.d/brew.sh \
@@ -202,7 +207,7 @@ for f in /usr/share/backgrounds/case-os/default.png /etc/xdg/swaync/style-upstre
          /usr/share/case-os/sunshine/sunshine.conf /usr/share/case-os/sunshine/apps.json \
          /usr/share/vicinae/themes/dark-modern-hc.toml /usr/share/case-os/vicinae/settings.json /usr/share/case-os/vicinae/case-os.jsonc /usr/bin/node \
          /usr/share/case-os/ghostty/config /usr/share/case-os/ghostty/stub.ghostty /etc/skel/.config/ghostty/config.ghostty /usr/libexec/case-os/ghostty-config-migrate \
-         /usr/libexec/case-os/greeter; do
+         /usr/libexec/case-os/greeter /usr/libexec/case-os/wallpaper; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
 cmp -s /etc/skel/.config/ghostty/config.ghostty /usr/share/case-os/ghostty/stub.ghostty || { echo "ghostty stub differs from /etc/skel" >&2; exit 1; }

@@ -64,10 +64,18 @@ RUN --mount=type=cache,id=case-os-dnf,dst=/var/cache/libdnf5,sharing=locked \
     dnf5 install -y --setopt=install_weak_deps=False \
         gcc meson ninja-build pkg-config gtk3-devel accountsservice-devel playerctl-devel libsoup3-devel curl tar gzip
 WORKDIR /src
+# userinfo-module v4.0.1 falls back to avatar-default-symbolic when AccountsService has no icon;
+# the sed below makes that fallback load the case-os avatar in /usr/share/pixmaps/case-os.png.
 RUN curl -fsSL -o userinfo.tar.gz \
         https://github.com/jovanlanik/gtklock-userinfo-module/archive/refs/tags/v4.0.1.tar.gz \
     && echo "0478a7628ba0499a34213bbf40548e2840843ecd0f503df88f9436c5d7fbf0da  userinfo.tar.gz" | sha256sum -c - \
     && mkdir userinfo && tar -xzf userinfo.tar.gz -C userinfo --strip-components=1 \
+    && sed -i \
+        -e '/GtkIconTheme \*theme = gtk_icon_theme_get_default();/d' \
+        -e '/GtkIconInfo \*icon =/d' \
+        -e '/gtk_icon_theme_lookup_icon(theme, "avatar-default-symbolic"/d' \
+        -e 's|pixbuf = gtk_icon_info_load_icon(icon, &error);|pixbuf = gdk_pixbuf_new_from_file_at_size("/usr/share/pixmaps/case-os.png", image_size, image_size, \&error);|' \
+        userinfo/source.c \
     && meson setup userinfo/build userinfo --prefix=/usr --libdir=/usr/lib64 \
     && ninja -C userinfo/build && DESTDIR=/out ninja -C userinfo/build install \
     && curl -fsSL -o playerctl.tar.gz \

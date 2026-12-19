@@ -25,11 +25,19 @@ tooltip label {
   padding: 2px 4px;
 }
 
-#workspaces, #layout, #window, #clock, #system, #custom-notification, #custom-calendar, #custom-agent-usage {
+#workspaces, #layout, #window, #clock, #system, #custom-logo, #custom-notification, #custom-calendar, #custom-agent-usage {
   background: @bg_dark_alpha;
   border: 1px solid @border_subtle;
   border-radius: 8px;
   padding: 0 12px;
+}
+
+#custom-logo {
+  min-width: 22px;
+  background-image: url("file:///usr/share/icons/hicolor/scalable/apps/case-os.svg");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: contain;
 }
 
 #workspaces {

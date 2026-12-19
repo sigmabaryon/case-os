@@ -1,0 +1,48 @@
+#!/bin/sh
+# Desktop wallpaper for the MangoWC session. Pixel art only stays crisp at whole-number scale
+# factors, so the 3840x2160 wallpaper covers outputs at 1920/3840/7680 and the 2560x1440 copy
+# covers 1280/2560/5120. The '*' entry is the default for every output, including ones plugged
+# in later; outputs at 1280/2560/5120 override it with the 2560 copy.
+big=/usr/share/backgrounds/case-os/case-os-3840x2160.png
+small=/usr/share/backgrounds/case-os/case-os-2560x1440.png
+
+if ! wlr_randr=$(wlr-randr 2>/dev/null); then
+    exec swaybg -m fill -i "$big"
+fi
+
+set -- -o '*' -i "$big" -m fill
+name=
+while IFS= read -r line; do
+    case $line in
+        '')
+            name=
+            ;;
+        ' '*|'	'*)
+            [ -n "$name" ] || continue
+            case $line in
+                *current*) ;;
+                *) continue ;;
+            esac
+            mode=$line
+            while :; do
+                case $mode in
+                    ' '*|'	'*) mode=${mode#?} ;;
+                    *) break ;;
+                esac
+            done
+            width=${mode%%x*}
+            case $width in
+                1280|2560|5120)
+                    set -- "$@" -o "$name" -i "$small" -m fill
+                    ;;
+            esac
+            ;;
+        *)
+            name=${line%%[[:space:]]*}
+            ;;
+    esac
+done <<EOF
+$wlr_randr
+EOF
+
+exec swaybg "$@"

@@ -12,8 +12,8 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | --- | --- | --- |
 | Base | `quay.io/fedora/fedora-sway-atomic:45` | Fedora's maintained wlroots desktop: audio, portals, polkit agent, network, firmware, `tuned-ppd`, `thermald`, `intel_lpmd`, `systemd-resolved`. SELinux enforcing. The kernel is signed by Fedora, so Secure Boot works with no key to enrol. Updates are whole images and the previous one stays in the boot menu, which is the rollback. |
 | Compositor | `mango` 0.19.8, Fedora's package | Tiled layouts with nothing off screen, key modes built in, monitor rules by name, virtual outputs for remote streaming, plain-text config. Fedora's packaged version, not upstream's tip, which releases several times a week. |
-| Login | `greetd` running `/usr/libexec/case-os/greeter` (`gtkgreet` inside `cage`), all Fedora packages | A styled graphical login over the wallpaper matching the lock screen's card. The launcher sets cage's output scale to 2 (with `wlr-randr`, since GTK3 ignores `GDK_SCALE` on Wayland) when the widest connected output's preferred mode is at least 2800 px wide and 1 below that (2560x1440 stays at 1; 2880x1800 panels and 4K use 2), unless `/etc/case-os/greeter-scale` holds 1, 2 or 3. `ReGreet` was declined (not packaged in Fedora; heavy Rust/GTK4/Relm4 build for a single-session system). Unused `tuigreet` and `sddm` are removed. |
-| Lock and idle | `gtklock`, `gtklock-{userinfo,playerctl,battery}-module` (built in a Containerfile stage for gtklock 4.0), `swayidle`, `wlopm` | Clock, date, user/avatar line, media controls (when playing) and battery pill (when present) over the wallpaper; after 15 s without input only the clock stays (screensaver). Unused `swaylock` is removed. Dims at 4 min, locks at 5, screens off at 6, and always locks before sleep. Not in a VM. |
+| Login | `greetd` running `/usr/libexec/case-os/greeter` (`gtkgreet` inside `cage`), all Fedora packages | A styled graphical login over the logo-less `default.png` matching the lock screen's card (the centred card would cover the wordmark); the pixel-art wave SVG sits above `label#clock` via GTK CSS, whose `shape-rendering="crispEdges"` keeps it crisp since GTK3 has no `image-rendering`. The launcher sets cage's output scale to 2 (with `wlr-randr`, since GTK3 ignores `GDK_SCALE` on Wayland) when the widest connected output's preferred mode is at least 2800 px wide and 1 below that (2560x1440 stays at 1; 2880x1800 panels and 4K use 2), unless `/etc/case-os/greeter-scale` holds 1, 2 or 3. `ReGreet` was declined (not packaged in Fedora; heavy Rust/GTK4/Relm4 build for a single-session system). Unused `tuigreet` and `sddm` are removed. |
+| Lock and idle | `gtklock`, `gtklock-{userinfo,playerctl,battery}-module` (built in a Containerfile stage for gtklock 4.0), `swayidle`, `wlopm` | Clock, date, user/avatar line, media controls (when playing) and battery pill (when present) over the logo-less `default.png`, with the same SVG mark above `#clock-label` for the same reason; userinfo uses AccountsService's icon (new accounts get `~/.face` from `/etc/skel`) and falls back to `/usr/share/pixmaps/case-os.png` when none is set. After 15 s without input only the clock stays (screensaver). Unused `swaylock` is removed. Dims at 4 min, locks at 5, screens off at 6, and always locks before sleep. Not in a VM. |
 | Bar, notifications, menus | `waybar` (in `/etc/xdg/waybar`), `swaync`, `swayosd` (`erikreider/swayosd` COPR), `vicinae` (`scottames/vicinae` COPR), `fuzzel`, `wlr-which-key` (v1.3.0, built in a Containerfile stage) | Pill-shaped modules with Nerd Font icons; a notification centre with do-not-disturb and media controls; `swayosd` (replacing `wob`) for volume, brightness and caps-lock OSD, with SwayOSD's own keycap icons for the lock keys and its volume and microphone names linked to Adwaita's symbolic icons, which its GResource lacks; Vicinae as the app launcher (see [Launcher](#launcher)); `fuzzel` (replacing `rofi` and `wlogout`) for clipboard, window list, power menu, Wi-Fi and keybind search, and as the launcher while Vicinae's server is down; a layer-shell which-key popup (`$mod+d`). All Dark Modern HC, the dotfiles' palette. |
 | Bar widgets | `calinator` v0.2.8 (pinned release tarball in a Containerfile stage), `oo7-daemon` (Fedora's Secret Service, enabled for every user), `/usr/libexec/case-os/agent-usage` | The next meeting beside the clock, from Calinator's own `--bar` mode; Calinator opens in the Ghostty popup from the clock, the module or the launcher. Its reminder daemon is `calinator.service` in the image, tied to the graphical session and started by `calinator.path` once a calendar file exists, instead of the unit `calinator daemon --install` writes into the home directory. Agent quota (Claude Code, agy, OpenCode) and a notification count with a do-not-disturb state. See [Bar](#bar). |
 | Displays | `ddcutil` (Fedora), `wlr-randr` (in the base), `/usr/libexec/case-os/brightness`, `/usr/libexec/case-os/display` | Brightness keys and `$mod+d d b`/`B` act on the focused monitor: the laptop panel through its backlight, any other monitor over DDC/CI with `ddcutil` (its I2C bus found once with `ddcutil detect` and cached in `$XDG_RUNTIME_DIR`; a held key is coalesced into writes of the newest value only). Fedora's package loads `i2c-dev` and tags the buses `uaccess`, so there is no `i2c` group and no out-of-tree `ddcci` driver, which Secure Boot would refuse to load. `$mod+d d s` sets the focused monitor's scale (with a suggestion from its EDID size, about 110 logical PPI) and its place left of, right of or above the other monitor, by writing one `monitor_rule` per monitor, matched by make, model and serial, into `~/.config/mango/monitors.conf`, which MangoWC re-applies on hotplug and reloads on change. `kanshi` and `wdisplays` were declined: that file is the setting. |
@@ -48,8 +48,20 @@ far as the login screen. A disk taken out of the machine stays locked.
 
 ## Identity
 
+The case-os mark is a pixel-art wave, sourced at `/usr/share/case-os/case-os.svg` with
+`shape-rendering="crispEdges"`. It ships as the `case-os` icon from 16 to 512 px plus a scalable
+SVG and `case-os-symbolic`, with `places/distributor-logo.png` and `places/start-here.png` links
+in every size so anything asking for the distribution logo finds it (the hicolor cache is rebuilt
+after the files are copied); `/usr/share/pixmaps/case-os.png` and `/etc/skel/.face` (with
+`.face.icon` linked to it) give new users the same mark as their avatar. The desktop wallpaper
+uses the logo version at 3840x2160 and 2560x1440 because pixel art only stays crisp at
+whole-number scale factors: `/usr/libexec/case-os/wallpaper` picks 2560 for outputs whose current
+mode is 1280, 2560 or 5120 px wide and 3840 for 1920/3840/7680 (with a `*` default for later
+hotplugs) before `swaybg` renders it; login and lock keep the logo-less `default.png` because
+their centred card would cover the wordmark.
 `/usr/lib/os-release` keeps `ID=fedora` and gets `VARIANT_ID=case-os`, `VARIANT="case-os"`,
-`IMAGE_ID="case-os"`, and `(case-os)` in place of `(Sway Atomic)` in `VERSION`/`PRETTY_NAME`.
+`IMAGE_ID="case-os"`, `LOGO=case-os`, and `(case-os)` in place of `(Sway Atomic)` in
+`VERSION`/`PRETTY_NAME`; `LOGO=case-os` points menus and system pages at the icon above.
 `/usr/share/case-os/image-info.json` holds image-name, vendor, ref, tag, base image and Fedora
 version, Bluefin's format. The dotfiles detect the machine by `VARIANT_ID`.
 
@@ -165,7 +177,7 @@ than MangoWC's, so the drop-in repeats MangoWC's `QT_QPA_PLATFORMTHEME=gtk3`. Th
 Waybar's default config is `/etc/xdg/waybar/config.jsonc` with `style.css` and the generated
 `colors.css`; a user's `~/.config/waybar/` replaces it.
 
-- **Left:** tags, layout, key mode, window title.
+- **Left:** the case-os logo button (the SVG mark; clicking it runs `/usr/libexec/case-os/launcher`, so the launcher is one click from the bar), tags, layout, key mode, window title.
 - **Centre:** the clock and the next meeting.
 - **Right:** agent usage, notifications, then one pill with network, Bluetooth, audio and battery.
   Tray, idle inhibitor, power profile, backlight and the power button sit in a drawer that slides

@@ -20,6 +20,11 @@ window {
   font-size: 104px;
   font-weight: 300;
   color: @fg_bright;
+  background-image: url("file:///usr/share/icons/hicolor/scalable/apps/case-os.svg");
+  background-repeat: no-repeat;
+  background-position: center top;
+  background-size: 96px 96px;
+  padding-top: 112px;
 }
 
 #date-label {
