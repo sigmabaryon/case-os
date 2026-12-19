@@ -174,7 +174,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/brightness /usr/libexec/case-os/display \
     /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight /usr/libexec/case-os/wallpaper \
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
-    /usr/libexec/case-os/runtime-pm /usr/libexec/case-os/zed-config \
+    /usr/libexec/case-os/runtime-pm /usr/libexec/case-os/zed-config /usr/libexec/case-os/zen-prefs /usr/libexec/case-os/brotab-mediator \
     /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css \
@@ -226,6 +226,9 @@ done
 # name it does not know; systemd's autostart condition only compares it with XDG_CURRENT_DESKTOP.
 sed -i -E 's/^(NotShowIn=.*;)$/\1mango;/' /etc/xdg/autostart/nm-applet.desktop
 grep -qx 'NotShowIn=.*;mango;' /etc/xdg/autostart/nm-applet.desktop || { echo "nm-applet.desktop: NotShowIn not extended" >&2; exit 1; }
+# 1Password's autostart is the image's own entry; a user hides it with a copy in
+# ~/.config/autostart containing Hidden=true.
+desktop-file-validate /etc/xdg/autostart/com.onepassword.OnePassword.desktop
 
 # Every file a config here points at must exist, or the screen it draws comes up broken.
 for f in /usr/share/backgrounds/case-os/default.png \
@@ -246,6 +249,10 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /etc/profile.d/zz-case-os-shell.sh /usr/share/case-os/starship.toml \
          /usr/libexec/case-os/greeter /usr/libexec/case-os/wallpaper \
          /usr/libexec/case-os/runtime-pm /usr/lib/systemd/system/case-os-runtime-pm.service \
+         /usr/libexec/case-os/zen-prefs /usr/libexec/case-os/brotab-mediator \
+         /usr/share/case-os/flatpak/overrides/app.zen_browser.zen \
+         /usr/lib/tmpfiles.d/case-os-flatpak-overrides.conf \
+         /etc/xdg/autostart/com.onepassword.OnePassword.desktop \
          /usr/lib/NetworkManager/conf.d/50-case-os-wifi-powersave-off.conf \
          /usr/share/case-os/bat/config /usr/share/case-os/bat/cache "/usr/share/case-os/bat/themes/Dark Modern HC.tmTheme" /usr/share/case-os/eza/theme.yml /usr/share/case-os/lazygit/config.yml /usr/share/case-os/ripgrep/config \
          /usr/share/case-os/theme/env.sh /usr/share/case-os/theme/glamour.json /usr/share/case-os/inputrc /usr/share/btop/themes/dark-modern-hc.theme \
@@ -421,6 +428,32 @@ rm -rf "$shell_home"
 # The tailscale0 zone and the Sunshine service (system_files/usr/lib/firewalld) must load.
 firewall-offline-cmd --check-config
 [[ $(firewall-offline-cmd --get-zone-of-interface=tailscale0) == tailscale ]] || { echo "firewalld: tailscale0 is not in the tailscale zone" >&2; exit 1; }
+
+### Zen: zen-prefs pins the image's prefs in the active profile's user.js at every login, and
+# brotab-mediator vendors brotab's mediator into Zen's sandbox. Check the scripts' syntax and
+# exercise zen-prefs against a throwaway home so a regression fails the build.
+bash -n /usr/libexec/case-os/brotab-mediator
+T=$(mktemp -d)
+zdir="$T/.var/app/app.zen_browser.zen/.zen"
+mkdir -p "$zdir/abc.default"
+printf '[Install4F96D1932A9F858E]\nDefault=abc.default\n\n[Profile0]\nName=default\nIsRelative=1\nPath=abc.default\nDefault=1\n' \
+    > "$zdir/profiles.ini"
+printf 'user_pref("browser.tabs.loadInBackground", true);\n' > "$zdir/abc.default/user.js"
+rc=0
+HOME=$T /usr/libexec/case-os/zen-prefs --check || rc=$?
+[[ $rc -eq 2 ]] || { echo "zen-prefs --check before write exited $rc, expected 2" >&2; exit 1; }
+HOME=$T /usr/libexec/case-os/zen-prefs >/dev/null
+grep -q '^// >>> case-os zen-prefs: written by /usr/libexec/case-os/zen-prefs, do not edit$' "$zdir/abc.default/user.js" || { echo "zen-prefs: missing BEGIN marker" >&2; exit 1; }
+grep -qx 'user_pref("zen.workspaces.hide-default-container-indicator", false);' "$zdir/abc.default/user.js" || { echo "zen-prefs: pref not written" >&2; exit 1; }
+grep -qx 'user_pref("browser.tabs.loadInBackground", true);' "$zdir/abc.default/user.js" || { echo "zen-prefs: unrelated line lost" >&2; exit 1; }
+second=$(HOME=$T /usr/libexec/case-os/zen-prefs)
+[[ -z $second ]] || { echo "zen-prefs: second run printed: $second" >&2; exit 1; }
+HOME=$T /usr/libexec/case-os/zen-prefs --check
+rm "$zdir/profiles.ini"
+silent=$(HOME=$T /usr/libexec/case-os/zen-prefs)
+[[ -z $silent ]] || { echo "zen-prefs: no-profile run printed: $silent" >&2; exit 1; }
+HOME=$T /usr/libexec/case-os/zen-prefs --check
+rm -rf "$T"
 
 ### Theme defaults: compile the dconf system database, register the fonts.
 dconf update

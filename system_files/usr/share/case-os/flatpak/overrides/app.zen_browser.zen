@@ -1,0 +1,12 @@
+# Flatpak's system-wide override for Zen. Flatpak reads system-wide overrides only from
+# <installation>/overrides, so tmpfiles links this file into /var/lib/flatpak/overrides.
+#
+# .mozilla is where Zen looks for native-messaging hosts (brotab's mediator), and the Flathub
+# Zen persists only .zen otherwise, so inside the sandbox .mozilla would be a tmpfs that
+# vanishes with the browser.
+#
+# fontconfig is mounted read-only so pages without their own font get the system defaults. The
+# skel `global` override does this too, but only for accounts made after it existed.
+[Context]
+persistent=.mozilla;
+filesystems=xdg-config/fontconfig:ro;

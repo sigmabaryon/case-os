@@ -1,0 +1,245 @@
+#!/usr/bin/env bash
+# brotab-mediator: put brotab's native-messaging mediator where the Flatpak Zen can reach it,
+# so `bt` can drive the browser's tabs.
+#
+#   /usr/libexec/case-os/brotab-mediator            ensure it is installed and current
+#   /usr/libexec/case-os/brotab-mediator --check    verify only, write nothing (exit 1 if not)
+#   /usr/libexec/case-os/brotab-mediator --force    reinstall
+#
+# Why this is not just `bt install`:
+#
+#   `bt install` writes ~/.mozilla/native-messaging-hosts/brotab_mediator.json pointing at the
+#   mise-installed `bt_mediator`. Neither half of that works for app.zen_browser.zen on Flathub:
+#
+#   - The sandbox cannot see $HOME, and Zen scans $HOME/.mozilla for native-messaging hosts, not
+#     a directory of its own: asked directly, Zen 1.23.2b answers XREUserNativeManifests =
+#     $HOME/.mozilla while its profile is under $HOME/.zen. The flatpak persists only .zen, so
+#     inside it $HOME/.mozilla is a tmpfs that is gone with the browser. The image's override
+#     /usr/share/case-os/flatpak/overrides/app.zen_browser.zen adds `persistent=.mozilla`
+#     (linked into /var/lib/flatpak/overrides by tmpfiles), which makes that directory the
+#     host's ~/.var/app/app.zen_browser.zen/.mozilla -- so this script refuses to run without it.
+#
+#   - The `path` in the manifest is resolved INSIDE the sandbox, and the sandbox has no access to
+#     ~/.local/share/mise, so it can never exec the mise-installed bt_mediator. Rather than grant
+#     Zen filesystem access to the mise tree (or a flatpak-spawn --host escape), this vendors
+#     brotab plus Flask -- the mediator's only third-party import; psutil is test-only -- into the
+#     sandbox-visible directory and runs it with the flatpak runtime's own python3.
+#
+# The `bt` CLI on PATH stays the mise one (pipx:brotab in mise's config). Only the mediator that
+# Zen spawns is vendored. The two talk over 127.0.0.1:4625, which is shared because the flatpak
+# has `shared=network`. A second browser running the add-on takes 4626 and `bt` lists both.
+#
+# Zen only attaches to a native app at extension startup, so restart Zen after an install. The
+# BroTab extension itself is installed by the user from addons.mozilla.org; `bt list` then lists
+# the browser's tabs.
+set -euo pipefail
+
+app=app.zen_browser.zen
+appdir="$HOME/.var/app/$app"
+moz="$appdir/.mozilla"                 # == $HOME/.mozilla inside the sandbox
+dest="$moz/brotab"
+hosts="$moz/native-messaging-hosts"
+sandbox_dest="\$HOME/.mozilla/brotab"  # the same directory, spelled as the sandbox sees it
+sandbox_lit="$HOME/.mozilla/brotab"
+manifest="$hosts/brotab_mediator.json"
+
+mode=ensure
+case "${1-}" in
+    "") ;;
+    --check) mode=check ;;
+    --force) mode=force ;;
+    *) echo "usage: brotab-mediator [--check|--force]" >&2; exit 2 ;;
+esac
+
+mise_cmd=
+uv_cmd=
+brotab_version=
+prereq_missing=
+prereq_silent=0
+check_error=
+
+fail() { echo "brotab-mediator: $*" >&2; exit 1; }
+
+# Run mise from $HOME (or / when there is no usable home), with XDG paths under it, so a
+# project-level config in the current directory or another account's environment cannot change
+# which pipx:brotab or uv is seen.
+mise_in_home() {
+    local dir
+    dir=${HOME:-/}
+    [[ -d $dir ]] || dir=/
+    ( cd "$dir" && HOME="$dir" \
+        XDG_CONFIG_HOME="$dir/.config" XDG_DATA_HOME="$dir/.local/share" \
+        XDG_CACHE_HOME="$dir/.cache" XDG_STATE_HOME="$dir/.local/state" \
+        "$mise_cmd" "$@" )
+}
+
+find_mise() {
+    if command -v mise >/dev/null 2>&1; then
+        command -v mise
+    elif [[ -x /usr/bin/mise ]]; then
+        printf '%s\n' /usr/bin/mise
+    else
+        return 1
+    fi
+}
+
+find_uv() {
+    local p
+    if p=$(command -v uv 2>/dev/null); then
+        printf '%s\n' "$p"
+        return 0
+    fi
+    [[ -n ${mise_cmd-} ]] || return 1
+    p=$(mise_in_home which uv 2>/dev/null) || return 1
+    [[ -n $p && -x $p ]] || return 1
+    printf '%s\n' "$p"
+}
+
+# Each missing prerequisite means there is nothing to install yet. Sets prereq_missing (and
+# prereq_silent when it is only that Zen is not installed).
+check_prereqs() {
+    local perms ls_out
+    prereq_missing=
+    prereq_silent=0
+    if ! command -v flatpak >/dev/null 2>&1; then
+        prereq_missing="flatpak is not installed"
+        return 1
+    fi
+    if ! flatpak info "$app" >/dev/null 2>&1; then
+        prereq_missing="Zen ($app) is not installed"
+        prereq_silent=1
+        return 1
+    fi
+    perms=$(flatpak info --show-permissions "$app" 2>/dev/null) || perms=
+    if ! grep -q '^persistent=.*\.mozilla' <<<"$perms"; then
+        prereq_missing="Zen does not persist .mozilla; the image's Flatpak override is not applied yet"
+        return 1
+    fi
+    if ! mise_cmd=$(find_mise); then
+        mise_cmd=
+        prereq_missing="mise is not installed"
+        return 1
+    fi
+    ls_out=$(mise_in_home ls pipx:brotab 2>/dev/null) || ls_out=
+    brotab_version=$(awk 'NR == 1 { print $2 }' <<<"$ls_out")
+    if [[ -z $brotab_version ]]; then
+        brotab_version=
+        prereq_missing="brotab is not installed by mise (pipx:brotab)"
+        return 1
+    fi
+    if ! uv_cmd=$(find_uv); then
+        uv_cmd=
+        prereq_missing="uv is not available"
+        return 1
+    fi
+    return 0
+}
+
+sandbox_py() { flatpak run --command=python3 "$app" "$@"; }
+
+# The vendored tree is a snapshot, so it goes stale when mise upgrades brotab.
+check_installed() {
+    local have d
+    check_error=
+    if [[ ! -f $manifest ]]; then
+        check_error="no manifest at $manifest"
+        return 1
+    fi
+    if [[ ! -x $dest/brotab_mediator ]]; then
+        check_error="no mediator at $dest/brotab_mediator"
+        return 1
+    fi
+    have=
+    for d in "$dest"/lib/brotab-*.dist-info; do
+        [[ -d $d ]] || continue
+        have=${d##*/brotab-}
+        have=${have%.dist-info}
+        break
+    done
+    if [[ -n ${brotab_version:-} && $brotab_version != "$have" ]]; then
+        check_error="vendored brotab ${have:-none}, mise has $brotab_version"
+        return 1
+    fi
+    if ! sandbox_py -c "import sys; sys.path.insert(0, '$sandbox_lit/lib'); import brotab.mediator.brotab_mediator, flask" >/dev/null 2>&1; then
+        check_error="the vendored tree does not import inside the sandbox"
+        return 1
+    fi
+    return 0
+}
+
+install_mediator() {
+    local pyver
+    pyver=$(sandbox_py -c 'import sys; print("%d.%d" % sys.version_info[:2])')
+    [[ -n $pyver ]] || fail "could not read the sandbox python version"
+
+    echo "brotab-mediator: vendoring brotab $brotab_version for sandbox python $pyver -> $dest/lib"
+    rm -rf "$dest"
+    mkdir -p "$dest/lib" "$hosts"
+
+    # brotab's own pins (Flask==2.2.2, requests==2.24.0, psutil==5.8.0) are years stale and psutil
+    # has no wheel for a current python, so take brotab without its dependencies and add only
+    # Flask, which is all the mediator imports.
+    "$uv_cmd" pip install --quiet --target "$dest/lib" --python-version "$pyver" --no-deps "brotab==$brotab_version"
+    "$uv_cmd" pip install --quiet --target "$dest/lib" --python-version "$pyver" flask
+
+    cat > "$dest/mediator.py" <<'PY'
+#!/usr/bin/python3
+# Generated by /usr/libexec/case-os/brotab-mediator -- do not edit, re-run the script.
+# Runs brotab's mediator from the vendored tree next to this file, with the flatpak runtime python.
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "lib"))
+
+from brotab.mediator.brotab_mediator import main  # noqa: E402
+
+main()
+PY
+
+    # Zen execs this directly, with the manifest path and the extension id as argv.
+    cat > "$dest/brotab_mediator" <<SH
+#!/bin/sh
+# Generated by /usr/libexec/case-os/brotab-mediator -- do not edit, re-run the script.
+exec /usr/bin/python3 "$sandbox_dest/mediator.py" "\$@"
+SH
+    chmod +x "$dest/brotab_mediator" "$dest/mediator.py"
+
+    cat > "$manifest" <<JSON
+{
+  "name": "brotab_mediator",
+  "description": "This mediator exposes interface over TCP to control browser's tabs",
+  "path": "$sandbox_lit/brotab_mediator",
+  "type": "stdio",
+  "allowed_extensions": [ "brotab_mediator@example.org" ]
+}
+JSON
+
+    # Run python3 inside the sandbox: the mediator runs there, so it is the only opinion that
+    # counts about whether the vendored tree imports.
+    sandbox_py -c "import sys; sys.path.insert(0, '$sandbox_lit/lib'); import brotab.mediator.brotab_mediator, flask" \
+        || fail "the vendored tree does not import inside the sandbox"
+
+    echo "brotab-mediator: installed $manifest -> $dest/brotab_mediator; restart Zen for it to attach"
+}
+
+case "$mode" in
+    check)
+        check_prereqs || fail "$prereq_missing"
+        check_installed || fail "$check_error"
+        ;;
+    force)
+        check_prereqs || fail "$prereq_missing"
+        install_mediator
+        ;;
+    ensure)
+        if check_prereqs; then
+            if ! check_installed; then
+                install_mediator
+            fi
+        else
+            if [[ $prereq_silent -eq 0 ]]; then
+                echo "brotab-mediator: $prereq_missing; nothing to do yet"
+            fi
+        fi
+        ;;
+esac

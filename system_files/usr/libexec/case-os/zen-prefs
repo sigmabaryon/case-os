@@ -1,0 +1,127 @@
+#!/usr/bin/env python3
+"""zen-prefs: pin the Zen prefs case-os owns in the profile's user.js.
+
+    /usr/libexec/case-os/zen-prefs            write them
+    /usr/libexec/case-os/zen-prefs --check    write nothing; exit 2 if the profile is out of date
+
+The flatpak keeps each profile under a random directory name in
+~/.var/app/app.zen_browser.zen/.zen, so the image cannot ship a file in it; this finds the
+profile the way Zen does and keeps one marked block in user.js. Anything else in that file is
+kept. Zen reads user.js at startup only, so restart it after a change. user.js wins over the
+settings page at every start, which is the point: a pref listed here is the image's, and
+changing it in Zen's UI lasts until the next restart.
+"""
+
+import configparser
+import json
+import os
+import sys
+from pathlib import Path
+
+sys.dont_write_bytecode = True
+
+ZEN_APP = "app.zen_browser.zen"
+
+PREFS = {
+    # Draw the container line on every container tab, the Space's own container included.
+    # On (the default), Zen hides it on tabs that took their Space's default container, so
+    # in a Space with one, the tabs you most need to tell apart from the rest -- the ones
+    # that are in a container at all -- look like plain tabs.
+    "zen.workspaces.hide-default-container-indicator": False,
+}
+
+BEGIN = "// >>> case-os zen-prefs: written by /usr/libexec/case-os/zen-prefs, do not edit"
+END = "// <<< case-os zen-prefs"
+
+
+def zen_root(home=None):
+    """The directory holding Zen's profiles.ini.
+
+    The flatpak keeps it in .zen, the directory it persists by name: that is
+    where 1.23.2b put this machine's profile. The same build run outside the
+    sandbox with no ~/.zen chose $XDG_CONFIG_HOME/zen instead, which in the
+    flatpak would be config/zen, so that is looked at second. The first with
+    a profiles.ini wins.
+    """
+    app = Path(home or Path.home()) / ".var/app" / ZEN_APP
+    roots = [app / ".zen", app / "config/zen"]
+    return next((r for r in roots if (r / "profiles.ini").is_file()), roots[0])
+
+
+def _profile_path(root, section):
+    path = section.get("Path")
+    if not path:
+        return None
+    return root / path if section.get("IsRelative", "1") == "1" else Path(path)
+
+
+def zen_profile(root):
+    """The profile Zen actually uses.
+
+    Like the Firefox it is built on (since 67), it picks the Default of its
+    [Install<hash>] section and only falls back to the [Profile*] marked
+    Default=1 without one, so an Install default wins even when a stale
+    Default=1 profile exists. Returns a Path or None.
+    """
+    root = Path(root)
+    ini = configparser.ConfigParser(interpolation=None, strict=False)
+    ini.optionxform = str
+    try:
+        with open(root / "profiles.ini", encoding="utf-8") as f:
+            ini.read_file(f)
+    except (OSError, configparser.Error, UnicodeDecodeError):
+        return None
+
+    candidates = []
+    for name in ini.sections():
+        if name.startswith("Install") and ini[name].get("Default"):
+            default = ini[name]["Default"]
+            candidates.append(Path(default) if os.path.isabs(default) else root / default)
+    profiles = [ini[n] for n in ini.sections() if n.startswith("Profile")]
+    candidates += [_profile_path(root, p) for p in profiles if p.get("Default") == "1"]
+    candidates += [_profile_path(root, p) for p in profiles]
+    for path in candidates:
+        if path and path.is_dir():
+            return path
+    return None
+
+
+def block():
+    lines = [f'user_pref("{name}", {json.dumps(value)});' for name, value in sorted(PREFS.items())]
+    return "\n".join([BEGIN, *lines, END]) + "\n"
+
+
+def with_block(text, new):
+    if BEGIN in text and END in text.split(BEGIN, 1)[1]:
+        head, rest = text.split(BEGIN, 1)
+        return head + new + rest.split(END, 1)[1].lstrip("\n")
+    return text + ("" if not text or text.endswith("\n") else "\n") + new
+
+
+def main(argv):
+    if argv[1:] not in ([], ["--check"]):
+        print("usage: zen-prefs [--check]", file=sys.stderr)
+        return 2
+    check = argv[1:] == ["--check"]
+    profile = zen_profile(zen_root())
+    if profile is None:
+        return 0
+    path = profile / "user.js"
+    try:
+        old = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        old = ""
+    new = with_block(old, block())
+    if new == old:
+        return 0
+    if check:
+        return 2
+    tmp = path.with_name(f"user.js.{os.getpid()}.tmp")
+    tmp.write_text(new, encoding="utf-8")
+    os.replace(tmp, path)
+    print(f"zen-prefs: pinned {len(PREFS)} pref(s) in {path}; restart Zen for it to take")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))
