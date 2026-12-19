@@ -290,7 +290,7 @@ ghostty +validate-config --config-file=/usr/share/case-os/ghostty/config
 STARSHIP_CONFIG=/usr/share/case-os/starship.toml starship print-config >/dev/null
 # The shell's init cache (zz-case-os-shell.sh) keys /usr binaries on this stamp, because
 # ostree gives every /usr file mtime 0. Add any /usr binary the cache is used for to the list.
-sha256sum /usr/bin/starship /usr/bin/zoxide /usr/bin/fzf | sha256sum | cut -c1-16 > /usr/share/case-os/shell-init.stamp
+sha256sum /usr/bin/starship /usr/bin/zoxide /usr/bin/fzf /usr/bin/mise | sha256sum | cut -c1-16 > /usr/share/case-os/shell-init.stamp
 [[ -e /usr/share/case-os/shell-init.stamp ]] || { echo "missing: /usr/share/case-os/shell-init.stamp" >&2; exit 1; }
 # A fresh account's interactive bash gets yazi's y, zoxide's z, history sharing and size, and a
 # cached starship init whose header ends in the stamp.
