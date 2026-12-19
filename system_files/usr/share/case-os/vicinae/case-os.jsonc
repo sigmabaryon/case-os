@@ -16,5 +16,8 @@
   "telemetry": { "system_info": false },
 
   // The launcher opens from $mod+Space; no second icon in the bar's tray.
-  "tray": { "enabled": false }
+  "tray": { "enabled": false },
+
+  // The launcher always reopens on its root search, not on the last view used (Vicinae's default keeps e.g. Switch Windows open next time).
+  "pop_to_root_on_close": true
 }
