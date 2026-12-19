@@ -28,7 +28,7 @@ dnf5 remove -y firefox firefox-langpacks dunst rofi rofi-themes pavucontrol blue
 dnf5 install -y --setopt=install_weak_deps=False \
     mango \
     greetd greetd-selinux \
-    cage gtkgreet gtklock wlopm \
+    cage gtkgreet gtklock wlopm wlr-randr \
     SwayNotificationCenter fuzzel wiremix swappy \
     adw-gtk3-theme NetworkManager-tui playerctl libva-utils \
     cliphist \

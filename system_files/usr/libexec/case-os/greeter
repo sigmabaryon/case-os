@@ -1,8 +1,9 @@
 #!/bin/sh
 # Login screen launcher for greetd.
 #
-# cage has no output scale option, so GTK renders at scale 1 and the card and text are tiny on
-# high-DPI panels. GDK_SCALE is chosen from the widest connected output's preferred mode: 2 at
+# cage has no output scale option and GTK3 ignores GDK_SCALE on Wayland, so the launcher sets
+# the output scale with wlr-randr from inside cage before gtkgreet starts; GTK then renders at
+# that scale. The scale is chosen from the widest connected output's preferred mode: 2 at
 # 2800 px and up (2880x1800 laptop panels and 4K), 1 below (2560x1440 stays at 1). A file
 # /etc/case-os/greeter-scale holding 1, 2 or 3 overrides the choice.
 #
@@ -12,6 +13,21 @@
 # (no -b here), where background-size: cover does apply.
 #
 # CASE_OS_SYSFS overrides the sysfs root, for testing.
+
+if [ "$1" = --in-cage ]; then
+    scale=$2
+    if [ "$scale" != 1 ]; then
+        wlr-randr | while IFS= read -r line; do
+            case $line in
+                ''|' '*) continue ;;
+            esac
+            name=${line%%[[:space:]]*}
+            wlr-randr --output "$name" --scale "$scale" || true
+        done
+    fi
+    exec gtkgreet -s /etc/greetd/gtkgreet.css -c mango
+fi
+
 sysfs=${CASE_OS_SYSFS:-/sys}
 width=0
 for status in "$sysfs"/class/drm/card*-*/status; do
@@ -42,5 +58,5 @@ if [ -r /etc/case-os/greeter-scale ]; then
     esac
 fi
 
-exec env GTK_THEME=adw-gtk3-dark XCURSOR_THEME=Adwaita GDK_SCALE="$scale" \
-    cage -s -d -- gtkgreet -s /etc/greetd/gtkgreet.css -c mango
+exec env GTK_THEME=adw-gtk3-dark XCURSOR_THEME=Adwaita \
+    cage -s -d -- "$0" --in-cage "$scale"

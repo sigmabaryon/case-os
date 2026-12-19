@@ -1,4 +1,4 @@
-# Login screen: greetd runs /usr/libexec/case-os/greeter, which picks GDK_SCALE for the output
+# Login screen: greetd runs /usr/libexec/case-os/greeter, which picks the output scale
 # and starts gtkgreet, a GTK greeter, fullscreen inside cage (a kiosk compositor).
 # The session list is /etc/greetd/environments. If this screen ever fails to come up, greetd
 # retries it; Ctrl+Alt+F2 still gives a text login.
