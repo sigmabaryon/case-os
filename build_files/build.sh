@@ -243,6 +243,20 @@ chmod 2755 /opt/1Password/1password-mcp /opt/1Password/pam-mcp
 echo "g onepassword-mcp $GID_ONEPASSWORDMCP" > /usr/lib/sysusers.d/onepassword-mcp.conf
 for g in onepassword onepassword-cli onepassword-mcp; do groupdel "$g"; done
 
+### Waybar widgets: calendar (Calinator), its Secret Service, and the agent usage reader.
+# calinator comes from a Containerfile stage; oo7-daemon is enabled for every user because
+# calinator keeps sign-ins in the Secret Service and nothing else starts it under MangoWC.
+chmod 0755 /usr/libexec/case-os/agent-usage
+gtk-update-icon-cache -f /usr/share/icons/hicolor
+systemctl --global enable oo7-daemon.service calinator.path
+for f in /usr/bin/calinator /usr/share/icons/hicolor/scalable/apps/calinator.svg \
+         /usr/share/applications/calinator.desktop /usr/libexec/case-os/agent-usage \
+         /usr/lib/systemd/user/oo7-daemon.service /etc/skel/.config/calinator/config.toml; do
+    [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
+done
+[[ $(/usr/bin/calinator --version) == "calinator 0.2.8" ]] || { echo "calinator: unexpected version" >&2; exit 1; }
+desktop-file-validate /usr/share/applications/calinator.desktop
+
 ### Flathub as a system remote. Apps themselves are installed per user.
 mkdir -p /etc/flatpak/remotes.d
 curl -fsSL -o /etc/flatpak/remotes.d/flathub.flatpakrepo https://dl.flathub.org/repo/flathub.flatpakrepo

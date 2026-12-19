@@ -1,0 +1,7 @@
+# The image's calinator is /usr/bin/calinator, which only an image update replaces. Its own
+# updater cannot write there and would only offer `curl ... install.sh | sh`, which puts a
+# second copy in ~/.local/bin that shadows the image's. So the daily update check is off and
+# the first-start question about it is answered. Calinator rewrites this file when a setting
+# is changed in the app (S); other settings keep their defaults.
+update_check = false
+update_asked = true

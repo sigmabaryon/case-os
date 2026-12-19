@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Calinator
+GenericName=Calendar
+Comment=Terminal calendar with sync and reminders
+Exec=ghostty --class=org.case_os.popup --title=Calendar -e calinator %u
+Icon=calinator
+Terminal=false
+Categories=Office;Calendar;
+Keywords=calendar;events;caldav;google;icloud;reminders;
+MimeType=text/calendar;x-scheme-handler/webcal;x-scheme-handler/webcals;

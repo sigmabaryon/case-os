@@ -1,0 +1,14 @@
+# The same unit `calinator daemon --install` would write into ~/.config/systemd/user (same
+# name, so the app's "is the reminder service on" check and its post-update try-restart find
+# it), but shipped here and tied to the graphical session, because reminders are desktop
+# notifications; calinator.path starts it.
+[Unit]
+Description=Calinator reminders and calendar sync
+Documentation=https://github.com/smanookian/calinator
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/bin/calinator daemon
+Restart=on-failure
+RestartSec=30
