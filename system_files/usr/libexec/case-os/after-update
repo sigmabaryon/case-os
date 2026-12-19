@@ -1,0 +1,163 @@
+#!/usr/bin/env bash
+# Runs once per login, 90 s after the user manager starts (case-os-after-update.timer).
+# Compares the booted image signature with the last one seen. When the booted deployment
+# changed (an update or a rollback), checks this boot for problems and sends one notification
+# if anything broke. See "Health check" in README.md.
+set -uo pipefail
+
+# Sourced at runtime from /usr/libexec/case-os/health-lib.sh; shellcheck it separately.
+# shellcheck source=/dev/null
+source /usr/libexec/case-os/health-lib.sh
+
+force=0
+dry_run=0
+while (( $# > 0 )); do
+    case $1 in
+        --force) force=1 ;;
+        --dry-run) dry_run=1 ;;
+        -h|--help)
+            echo "usage: case-os-after-update [--force] [--dry-run]"
+            exit 0
+            ;;
+        *)
+            echo "case-os-after-update: unknown argument: $1" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
+
+state_dir="${XDG_STATE_HOME:-${HOME:-.}/.local/state}/case-os"
+state_file="$state_dir/booted-image"
+
+store_signature() {
+    local sig=$1 tmp
+    timeout 2 mkdir -p "$state_dir" || return 1
+    tmp=$(timeout 1 mktemp "$state_dir/.booted-image.XXXXXX") || return 1
+    if printf '%s\n' "$sig" > "$tmp" && timeout 2 mv -f "$tmp" "$state_file"; then
+        return 0
+    fi
+    timeout 1 rm -f "$tmp"
+    return 1
+}
+
+sig_rc=0
+signature=$(health_booted_signature) || sig_rc=$?
+if (( sig_rc != 0 )) || [[ -z $signature ]]; then
+    echo "case-os-after-update: could not read the booted image signature" >&2
+    exit 0
+fi
+
+stored=""
+if [[ -r $state_file ]]; then
+    IFS= read -r stored < "$state_file" || stored=""
+    stored=${stored//[[:space:]]/}
+fi
+
+if (( force == 0 )); then
+    if [[ -z $stored ]]; then
+        if (( dry_run == 0 )); then
+            store_signature "$signature" || echo "case-os-after-update: could not store $state_file" >&2
+        fi
+        exit 0
+    fi
+    if [[ $stored == "$signature" ]]; then
+        exit 0
+    fi
+fi
+
+items=()
+declare -A seen_items=()
+add_item() {
+    local item=$1
+    if [[ -n ${seen_items[$item]+x} ]]; then
+        return 0
+    fi
+    seen_items[$item]=1
+    items+=("$item")
+}
+
+# Failed system units.
+rc=0
+failed_sys=$(health_failed_system_units 2>/dev/null) || rc=$?
+if (( rc == 0 )) && [[ -n $failed_sys ]]; then
+    while IFS= read -r line; do
+        [[ -n $line ]] || continue
+        unit=${line%%[[:space:]]*}
+        add_item "failed system unit: $unit"
+    done <<<"$failed_sys"
+fi
+
+# Failed user units.
+if health_user_manager_reachable; then
+    rc=0
+    failed_user=$(health_failed_user_units 2>/dev/null) || rc=$?
+    if (( rc == 0 )) && [[ -n $failed_user ]]; then
+        while IFS= read -r line; do
+            [[ -n $line ]] || continue
+            unit=${line%%[[:space:]]*}
+            add_item "failed user unit: $unit"
+        done <<<"$failed_user"
+    fi
+fi
+
+# SELinux AVC denials this boot; skipped when the journal is unreadable.
+rc=0
+avc=$(health_avc_report) || rc=$?
+first=${avc%%$'\n'*}
+if [[ $first == "ok "* ]]; then
+    count=${first#ok }
+    if (( count > 0 )); then
+        add_item "$count SELinux AVC denial(s) this boot"
+    fi
+fi
+
+# Failed case-os-user-setup steps; exit 75 is logged at notice, not warning.
+rc=0
+setup_log=$(timeout "$HEALTH_CMD_TIMEOUT" journalctl --user -b -q --no-pager -u case-os-user-setup -p warning 2>/dev/null) || rc=$?
+if (( rc == 0 )) && [[ -n $setup_log ]]; then
+    while IFS= read -r line; do
+        [[ -n $line ]] || continue
+        if [[ $line =~ \[([^]]+)\]\ (.*)$ ]]; then
+            step=${BASH_REMATCH[1]}
+            msg=${BASH_REMATCH[2]}
+            add_item "user-setup: $step $msg"
+        fi
+    done <<<"$setup_log"
+fi
+
+if (( dry_run == 0 )); then
+    store_signature "$signature" || echo "case-os-after-update: could not store $state_file" >&2
+fi
+
+if (( ${#items[@]} == 0 )); then
+    exit 0
+fi
+
+summary="case-os: problems after the update"
+body_lines=()
+limit=5
+for (( i = 0; i < ${#items[@]} && i < limit; i++ )); do
+    body_lines+=("${items[$i]}")
+done
+if (( ${#items[@]} > limit )); then
+    body_lines+=("+$(( ${#items[@]} - limit )) more")
+fi
+body_lines+=("Roll back: sudo bootc rollback, then reboot")
+body_lines+=("Details: case-os doctor")
+body=$(printf '%s\n' "${body_lines[@]}")
+body=${body%$'\n'}
+
+printf '%s\n%s\n' "$summary" "$body"
+if (( dry_run == 1 )); then
+    exit 0
+fi
+
+if command -v notify-send >/dev/null 2>&1; then
+    if ! timeout 5 notify-send -u critical -a case-os "$summary" "$body"; then
+        echo "case-os-after-update: notify-send failed" >&2
+    fi
+else
+    echo "case-os-after-update: notify-send not found" >&2
+fi
+exit 0

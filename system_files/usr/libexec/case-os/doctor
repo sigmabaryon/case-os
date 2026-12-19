@@ -1,0 +1,928 @@
+#!/usr/bin/env bash
+# Read-only health report for a case-os machine, run by `case-os doctor`.
+# It never changes the system, refreshes metadata or prompts; every external
+# command runs under timeout. Exit 2 when a problem is found, 1 when a check
+# could not run, 0 when clean.
+set -uo pipefail
+
+# Sourced at runtime from /usr/libexec/case-os/health-lib.sh; shellcheck it separately.
+# shellcheck source=/dev/null
+source /usr/libexec/case-os/health-lib.sh
+
+quiet=0
+while (( $# > 0 )); do
+    case $1 in
+        --quiet) quiet=1 ;;
+        -h|--help)
+            echo "usage: case-os doctor [--quiet]"
+            exit 0
+            ;;
+        *)
+            echo "case-os doctor: unknown argument: $1" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
+
+problems=0
+errors=0
+skipped=0
+
+section() {
+    if (( quiet == 0 )); then
+        printf '\n=== %s ===\n' "$*"
+    fi
+}
+ok() {
+    if (( quiet == 0 )); then
+        printf 'OK: %s\n' "$*"
+    fi
+}
+info() {
+    if (( quiet == 0 )); then
+        printf 'INFO: %s\n' "$*"
+    fi
+}
+warn() {
+    problems=$((problems + 1))
+    printf 'WARN: %s\n' "$*"
+}
+error() {
+    errors=$((errors + 1))
+    printf 'ERROR: %s\n' "$*"
+}
+skip() {
+    skipped=$((skipped + 1))
+    if (( quiet == 0 )); then
+        printf 'SKIP: %s\n' "$*"
+    fi
+}
+skip_root() {
+    skip "$* (needs root: sudo case-os doctor)"
+}
+
+one_line() {
+    local s=$1
+    s=${s//$'\n'/ }
+    s=${s//$'\r'/ }
+    printf '%s' "$s"
+}
+
+trim() {
+    local s=$1
+    s=${s#"${s%%[![:space:]]*}"}
+    s=${s%"${s##*[![:space:]]}"}
+    printf '%s' "$s"
+}
+
+format_age() {
+    local s=$1
+    if (( s < 60 )); then
+        printf '%ds' "$s"
+    elif (( s < 3600 )); then
+        printf '%dm' "$((s / 60))"
+    elif (( s < 86400 )); then
+        printf '%dh%dm' "$((s / 3600))" "$(((s % 3600) / 60))"
+    else
+        printf '%dd%dh' "$((s / 86400))" "$(((s % 86400) / 3600))"
+    fi
+}
+
+format_size() {    # KiB to a short human-readable size
+    local kib=$1
+    if (( kib >= 1048576 )); then
+        printf '%d GiB' "$((kib / 1048576))"
+    elif (( kib >= 1024 )); then
+        printf '%d MiB' "$((kib / 1024))"
+    else
+        printf '%d KiB' "$kib"
+    fi
+}
+
+emit_lines() {    # tab-separated "<LEVEL>\t<message>" lines from Python helpers
+    local level msg
+    while IFS=$'\t' read -r level msg; do
+        [[ -n $level ]] || continue
+        case $level in
+            OK) ok "$msg" ;;
+            INFO) info "$msg" ;;
+            WARN) warn "$msg" ;;
+            ERROR) error "$msg" ;;
+        esac
+    done <<<"$1"
+}
+
+check_stamp() {
+    local name=$1 path=$2 line time="" result="" detail="" age_s age text
+    if [[ ! -e $path ]]; then
+        info "$name: never run"
+        return 0
+    fi
+    if [[ ! -r $path ]]; then
+        if (( EUID != 0 )) && [[ $path == /var/lib/case-os/updates/* ]]; then
+            skip_root "$name update stamp"
+        else
+            error "$name: update stamp $path is not readable"
+        fi
+        return 0
+    fi
+    while IFS= read -r line || [[ -n $line ]]; do
+        case $line in
+            time=*) time=${line#time=} ;;
+            result=*) result=${line#result=} ;;
+            detail=*) detail=${line#detail=} ;;
+        esac
+    done < "$path"
+    if [[ ! $time =~ ^[0-9]+$ || -z $result ]]; then
+        error "$name: malformed update stamp $path"
+        return 0
+    fi
+    age_s=$((EPOCHSECONDS - time))
+    if (( age_s < 0 )); then
+        age_s=0
+    fi
+    age=$(format_age "$age_s")
+    text="last run $age ago: $result"
+    if [[ -n $detail ]]; then
+        text+=" $detail"
+    fi
+    case $result in
+        ok) ok "$name: $text" ;;
+        skipped) info "$name: $text" ;;
+        failed) warn "$name: $text" ;;
+        *)
+            error "$name: unknown update result '$result' in $path"
+            ;;
+    esac
+}
+
+unit_state_valid() {
+    case $1 in
+        enabled|enabled-runtime|linked|linked-runtime|alias|masked|masked-runtime|static|indirect|disabled|generated|transient|not-found|bad)
+            return 0
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+check_disk_space() {
+    local path=$1 kind=$2 rc=0 out lines=() line blocks avail
+    local pct free_size total_size
+    out=$(timeout 2 df -P -- "$path" 2>&1) || rc=$?
+    if (( rc != 0 )); then
+        error "df $path failed (exit $rc): $(one_line "$out")"
+        return 0
+    fi
+    mapfile -t lines <<<"$out"
+    if (( ${#lines[@]} < 2 )); then
+        error "df $path printed no data"
+        return 0
+    fi
+    line=${lines[${#lines[@]}-1]}
+    read -r _ blocks _ avail _ _ <<<"$line"
+    if [[ ! $blocks =~ ^[0-9]+$ || ! $avail =~ ^[0-9]+$ ]] || (( blocks <= 0 )); then
+        error "df $path printed unexpected output: $(one_line "$line")"
+        return 0
+    fi
+    pct=$((avail * 100 / blocks))
+    free_size=$(format_size "$avail")
+    total_size=$(format_size "$blocks")
+    if [[ $kind == boot ]]; then
+        if (( avail * 100 < blocks * 15 )); then
+            warn "$path: low disk space: $pct% free ($free_size of $total_size; need 15%)"
+        else
+            ok "$path: $pct% free ($free_size of $total_size)"
+        fi
+    else
+        if (( avail * 100 < blocks * 10 || avail < 2097152 )); then
+            warn "$path: low disk space: $pct% free ($free_size of $total_size; need 10% and 2 GiB)"
+        else
+            ok "$path: $pct% free ($free_size of $total_size)"
+        fi
+    fi
+}
+
+### 1. Failed systemd units
+section "Failed units"
+rc=0
+failed_sys=$(health_failed_system_units 2>&1) || rc=$?
+if (( rc != 0 )); then
+    error "systemctl --failed: $(one_line "$failed_sys")"
+elif [[ -z $failed_sys ]]; then
+    ok "0 failed system units"
+else
+    while IFS= read -r line; do
+        [[ -n $line ]] || continue
+        warn "failed system unit: $line"
+    done <<<"$failed_sys"
+fi
+
+if health_user_manager_reachable; then
+    rc=0
+    failed_user=$(health_failed_user_units 2>&1) || rc=$?
+    if (( rc == 0 )); then
+        if [[ -z $failed_user ]]; then
+            ok "0 failed user units"
+        else
+            while IFS= read -r line; do
+                [[ -n $line ]] || continue
+                warn "failed user unit: $line"
+            done <<<"$failed_user"
+        fi
+    else
+        error "systemctl --user --failed: $(one_line "$failed_user")"
+    fi
+else
+    info "user units: no user manager in this session"
+fi
+
+### 2. SELinux
+section "SELinux"
+rc=0
+mode=$(timeout 2 getenforce 2>&1) || rc=$?
+if (( rc != 0 )); then
+    error "getenforce failed (exit $rc): $(one_line "$mode")"
+else
+    mode=$(one_line "$mode")
+    if [[ $mode == Enforcing ]]; then
+        ok "SELinux mode: Enforcing"
+    else
+        warn "SELinux mode is '${mode:-unknown}', expected Enforcing"
+    fi
+fi
+
+rc=0
+avc=$(health_avc_report) || rc=$?
+first=${avc%%$'\n'*}
+case $first in
+    "ok "*)
+        count=${first#ok }
+        rest=""
+        if [[ $avc == *$'\n'* ]]; then
+            rest=${avc#*$'\n'}
+        fi
+        if (( count == 0 )); then
+            ok "0 AVC denials this boot"
+        else
+            warn "$count AVC denial(s) this boot"
+            while IFS= read -r line; do
+                [[ -n $line ]] || continue
+                warn "AVC: $line"
+            done <<<"$rest"
+            if (( count > 5 )); then
+                info "$((count - 5)) more AVC denial(s) not shown"
+            fi
+        fi
+        ;;
+    "skip "*)
+        skip_root "${first#skip }"
+        ;;
+    "error "*)
+        error "${first#error }"
+        ;;
+    *)
+        error "SELinux AVC check returned no result (exit $rc)"
+        ;;
+esac
+
+### 3. Image (bootc)
+section "Image (bootc)"
+img_rc=0
+img=$(health_image_json) || img_rc=$?
+if (( img_rc != 0 )) || [[ -z $img ]]; then
+    error "image status unavailable (rpm-ostree and bootc both failed)"
+else
+    rendered=""
+    rc=0
+    rendered=$(timeout 2 python3 -c '
+import datetime, json, sys
+
+data = json.load(sys.stdin)
+
+def short_digest(value):
+    if not value:
+        return ""
+    if value.startswith("sha256:"):
+        return "sha256:" + value[7:19]
+    return value[:16]
+
+def format_ts(value):
+    if value is None or value == "":
+        return ""
+    if isinstance(value, (int, float)):
+        try:
+            return datetime.datetime.fromtimestamp(value, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        except Exception:
+            return str(value)
+    return str(value)
+
+def line_for(entry, label):
+    if not entry:
+        return "%s: none" % label
+    ref = entry.get("image_ref") or "(no image reference)"
+    bits = [ref]
+    digest = short_digest(entry.get("digest") or "")
+    if digest:
+        bits.append("digest " + digest)
+    else:
+        checksum = short_digest(entry.get("checksum") or "")
+        if checksum:
+            bits.append("checksum " + checksum)
+    version = entry.get("version") or ""
+    if version:
+        bits.append("version " + version)
+    ts = format_ts(entry.get("timestamp"))
+    if ts:
+        bits.append("timestamp " + ts)
+    return "%s: %s" % (label, ", ".join(bits))
+
+rows = [
+    ("OK", line_for(data.get("booted"), "Booted image")),
+    ("INFO", line_for(data.get("staged"), "Staged image")),
+    ("INFO", line_for(data.get("rollback"), "Rollback image")),
+    ("INFO", "Update staged: " + ("yes" if data.get("update_staged") else "no")),
+]
+for level, msg in rows:
+    print("%s\t%s" % (level, msg))
+' <<<"$img") || rc=$?
+    if (( rc != 0 )) || [[ -z $rendered ]]; then
+        error "could not parse image status"
+    else
+        emit_lines "$rendered"
+    fi
+fi
+
+rc=0
+st_stage=$(timeout 2 systemctl is-enabled case-os-stage-updates.timer 2>&1) || rc=$?
+st_stage=$(one_line "$st_stage")
+if ! unit_state_valid "$st_stage"; then
+    error "systemctl is-enabled case-os-stage-updates.timer failed: ${st_stage:-exit $rc}"
+elif [[ $st_stage == enabled || $st_stage == enabled-runtime ]]; then
+    ok "case-os-stage-updates.timer is $st_stage (stages only; never reboots)"
+else
+    warn "case-os-stage-updates.timer is ${st_stage:-disabled}, expected enabled"
+fi
+
+rc=0
+st_apply=$(timeout 2 systemctl is-enabled bootc-fetch-apply-updates.timer 2>&1) || rc=$?
+st_apply=$(one_line "$st_apply")
+if ! unit_state_valid "$st_apply"; then
+    error "systemctl is-enabled bootc-fetch-apply-updates.timer failed: ${st_apply:-exit $rc}"
+elif [[ $st_apply == enabled || $st_apply == enabled-runtime ]]; then
+    warn "bootc-fetch-apply-updates.timer is $st_apply, it must stay disabled"
+else
+    ok "bootc-fetch-apply-updates.timer is ${st_apply:-disabled}"
+fi
+
+rc=0
+stage_show=$(timeout 2 systemctl show -p Result -p ExecMainExitTimestamp case-os-stage-updates.service 2>&1) || rc=$?
+if (( rc != 0 )) || [[ $stage_show != *"Result="* ]]; then
+    error "systemctl show case-os-stage-updates.service failed (exit $rc): $(one_line "$stage_show")"
+else
+    stage_result=""
+    stage_ts=""
+    while IFS= read -r line; do
+        case $line in
+            Result=*) stage_result=${line#Result=} ;;
+            ExecMainExitTimestamp=*) stage_ts=${line#ExecMainExitTimestamp=} ;;
+        esac
+    done <<<"$stage_show"
+    if [[ -z $stage_result ]]; then
+        error "case-os-stage-updates.service has no Result"
+    elif [[ $stage_result != success ]]; then
+        warn "last case-os-stage-updates.service run failed: Result=$stage_result at ${stage_ts:-unknown}"
+    else
+        info "last case-os-stage-updates.service run: Result=$stage_result at ${stage_ts:-never}"
+    fi
+fi
+
+### 4. Firmware (fwupd)
+section "Firmware (fwupd)"
+if ! command -v fwupdmgr >/dev/null 2>&1; then
+    skip "fwupd (fwupdmgr not installed)"
+else
+    errf=$(timeout 1 mktemp) || errf=""
+    rc=0
+    fw_json=$(timeout 4 fwupdmgr get-updates --json --no-metadata-check --no-unreported-check --no-reboot-check 2>"${errf:-/dev/null}") || rc=$?
+    fw_err=""
+    if [[ -n $errf ]]; then
+        fw_err=$(<"$errf")
+        timeout 1 rm -f "$errf"
+    fi
+    if (( rc == 2 )); then
+        info "no firmware updates available"
+    elif (( rc == 0 )); then
+        rc=0
+        fw_parsed=$(timeout 2 python3 -c '
+import json, sys
+
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(2)
+devs = data.get("Devices")
+if not isinstance(devs, list):
+    sys.exit(2)
+if not devs:
+    print("INFO\tno updatable devices reported by fwupd")
+    sys.exit(0)
+updates = []
+for d in devs:
+    if not isinstance(d, dict):
+        continue
+    name = d.get("Name") or d.get("DeviceId") or "unknown device"
+    current = d.get("Version") or ""
+    rels = d.get("Releases") or []
+    if not isinstance(rels, list) or not rels:
+        continue
+    for r in rels:
+        if not isinstance(r, dict):
+            continue
+        ver = r.get("Version") or r.get("VersionRaw") or "unknown version"
+        updates.append((name, current, ver))
+if not updates:
+    print("INFO\tno firmware updates available (%d device(s) checked)" % len(devs))
+else:
+    for name, current, ver in updates:
+        if current:
+            print("INFO\tfirmware update available: %s %s -> %s" % (name, current, ver))
+        else:
+            print("INFO\tfirmware update available: %s %s" % (name, ver))
+' <<<"$fw_json") || rc=$?
+        if (( rc != 0 )) || [[ -z $fw_parsed ]]; then
+            error "could not parse fwupdmgr get-updates JSON"
+        else
+            emit_lines "$fw_parsed"
+        fi
+    else
+        low=${fw_err,,}
+        if [[ $low == *"no metadata"* || $low == *"no remotes"* || $low == *"not been updated"* ||
+              $low == *"no updatable devices"* || $low == *"no updates available"* ]]; then
+            info "no firmware metadata or updatable devices available"
+        else
+            error "fwupdmgr get-updates failed (exit $rc): $(one_line "$fw_err")"
+        fi
+    fi
+fi
+
+### 5. NVMe health
+section "NVMe health"
+nvme_devs=()
+for p in /sys/class/nvme/nvme*; do
+    [[ -e $p ]] || continue
+    nvme_devs+=("/dev/${p##*/}")
+done
+if (( ${#nvme_devs[@]} == 0 )); then
+    info "no NVMe device found"
+else
+    if ! command -v busctl >/dev/null 2>&1; then
+        error "busctl not installed, cannot query udisks2 for NVMe health"
+    else
+        rc=0
+        tree=$(timeout 2 busctl --system --no-pager --no-legend --list tree org.freedesktop.UDisks2 2>&1) || rc=$?
+        if (( rc != 0 )); then
+            error "udisks2 D-Bus query failed (exit $rc): $(one_line "$tree")"
+        else
+            found_nvme=0
+            while IFS= read -r path; do
+                [[ $path == /org/freedesktop/UDisks2/drives/* ]] || continue
+                rc=0
+                intro=$(timeout 2 busctl --system --json=short introspect org.freedesktop.UDisks2 "$path" 2>/dev/null) || rc=$?
+                if (( rc != 0 )); then
+                    continue
+                fi
+                [[ $intro == *'"name":"org.freedesktop.UDisks2.NVMe.Controller"'* ]] || continue
+                rc=0
+                props=$(timeout 2 busctl --system --json=short get-property org.freedesktop.UDisks2 "$path" \
+                    org.freedesktop.UDisks2.NVMe.Controller \
+                    SmartCriticalWarning SmartTemperature SmartPowerOnHours SmartUpdated 2>/dev/null) || rc=$?
+                if (( rc != 0 )); then
+                    error "could not read NVMe SMART properties for $path"
+                    continue
+                fi
+                found_nvme=$((found_nvme + 1))
+                rc=0
+                nvme_parsed=$(timeout 2 python3 -c '
+import datetime, json, sys
+
+path = sys.argv[1]
+lines = [l for l in sys.stdin.read().splitlines() if l.strip()]
+if len(lines) < 4:
+    sys.exit(2)
+vals = []
+for line in lines[:4]:
+    obj = json.loads(line)
+    vals.append(obj.get("data"))
+warnings = vals[0] if isinstance(vals[0], list) else []
+temp_k = vals[1] if isinstance(vals[1], int) else 0
+poh = vals[2] if isinstance(vals[2], int) else 0
+updated = vals[3] if isinstance(vals[3], int) else 0
+name = path.rsplit("/", 1)[-1]
+bits = []
+if temp_k:
+    bits.append("temp %d C" % (temp_k - 273))
+else:
+    bits.append("temp unknown")
+bits.append("power-on %d h" % poh)
+if updated:
+    try:
+        stamp = datetime.datetime.fromtimestamp(updated, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except Exception:
+        stamp = str(updated)
+    bits.append("SMART updated " + stamp)
+else:
+    bits.append("SMART never updated")
+detail = "(%s)" % ", ".join(bits)
+if warnings:
+    print("WARN\tNVMe %s: critical warning(s): %s %s" % (name, ", ".join(str(w) for w in warnings), detail))
+else:
+    print("OK\tNVMe %s: no critical warnings %s" % (name, detail))
+' "$path" <<<"$props") || rc=$?
+                if (( rc != 0 )) || [[ -z $nvme_parsed ]]; then
+                    error "could not parse NVMe SMART properties for $path"
+                else
+                    emit_lines "$nvme_parsed"
+                fi
+            done <<<"$tree"
+            if (( found_nvme == 0 )); then
+                info "no NVMe controller found via udisks2"
+            fi
+        fi
+    fi
+
+    if (( EUID == 0 )); then
+        if command -v smartctl >/dev/null 2>&1; then
+            for dev in "${nvme_devs[@]}"; do
+                rc=0
+                smart_json=$(timeout 4 smartctl -H -j "$dev" 2>/dev/null) || rc=$?
+                smart_state=""
+                prc=0
+                smart_state=$(timeout 2 python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(2)
+status = data.get("smart_status")
+if not isinstance(status, dict) or "passed" not in status:
+    print("unknown")
+else:
+    print("passed" if status.get("passed") is True else "failed")
+' <<<"$smart_json") || prc=$?
+                if (( prc != 0 )); then
+                    error "smartctl $dev: could not parse health JSON (exit $rc)"
+                elif [[ $smart_state == passed ]]; then
+                    ok "smartctl $dev: health passed"
+                elif [[ $smart_state == failed ]]; then
+                    warn "smartctl $dev: health FAILED"
+                else
+                    error "smartctl $dev: health status missing (exit $rc)"
+                fi
+            done
+        else
+            info "smartctl not installed (skipping the root smartctl NVMe health check)"
+        fi
+    elif command -v smartctl >/dev/null 2>&1; then
+        skip_root "smartctl NVMe health"
+    fi
+fi
+
+### 6. Disk space
+section "Disk space"
+declare -A seen_fs=()
+for p in /sysroot /var /var/home; do
+    if [[ ! -e $p ]]; then
+        info "$p: not present"
+        continue
+    fi
+    rc=0
+    fsid=$(timeout 1 stat -Lc %d -- "$p" 2>/dev/null) || rc=$?
+    if (( rc != 0 )) || [[ -z $fsid ]]; then
+        error "stat $p failed"
+        continue
+    fi
+    if [[ -n ${seen_fs[$fsid]:-} ]]; then
+        info "$p: same filesystem as ${seen_fs[$fsid]}"
+        continue
+    fi
+    seen_fs[$fsid]=$p
+    check_disk_space "$p" big
+done
+for p in /boot /boot/efi; do
+    if [[ ! -e $p ]]; then
+        info "$p: not mounted"
+        continue
+    fi
+    rc=0
+    timeout 1 mountpoint -q "$p" || rc=$?
+    if (( rc != 0 )); then
+        info "$p: not mounted"
+        continue
+    fi
+    check_disk_space "$p" boot
+done
+unset seen_fs
+
+### 7. TPM seal (read-only)
+section "TPM seal"
+rc=0
+sb=$(timeout 2 mokutil --sb-state 2>&1) || rc=$?
+sb_state=unknown
+if [[ $sb == *"SecureBoot enabled"* ]]; then
+    sb_state=enabled
+    ok "Secure Boot: enabled"
+elif [[ $sb == *"SecureBoot disabled"* ]]; then
+    sb_state=disabled
+    info "Secure Boot: disabled"
+elif [[ $sb == *"EFI variables are not supported"* ]]; then
+    info "Secure Boot: unavailable (not an EFI system)"
+else
+    error "mokutil --sb-state failed (exit $rc): $(one_line "$sb")"
+fi
+
+marker=absent
+if [[ -e /etc/case-os/no-tpm-unlock ]]; then
+    marker=present
+    info "/etc/case-os/no-tpm-unlock is present (automatic TPM enrollment disabled)"
+else
+    info "/etc/case-os/no-tpm-unlock is absent (automatic TPM enrollment enabled)"
+fi
+
+rc=0
+enroll_show=$(timeout 2 systemctl show -p Result -p ActiveState case-os-tpm-enroll.service 2>&1) || rc=$?
+if (( rc != 0 )) || [[ $enroll_show != *"Result="* ]]; then
+    error "systemctl show case-os-tpm-enroll.service failed (exit $rc): $(one_line "$enroll_show")"
+else
+    enroll_result=""
+    enroll_active=""
+    while IFS= read -r line; do
+        case $line in
+            Result=*) enroll_result=${line#Result=} ;;
+            ActiveState=*) enroll_active=${line#ActiveState=} ;;
+        esac
+    done <<<"$enroll_show"
+    if [[ $enroll_active == failed || ( -n $enroll_result && $enroll_result != success ) ]]; then
+        warn "case-os-tpm-enroll.service failed: ActiveState=${enroll_active:-unknown} Result=${enroll_result:-unknown}"
+    else
+        info "case-os-tpm-enroll.service: ActiveState=${enroll_active:-unknown} Result=${enroll_result:-unknown}"
+    fi
+fi
+
+cmdline=""
+if [[ -r /proc/cmdline ]]; then
+    IFS= read -r cmdline < /proc/cmdline || true
+fi
+uuid=""
+for arg in $cmdline; do
+    case $arg in
+        rd.luks.uuid=*)
+            uuid=${arg#rd.luks.uuid=}
+            uuid=${uuid#luks-}
+            break
+            ;;
+    esac
+done
+token_known=0
+token_count=0
+if [[ -z $uuid ]]; then
+    info "Root LUKS: not encrypted (no rd.luks.uuid on kernel command line)"
+else
+    dev="/dev/disk/by-uuid/$uuid"
+    info "Root LUKS: $dev"
+    if (( EUID != 0 )); then
+        skip_root "TPM2 tokens"
+    elif ! command -v cryptsetup >/dev/null 2>&1; then
+        error "cryptsetup not installed, cannot read TPM2 tokens"
+    else
+        rc=0
+        meta=$(timeout 3 cryptsetup luksDump --dump-json-metadata "$dev" 2>&1) || rc=$?
+        if (( rc != 0 )); then
+            error "cryptsetup luksDump $dev failed (exit $rc): $(one_line "$meta")"
+        else
+            rc=0
+            token_out=$(timeout 2 python3 -c '
+import json, sys
+
+try:
+    meta = json.load(sys.stdin)
+except Exception:
+    sys.exit(2)
+tokens = [t for t in (meta.get("tokens") or {}).values() if t.get("type") == "systemd-tpm2"]
+print(len(tokens))
+for i, t in enumerate(tokens):
+    slots = ",".join(str(x) for x in (t.get("keyslots") or []))
+    pcrs = ",".join(str(p) for p in (t.get("tpm2-pcrs") or []))
+    pin = "yes" if t.get("tpm2-pin") else "no (TPM-only)"
+    print("TPM2 token %d: keyslot=%s  pcrs=%s  pin=%s" % (i, slots, pcrs, pin))
+' <<<"$meta") || rc=$?
+            if (( rc != 0 )); then
+                error "could not parse cryptsetup JSON metadata for $dev"
+            else
+                token_known=1
+                first=${token_out%%$'\n'*}
+                token_count=${first:-0}
+                if (( token_count == 0 )); then
+                    info "TPM2 tokens: none enrolled"
+                else
+                    rest=""
+                    if [[ $token_out == *$'\n'* ]]; then
+                        rest=${token_out#*$'\n'}
+                    fi
+                    while IFS= read -r line; do
+                        [[ -n $line ]] || continue
+                        info "$line"
+                    done <<<"$rest"
+                fi
+            fi
+        fi
+    fi
+fi
+
+if (( EUID == 0 )) && [[ $sb_state == enabled && $marker == absent && -n $uuid ]] &&
+   (( token_known == 1 && token_count == 0 )); then
+    warn "Secure Boot is on, /etc/case-os/no-tpm-unlock is absent, the root disk is LUKS and no TPM2 token is enrolled"
+fi
+
+### 8. Microcode
+section "Microcode"
+cpu_model=""
+microcodes=""
+while IFS= read -r line || [[ -n $line ]]; do
+    case $line in
+        "model name"*)
+            if [[ -z $cpu_model ]]; then
+                cpu_model=$(trim "${line#*:}")
+            fi
+            ;;
+        "microcode"*)
+            val=$(trim "${line#*:}")
+            if [[ -n $val && $microcodes != *"$val"* ]]; then
+                if [[ -n $microcodes ]]; then
+                    microcodes+=", $val"
+                else
+                    microcodes=$val
+                fi
+            fi
+            ;;
+    esac
+done < /proc/cpuinfo
+info "CPU model: ${cpu_model:-unknown}"
+info "microcode revision: ${microcodes:-not reported}"
+
+kernel_log=""
+rc=0
+kernel_log=$(timeout 2 journalctl -k -b -q --no-pager 2>/dev/null) || rc=$?
+if (( rc != 0 )) || [[ -z $kernel_log ]]; then
+    rc=0
+    kernel_log=$(timeout 2 dmesg 2>/dev/null) || rc=$?
+    if (( rc != 0 )); then
+        kernel_log=""
+    fi
+fi
+if [[ -z $kernel_log ]]; then
+    info "kernel microcode log: not readable"
+else
+    found=0
+    while IFS= read -r line; do
+        if [[ $line == *"microcode:"* ]]; then
+            msg=$(trim "${line#*microcode:}")
+            info "kernel microcode: $msg"
+            found=$((found + 1))
+            if (( found >= 3 )); then
+                break
+            fi
+        fi
+    done <<<"$kernel_log"
+    if (( found == 0 )); then
+        info "kernel microcode log: no microcode line this boot"
+    fi
+fi
+
+### 9. App updates
+section "App updates"
+user_state="${XDG_STATE_HOME:-${HOME:-}/.local/state}"
+check_stamp flatpak-system /var/lib/case-os/updates/flatpak-system
+check_stamp flatpak-user "$user_state/case-os/updates/flatpak-user"
+check_stamp brew "$user_state/case-os/updates/brew"
+check_stamp mise "$user_state/case-os/updates/mise"
+
+### 10. Portals
+section "Portals"
+if [[ -f /usr/share/xdg-desktop-portal/mango-portals.conf ]]; then
+    ok "/usr/share/xdg-desktop-portal/mango-portals.conf present"
+else
+    warn "mango-portals.conf missing"
+fi
+if health_user_manager_reachable; then
+    for u in xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk; do
+        rc=0
+        st=$(timeout 2 systemctl --user is-active "$u" 2>/dev/null) || rc=$?
+        st=$(one_line "$st")
+        if [[ $st == active ]]; then
+            ok "$u: active"
+        else
+            info "$u: ${st:-inactive}"
+        fi
+    done
+else
+    info "run inside the graphical session to inspect user portal services"
+fi
+
+### Remote host (only when enabled)
+if [[ -e /etc/case-os/remote-host ]]; then
+    section "Remote host"
+    rc=0
+    zone=$(timeout 2 firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null) || rc=$?
+    zone=$(one_line "$zone")
+    if [[ $zone == tailscale ]]; then
+        ok "tailscale0 is in firewall zone tailscale"
+    else
+        warn "tailscale0 firewall zone is '${zone:-none}', expected tailscale"
+    fi
+
+    rc=0
+    sshd_state=$(timeout 2 systemctl is-enabled sshd.service 2>/dev/null) || rc=$?
+    sshd_state=$(one_line "$sshd_state")
+    if [[ $sshd_state == enabled ]]; then
+        ok "sshd.service is enabled"
+    else
+        warn "sshd.service is ${sshd_state:-not enabled}"
+    fi
+
+    vaapi_ok=0
+    if command -v vainfo >/dev/null 2>&1; then
+        rc=0
+        vainfo_out=$(timeout 4 vainfo 2>&1) || rc=$?
+        while IFS= read -r line; do
+            if [[ $line =~ VAProfileH264.*VAEntrypointEncSlice || $line =~ VAEntrypointEncSlice.*VAProfileH264 ]]; then
+                vaapi_ok=1
+                break
+            fi
+        done <<<"$vainfo_out"
+    fi
+    if (( vaapi_ok == 1 )); then
+        ok "hardware H.264 encode available (VAProfileH264 + VAEntrypointEncSlice)"
+    else
+        warn "hardware H.264 encode not available via vainfo"
+    fi
+
+    if [[ -n ${WAYLAND_DISPLAY:-} && -n ${XDG_RUNTIME_DIR:-} && -S ${XDG_RUNTIME_DIR}/systemd/private ]]; then
+        rc=0
+        sunshine_state=$(timeout 2 systemctl --user is-active app-dev.lizardbyte.app.Sunshine.service 2>/dev/null) || rc=$?
+        sunshine_state=$(one_line "$sunshine_state")
+        if [[ $sunshine_state == active ]]; then
+            ok "Sunshine user service is active"
+        else
+            warn "Sunshine user service is ${sunshine_state:-inactive}"
+        fi
+
+        rc=0
+        wlr_out=$(timeout 2 wlr-randr --json 2>/dev/null) || rc=$?
+        headless_ok=0
+        if (( rc == 0 )) && [[ -n $wlr_out ]]; then
+            if timeout 2 jq -e 'any(.[]; .name == "HEADLESS-1")' >/dev/null 2>&1 <<<"$wlr_out"; then
+                headless_ok=1
+            fi
+        fi
+        if (( headless_ok == 1 )); then
+            ok "HEADLESS-1 output present"
+        else
+            warn "HEADLESS-1 output missing"
+        fi
+
+        sunshine_log="${XDG_CONFIG_HOME:-${HOME:-}/.config}/sunshine/sunshine.log"
+        if [[ ! -f $sunshine_log ]]; then
+            warn "Sunshine log missing ($sunshine_log)"
+        elif timeout 1 grep -qE 'Found H\.264 encoder: .*\[vaapi\]' "$sunshine_log"; then
+            ok "Sunshine found an H.264 vaapi encoder"
+        else
+            warn "Sunshine log has no H.264 vaapi encoder line"
+        fi
+    else
+        info "run inside the graphical session to check Sunshine, HEADLESS-1 and the encoder"
+    fi
+fi
+
+### Summary
+if (( problems > 0 )); then
+    summary="doctor: $problems problem(s)"
+else
+    summary="doctor: clean"
+fi
+if (( problems == 0 && errors > 0 )); then
+    summary+=" ($errors check(s) could not run)"
+fi
+if (( skipped > 0 )); then
+    summary+=" ($skipped skipped)"
+fi
+printf '%s\n' "$summary"
+
+if (( problems > 0 )); then
+    exit 2
+elif (( errors > 0 )); then
+    exit 1
+fi
+exit 0

@@ -5,7 +5,7 @@
 #   case-os status             image, kernel, Secure Boot, SELinux, failed units, update timer
 #   case-os keys [filter]      print generated keybindings (respects /etc/mango/local.conf)
 #   case-os tpm                read-only LUKS + TPM seal state
-#   case-os doctor             health check: failed units, AVC denials since boot, portals, timer
+#   case-os doctor [--quiet]   read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, app updates, portals
 #   case-os tailscale-operator [user]  let a user run tailscale without sudo (per tailscale account)
 #   case-os remote-host enable <user>|disable|status  Sunshine remote-desktop host (off by default)
 #   case-os battery-limit on|off|toggle|status  battery charge limit at about 80% (off by default)
@@ -21,7 +21,7 @@ Commands:
   status             Show booted/staged image, kernel, Secure Boot, SELinux, timer
   keys [filter]      Print generated keybindings (optionally filtered)
   tpm                Inspect LUKS + TPM seal state (read-only)
-  doctor             Check failed units, SELinux AVCs since boot, portals, and update timer
+  doctor [--quiet]   Read-only health check (failed units, SELinux, image, firmware, NVMe, disks, TPM, microcode, app updates, portals)
   tailscale-operator [user]  Let a user (default: you) run tailscale without sudo, on the selected account
   remote-host enable <user>|disable|status   Make this machine a Sunshine remote-desktop host (off by default)
   battery-limit on|off|toggle|status  Battery charge limit at about 80% (off by default)
@@ -282,130 +282,7 @@ cmd_battery_limit() {
 }
 
 cmd_doctor() {
-    rc=0
-    echo "=== Failed systemd units (system) ==="
-    sys_failed=$(systemctl --failed --no-legend --plain)
-    if [[ -z $sys_failed ]]; then
-        echo "OK: 0 failed system units"
-    else
-        echo "$sys_failed"
-        rc=1
-    fi
-
-    if [[ -n ${XDG_RUNTIME_DIR:-} && -S ${XDG_RUNTIME_DIR}/systemd/private ]]; then
-        echo
-        echo "=== Failed systemd units (user) ==="
-        usr_failed=$(systemctl --user --failed --no-legend --plain || true)
-        if [[ -z $usr_failed ]]; then
-            echo "OK: 0 failed user units"
-        else
-            echo "$usr_failed"
-            rc=1
-        fi
-    fi
-
-    echo
-    echo "=== SELinux ==="
-    mode=$(getenforce 2>/dev/null || echo unknown)
-    echo "Mode: $mode"
-    [[ $mode == Enforcing ]] || rc=1
-    avc=$(run_root ausearch -m avc -ts boot 2>&1 || true)
-    if [[ $avc == *"<no matches>"* || -z $avc ]]; then
-        echo "OK: 0 AVC denials since boot"
-    else
-        echo "$avc"
-        rc=1
-    fi
-
-    echo
-    echo "=== Portals ==="
-    if [[ -f /usr/share/xdg-desktop-portal/mango-portals.conf ]]; then
-        echo "OK: /usr/share/xdg-desktop-portal/mango-portals.conf present"
-    else
-        echo "WARN: mango-portals.conf missing"
-        rc=1
-    fi
-    if [[ -n ${XDG_RUNTIME_DIR:-} && -S ${XDG_RUNTIME_DIR}/systemd/private ]]; then
-        for u in xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk; do
-            st=$(systemctl --user is-active "$u" 2>/dev/null || true)
-            printf "  %-28s %s\n" "$u" "${st:-inactive}"
-        done
-    else
-        echo "  (run inside graphical session to inspect user portal services)"
-    fi
-
-    echo
-    echo "=== Update staging timer ==="
-    st_stage=$(systemctl is-enabled case-os-stage-updates.timer 2>/dev/null || true)
-    st_apply=$(systemctl is-enabled bootc-fetch-apply-updates.timer 2>/dev/null || true)
-    st_stage=${st_stage:-disabled}
-    st_apply=${st_apply:-disabled}
-    echo "  case-os-stage-updates.timer:       $st_stage (stages only; never reboots)"
-    echo "  bootc-fetch-apply-updates.timer:   $st_apply (must stay disabled)"
-    [[ $st_stage == enabled && $st_apply != enabled ]] || rc=1
-
-    if [[ -e /etc/case-os/remote-host ]]; then
-        echo
-        echo "=== Remote host ==="
-        zone=$(firewall-cmd --get-zone-of-interface=tailscale0 2>/dev/null || true)
-        if [[ $zone == tailscale ]]; then
-            echo "OK: tailscale0 is in firewall zone tailscale"
-        else
-            echo "WARN: tailscale0 firewall zone is '${zone:-none}', expected tailscale"
-            rc=1
-        fi
-
-        sshd_state=$(systemctl is-enabled sshd.service 2>/dev/null || true)
-        if [[ $sshd_state == enabled ]]; then
-            echo "OK: sshd.service is enabled"
-        else
-            echo "WARN: sshd.service is ${sshd_state:-not enabled}"
-            rc=1
-        fi
-
-        vainfo_out=""
-        if command -v vainfo >/dev/null; then
-            vainfo_out=$(vainfo 2>&1 || true)
-        fi
-        if command -v vainfo >/dev/null && grep -qE 'VAProfileH264.*VAEntrypointEncSlice|VAEntrypointEncSlice.*VAProfileH264' <<<"$vainfo_out"; then
-            echo "OK: hardware H.264 encode available (VAProfileH264 + VAEntrypointEncSlice)"
-        else
-            echo "WARN: hardware H.264 encode not available via vainfo"
-            rc=1
-        fi
-
-        if [[ -n ${WAYLAND_DISPLAY:-} && -n ${XDG_RUNTIME_DIR:-} && -S ${XDG_RUNTIME_DIR}/systemd/private ]]; then
-            sunshine_state=$(systemctl --user is-active app-dev.lizardbyte.app.Sunshine.service 2>/dev/null || true)
-            if [[ $sunshine_state == active ]]; then
-                echo "OK: Sunshine user service is active"
-            else
-                echo "WARN: Sunshine user service is ${sunshine_state:-inactive}"
-                rc=1
-            fi
-
-            if wlr-randr --json 2>/dev/null | jq -e 'any(.[]; .name == "HEADLESS-1")' >/dev/null; then
-                echo "OK: HEADLESS-1 output present"
-            else
-                echo "WARN: HEADLESS-1 output missing"
-                rc=1
-            fi
-
-            sunshine_log="${XDG_CONFIG_HOME:-$HOME/.config}/sunshine/sunshine.log"
-            if [[ ! -f $sunshine_log ]]; then
-                echo "WARN: Sunshine log missing ($sunshine_log)"
-                rc=1
-            elif grep -qE 'Found H\.264 encoder: .*\[vaapi\]' "$sunshine_log"; then
-                echo "OK: Sunshine found an H.264 vaapi encoder"
-            else
-                echo "WARN: Sunshine log has no H.264 vaapi encoder line"
-                rc=1
-            fi
-        else
-            echo "(run inside the graphical session to check Sunshine, HEADLESS-1 and the encoder)"
-        fi
-    fi
-
-    return "$rc"
+    exec /usr/libexec/case-os/doctor "$@"
 }
 
 case "${1:-}" in
@@ -417,7 +294,7 @@ case "${1:-}" in
     tailscale-operator) shift; cmd_tailscale_operator "$@" ;;
     remote-host) shift; cmd_remote_host "$@" ;;
     battery-limit) shift; cmd_battery_limit "$@" ;;
-    doctor)   cmd_doctor ;;
+    doctor)   shift; cmd_doctor "$@" ;;
     -h|--help|"") usage ;;
     *) echo "case-os: unknown command: $1" >&2; usage >&2; exit 2 ;;
 esac

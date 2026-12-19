@@ -1,0 +1,9 @@
+[Unit]
+Description=Run the case-os after-update check after login
+ConditionUser=!@system
+
+[Timer]
+OnStartupSec=90s
+
+[Install]
+WantedBy=timers.target

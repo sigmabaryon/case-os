@@ -1,0 +1,12 @@
+# Runs once per login, 90 s after the user manager starts (case-os-after-update.timer).
+# Compares the booted image signature with the last one seen and notifies the session when an
+# update or rollback left problems behind. See "Health check" in README.md.
+[Unit]
+Description=Check for problems after a case-os image update or rollback
+ConditionUser=!@system
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/case-os/after-update
+Nice=10
+IOSchedulingClass=idle

@@ -620,6 +620,19 @@ chmod 2755 /opt/1Password/1password-mcp /opt/1Password/pam-mcp
 echo "g onepassword-mcp $GID_ONEPASSWORDMCP" > /usr/lib/sysusers.d/onepassword-mcp.conf
 for g in onepassword onepassword-cli onepassword-mcp; do groupdel "$g"; done
 
+### Health check: `case-os doctor` and the after-update notification. doctor is a read-only
+# report; after-update runs 90 s after the user manager starts at login and notifies the session
+# once when an update or rollback leaves problems behind. Both source health-lib.sh.
+chmod 0755 /usr/libexec/case-os/doctor /usr/libexec/case-os/after-update
+systemctl --global enable case-os-after-update.timer
+for f in /usr/libexec/case-os/health-lib.sh /usr/libexec/case-os/doctor /usr/libexec/case-os/after-update \
+         /usr/lib/systemd/user/case-os-after-update.service /usr/lib/systemd/user/case-os-after-update.timer; do
+    [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
+done
+for f in /usr/libexec/case-os/health-lib.sh /usr/libexec/case-os/doctor /usr/libexec/case-os/after-update; do
+    bash -n "$f"
+done
+
 ### Waybar widgets: calendar (Calinator), its Secret Service, and the agent usage reader.
 # calinator comes from a Containerfile stage; oo7-daemon is enabled for every user because
 # calinator keeps sign-ins in the Secret Service and nothing else starts it under MangoWC.

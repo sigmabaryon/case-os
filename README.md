@@ -175,6 +175,7 @@ the initramfs is built: IBM Plex Sans on this image.
 | `system_files/etc/mango/`, `system_files/etc/greetd/` | session autostart, bar, login screen | ours; bar modules as MangoWC documents them |
 | `system_files/usr/libexec/case-os/tpm-enroll`, `case-os-tpm-enroll.service` | automatic TPM sealing at boot | ours |
 | `system_files/usr/libexec/case-os/groups`, `case-os-groups.service` | adds wheel users to the `docker` group at boot | Universal Blue `bluefin-dx-groups`, commit `86422ce`, Apache-2.0, adapted |
+| `system_files/usr/libexec/case-os/doctor`, `after-update`, `health-lib.sh`, `system_files/usr/lib/systemd/user/case-os-after-update.{service,timer}` | `case-os doctor`'s read-only health report and the after-update notification, sharing the failed-unit, AVC and image checks | ours |
 | `/usr/share/case-os/` | `flatpaks.txt`, `keys.tsv`, `image-info.json` | image data; the directory and `VARIANT_ID=case-os` in `/usr/lib/os-release` mark a case-os machine |
 | `system_files/usr/lib/systemd/system/case-os-update-flatpaks.{service,timer}`, `system_files/usr/lib/systemd/user/case-os-update-user.{service,timer}`, `system_files/usr/libexec/case-os/{update,update-apps,update-conditions}` | daily system and user app updates (Flatpaks, Homebrew, the user's own mise tools), the parts that write their stamps, and the AC/metered/connectivity gate | ours |
 | `system_files/usr/libexec/luks-*-tpm2-autounlock.sh` | optional TPM + PIN enrolment and removal | secureblue, unmodified, Apache-2.0 header kept |
@@ -642,6 +643,41 @@ with a TPM + PIN unlock enrolled by hand, or on a machine with `/etc/case-os/no-
 machine that should ask for a PIN at every boot, like a laptop, creates that file and runs
 `sudo /usr/libexec/luks-enable-tpm2-autounlock.sh` (secureblue's script) once.
 
+## Health check
+
+`case-os doctor [--quiet]` (in `/usr/libexec/case-os/doctor`) prints a read-only health report. It
+never changes the system, refreshes metadata or prompts, and every command it runs has a timeout.
+Sections, in order: failed system and user units; SELinux mode and AVC denials this boot; the
+booted, staged and rollback images (via `rpm-ostree status --json`, falling back to `bootc status
+--json`), the update timer and the last update-staging result; firmware updates from `fwupdmgr
+get-updates --json`; NVMe health from udisks2 over D-Bus (and `smartctl -H -j` as root when
+installed); disk space on `/sysroot`, `/var`, `/var/home`, `/boot` and `/boot/efi`; the TPM seal
+(Secure Boot, the `/etc/case-os/no-tpm-unlock` marker, `case-os-tpm-enroll.service` and root-only
+LUKS token inspection); CPU microcode; the app-update stamps for Flatpak, Homebrew and mise;
+portals; and the remote-host checks when `/etc/case-os/remote-host` exists.
+
+Lines start `OK:`, `INFO:`, `WARN:` (a problem), `SKIP:` or `ERROR:` (a check could not run). A
+check that needs root prints `SKIP: ... (needs root: sudo case-os doctor)` and does not change the
+exit status; the summary line gives the number skipped. Exit status is 2 if any problem was found,
+otherwise 1 if a check could not run, otherwise 0. `--quiet` prints only `WARN:` and `ERROR:` lines
+and the summary. SELinux AVC denials come from `ausearch` as root and from `_TRANSPORT=audit` in
+the journal as a user (wheel can read the system journal; otherwise the check is skipped), so the
+two agree.
+
+`case-os-after-update.service` and its timer run `/usr/libexec/case-os/after-update` 90 s after the
+user manager starts at login. The script stores the booted image's digest (falling back to the
+ostree deployment checksum) in `${XDG_STATE_HOME:-$HOME/.local/state}/case-os/booted-image`. On
+the first login there is no stored signature, so it stores one and exits; when the signature
+matches it exits. A different signature means the booted deployment changed (an update or a
+rollback): the script checks failed system and user units, AVC denials and failed
+`case-os-user-setup` steps for this boot (step exit 75 is a notice, not a failure), then stores the
+new signature. If something broke it logs one notification to the journal and sends one
+`notify-send` notification (critical, app `case-os`) listing up to 5 items, the rollback command
+and `case-os doctor`. `--force` runs the checks regardless of the signature and `--dry-run` prints
+the notification without sending it or storing the signature. The doctor and the after-update
+script source `/usr/libexec/case-os/health-lib.sh` for the failed-unit, AVC and image checks so they
+agree.
+
 ## Update and roll back
 
 ```sh
@@ -654,7 +690,7 @@ case-os tpm             # read-only LUKS + TPM seal state
 case-os battery-limit on|off|toggle|status  # battery charge limit at about 80% (off by default)
 case-os tailscale-operator  # let your user run tailscale without sudo (per tailscale account)
 case-os remote-host enable <user> | disable | status   # make this machine a Sunshine host (off by default)
-case-os doctor          # failed units, AVC denials since boot, portals, update timer
+case-os doctor          # read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, apps, portals
 ```
 `case-os-stage-updates.timer` stages updates daily with `bootc upgrade --quiet` without ever
 rebooting (both `bootc-fetch-apply-updates.timer` and `rpm-ostreed-automatic.timer` stay disabled).
