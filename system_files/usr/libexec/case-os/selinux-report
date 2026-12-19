@@ -1,0 +1,19 @@
+#!/bin/sh
+# Print the latest SELinux alerts (sealert) or this boot's AVC denials for a terminal.
+if command -v sealert >/dev/null 2>&1; then
+    output=$(sealert -l "*" 2>/dev/null || true)
+    if [ -n "$output" ]; then
+        printf '%s\n' "$output"
+    else
+        printf '%s\n' "No SELinux alerts."
+    fi
+else
+    denials=$(journalctl -b -k -g 'avc:  denied' --no-pager -o short-iso 2>/dev/null | tail -n 20 || true)
+    if [ -n "$denials" ]; then
+        printf '%s\n' "$denials"
+    else
+        printf '%s\n' "No SELinux denials this boot."
+    fi
+    printf '%s\n' "setroubleshoot (sealert) is not installed."
+fi
+exit 0

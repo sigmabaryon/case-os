@@ -531,6 +531,11 @@ hide_cheatsheet = true
 # ---- Leader menu (wlr-which-key on $mod+d) ----
 
 [[leader]]
+key = "space"
+desc = "Launcher (Vicinae)"
+cmd = "/usr/libexec/case-os/launcher"
+
+[[leader]]
 key = "a"
 desc = "Apps"
   [[leader.submenu]]
@@ -542,6 +547,11 @@ desc = "Apps"
   key = "b"
   desc = "Browser (Zen)"
   cmd = "flatpak run app.zen_browser.zen"
+
+  [[leader.submenu]]
+  key = "e"
+  desc = "Editor (Zed)"
+  cmd = "zed"
 
   [[leader.submenu]]
   key = "f"
@@ -564,34 +574,27 @@ desc = "Apps"
   cmd = "/usr/libexec/case-os/moonlight"
 
 [[leader]]
-key = "v"
-desc = "Audio (wiremix)"
-cmd = "ghostty --class=org.case_os.popup --title=Audio -e wiremix"
-
-[[leader]]
-key = "b"
-desc = "Bluetooth (bluetui)"
-cmd = "ghostty --class=org.case_os.popup --title=Bluetooth -e bluetui"
-
-[[leader]]
-key = "n"
-desc = "Network (nmtui)"
-cmd = "ghostty --class=org.case_os.popup --title=Network -e nmtui"
-
-[[leader]]
-key = "W"
-desc = "Wi-Fi picker"
-cmd = "/usr/libexec/case-os/wifi-picker"
-
-[[leader]]
-key = "x"
-desc = "Notifications"
-cmd = "swaync-client -t -sw"
-
-[[leader]]
 key = "w"
-desc = "Window list (Vicinae)"
-cmd = "/usr/libexec/case-os/launcher windows"
+desc = "Windows"
+  [[leader.submenu]]
+  key = "w"
+  desc = "Window list (Vicinae)"
+  cmd = "/usr/libexec/case-os/launcher windows"
+
+  [[leader.submenu]]
+  key = "o"
+  desc = "Overview of this tag"
+  cmd = "/usr/libexec/case-os/mango-ipc dispatch toggleoverview,1"
+
+  [[leader.submenu]]
+  key = "O"
+  desc = "Overview of every tag"
+  cmd = "/usr/libexec/case-os/mango-ipc dispatch toggleoverview"
+
+  [[leader.submenu]]
+  key = "j"
+  desc = "Jump to a window"
+  cmd = "/usr/libexec/case-os/mango-ipc dispatch togglejump"
 
 [[leader]]
 key = "c"
@@ -627,38 +630,151 @@ desc = "Screenshot"
   cmd = "/usr/libexec/case-os/color-picker"
 
 [[leader]]
-key = "d"
-desc = "Display"
+key = "n"
+desc = "Notifications"
   [[leader.submenu]]
-  key = "b"
-  desc = "Brightness up (focused monitor)"
-  cmd = "/usr/libexec/case-os/osd brightness up"
-  keep_open = true
-
-  [[leader.submenu]]
-  key = "B"
-  desc = "Brightness down (focused monitor)"
-  cmd = "/usr/libexec/case-os/osd brightness down"
-  keep_open = true
+  key = "n"
+  desc = "Notification centre"
+  cmd = "swaync-client -t -sw"
 
   [[leader.submenu]]
   key = "s"
-  desc = "Scale and position"
-  cmd = "/usr/libexec/case-os/display"
+  desc = "Summarize notifications"
+  cmd = "case-os notify-summary"
+
+  [[leader.submenu]]
+  key = "d"
+  desc = "Do not disturb (toggle)"
+  cmd = "swaync-client -d -sw"
+
+  [[leader.submenu]]
+  key = "c"
+  desc = "Clear all"
+  cmd = "swaync-client -C -sw"
 
 [[leader]]
-key = "space"
-desc = "Application launcher (Vicinae)"
-cmd = "/usr/libexec/case-os/launcher"
+key = "h"
+desc = "Hardware"
+  [[leader.submenu]]
+  key = "v"
+  desc = "Audio (wiremix)"
+  cmd = "ghostty --class=org.case_os.popup --title=Audio -e wiremix"
+
+  [[leader.submenu]]
+  key = "b"
+  desc = "Bluetooth (bluetui)"
+  cmd = "ghostty --class=org.case_os.popup --title=Bluetooth -e bluetui"
+
+  [[leader.submenu]]
+  key = "n"
+  desc = "Network (nmtui)"
+  cmd = "ghostty --class=org.case_os.popup --title=Network -e nmtui"
+
+  [[leader.submenu]]
+  key = "W"
+  desc = "Wi-Fi picker"
+  cmd = "/usr/libexec/case-os/wifi-picker"
+
+  [[leader.submenu]]
+  key = "d"
+  desc = "Display"
+    [[leader.submenu.submenu]]
+    key = "b"
+    desc = "Brightness up (focused monitor)"
+    cmd = "/usr/libexec/case-os/osd brightness up"
+    keep_open = true
+
+    [[leader.submenu.submenu]]
+    key = "B"
+    desc = "Brightness down (focused monitor)"
+    cmd = "/usr/libexec/case-os/osd brightness down"
+    keep_open = true
+
+    [[leader.submenu.submenu]]
+    key = "s"
+    desc = "Scale and position"
+    cmd = "/usr/libexec/case-os/display"
+
+  [[leader.submenu]]
+  key = "p"
+  desc = "Power profile"
+    [[leader.submenu.submenu]]
+    key = "s"
+    desc = "Power saver"
+    cmd = "/usr/libexec/case-os/power-profile power-saver"
+
+    [[leader.submenu.submenu]]
+    key = "b"
+    desc = "Balanced"
+    cmd = "/usr/libexec/case-os/power-profile balanced"
+
+    [[leader.submenu.submenu]]
+    key = "p"
+    desc = "Performance"
+    cmd = "/usr/libexec/case-os/power-profile performance"
+
+  [[leader.submenu]]
+  key = "l"
+  desc = "Battery charge limit (toggle)"
+  cmd = "/usr/libexec/case-os/battery-limit-toggle"
 
 [[leader]]
-key = "r"
-desc = "Reload MangoWC config"
-cmd = "/usr/libexec/case-os/mango-ipc dispatch reload_config"
+key = "m"
+desc = "Maintenance"
+  [[leader.submenu]]
+  key = "d"
+  desc = "Doctor"
+  cmd = "ghostty --class=org.case_os.popup --title=Doctor --wait-after-command=true -e case-os doctor"
+
+  [[leader.submenu]]
+  key = "u"
+  desc = "Updates"
+    [[leader.submenu.submenu]]
+    key = "n"
+    desc = "Update now"
+    cmd = "ghostty --class=org.case_os.popup --title=Update --wait-after-command=true -e case-os update"
+
+    [[leader.submenu.submenu]]
+    key = "s"
+    desc = "Update status"
+    cmd = "ghostty --class=org.case_os.popup --title=Update --wait-after-command=true -e case-os update --status"
+
+  [[leader.submenu]]
+  key = "b"
+  desc = "Backup"
+    [[leader.submenu.submenu]]
+    key = "n"
+    desc = "Back up now"
+    cmd = "case-os backup now"
+
+    [[leader.submenu.submenu]]
+    key = "s"
+    desc = "Backup status"
+    cmd = "ghostty --class=org.case_os.popup --title=Backup --wait-after-command=true -e case-os backup status"
+
+    [[leader.submenu.submenu]]
+    key = "b"
+    desc = "Browse backups"
+    cmd = "ghostty --class=org.case_os.popup --title=Backups -e case-os backup browse"
+
+    [[leader.submenu.submenu]]
+    key = "S"
+    desc = "Set up backup"
+    cmd = "ghostty --class=org.case_os.popup --title=Backup --wait-after-command=true -e case-os backup setup"
+
+  [[leader.submenu]]
+  key = "e"
+  desc = "SELinux alerts"
+  cmd = "ghostty --class=org.case_os.popup --title=SELinux --wait-after-command=true -e /usr/libexec/case-os/selinux-report"
+
+  [[leader.submenu]]
+  key = "r"
+  desc = "Reload MangoWC config"
+  cmd = "/usr/libexec/case-os/mango-ipc dispatch reload_config"
 
 [[leader]]
 key = "p"
-desc = "Power"
+desc = "Session"
   [[leader.submenu]]
   key = "l"
   desc = "Lock screen"
@@ -684,7 +800,7 @@ desc = "Power"
   desc = "Log out"
   cmd = "/usr/libexec/case-os/mango-ipc dispatch quit"
 
-  [[leader.submenu]]
-  key = "m"
-  desc = "Power menu"
-  cmd = "/usr/libexec/case-os/power-menu"
+[[leader]]
+key = "?"
+desc = "Every keybinding (searchable)"
+cmd = "/usr/libexec/case-os/keys-picker"

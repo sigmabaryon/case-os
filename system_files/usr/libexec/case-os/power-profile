@@ -1,0 +1,69 @@
+#!/bin/sh
+# Set or print the active power profile (org.freedesktop.UPower.PowerProfiles on the system bus).
+set -eu
+
+PROFILES_DEST=org.freedesktop.UPower.PowerProfiles
+PROFILES_PATH=/org/freedesktop/UPower/PowerProfiles
+PROFILES_IFACE=org.freedesktop.UPower.PowerProfiles
+
+human_name() {
+    case "$1" in
+        power-saver) printf '%s\n' "Power saver" ;;
+        balanced) printf '%s\n' "Balanced" ;;
+        performance) printf '%s\n' "Performance" ;;
+        *) printf '%s\n' "$1" ;;
+    esac
+}
+
+get_active() {
+    out=$(gdbus call --system \
+        --dest "$PROFILES_DEST" \
+        --object-path "$PROFILES_PATH" \
+        --method org.freedesktop.DBus.Properties.Get \
+        "$PROFILES_IFACE" ActiveProfile) || return 1
+    active=$(printf '%s\n' "$out" | sed -n "s/.*'\\([^']*\\)'.*/\\1/p" | head -n 1)
+    [ -n "$active" ] || return 1
+    printf '%s\n' "$active"
+}
+
+fail() {
+    printf 'power-profile: %s\n' "$1" >&2
+    notify-send -a "Power profile" -u critical "Power profile" "$1" >/dev/null 2>&1 || true
+    exit 1
+}
+
+if [ "$#" -eq 0 ]; then
+    if ! active=$(get_active); then
+        fail "could not read the active profile"
+    fi
+    printf '%s\n' "$active"
+    exit 0
+fi
+
+if [ "$#" -ne 1 ]; then
+    printf 'usage: power-profile [power-saver|balanced|performance]\n' >&2
+    exit 2
+fi
+
+case "$1" in
+    power-saver|balanced|performance) profile=$1 ;;
+    *)
+        fail "unknown profile: $1"
+        ;;
+esac
+
+if ! err=$(gdbus call --system \
+    --dest "$PROFILES_DEST" \
+    --object-path "$PROFILES_PATH" \
+    --method org.freedesktop.DBus.Properties.Set \
+    "$PROFILES_IFACE" ActiveProfile "'$profile'" 2>&1); then
+    fail "${err:-could not set power profile to $profile}"
+fi
+
+if ! active=$(get_active); then
+    fail "could not read back the active power profile"
+fi
+
+human=$(human_name "$active")
+notify-send -a "Power profile" -i "power-profile-$active-symbolic" "Power profile" "$human" >/dev/null 2>&1 || true
+exit 0

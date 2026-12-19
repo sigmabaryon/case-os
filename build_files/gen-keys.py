@@ -46,7 +46,7 @@ window_rule=is_floating:1,app_id:^(lxqt-policykit-agent|org\\.lxqt\\.lxqt-policy
 # this file by redefining it in /etc/mango/local.conf, which is read here if it exists.
 var=mod,SUPER
 source_optional=/etc/mango/local.conf
-# This user's monitor rules (scale, position), written by $mod+d d s (/usr/libexec/case-os/display).
+# This user's monitor rules (scale, position), written by $mod+d h d s (/usr/libexec/case-os/display).
 # MangoWC re-applies monitor_rule on every hotplug and reloads when a sourced file changes.
 source_optional=~/.config/mango/monitors.conf
 """
@@ -155,7 +155,18 @@ def render_which_key(cfg: dict, pal: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def flatten_leader(items: list, prefix: list[str], group_path: list[str], rows: list[tuple[str, str, str]]):
+def split_action(action: str) -> tuple[str, str]:
+    if action.startswith("spawn,"):
+        return "spawn", action[len("spawn,") :]
+    return "dispatch", action
+
+
+def flatten_leader(
+    items: list,
+    prefix: list[str],
+    group_path: list[str],
+    rows: list[tuple[str, str, str, str, str]],
+):
     for item in items:
         key_label = "Space" if item["key"] == "space" else item["key"]
         seq = prefix + [key_label]
@@ -163,35 +174,56 @@ def flatten_leader(items: list, prefix: list[str], group_path: list[str], rows: 
             flatten_leader(item["submenu"], seq, group_path + [item["desc"]], rows)
         else:
             chord = "$mod+d " + " ".join(seq)
-            group = " → ".join(group_path)
-            rows.append((chord, item["desc"], group))
+            group = " › ".join(group_path)
+            if group.startswith("Leader › "):
+                group = group[len("Leader › ") :]
+            rows.append((chord, item["desc"], group, "spawn", item["cmd"]))
 
 
 def render_keys_tsv(cfg: dict) -> str:
-    rows: list[tuple[str, str, str]] = []
+    rows: list[tuple[str, str, str, str, str]] = []
     for b in cfg.get("default", []):
         if b.get("hide_cheatsheet"):
             continue
-        rows.append((pretty_chord(b["mods"], b["key"]), b["desc"], b.get("group", "General")))
+        kind, action = split_action(b["action"])
+        rows.append(
+            (pretty_chord(b["mods"], b["key"]), b["desc"], b.get("group", "General"), kind, action)
+        )
 
     tag_count = cfg.get("tags", {}).get("count", 9)
-    rows.append((f"$mod+1..{tag_count}", "Switch to tag 1..9", "Tags"))
-    rows.append((f"$mod+Shift+1..{tag_count}", "Move window to tag 1..9", "Tags"))
+    rows.append((f"$mod+1..{tag_count}", "Switch to tag 1..9", "Tags", "none", ""))
+    rows.append((f"$mod+Shift+1..{tag_count}", "Move window to tag 1..9", "Tags", "none", ""))
 
     for mode_name, binds in cfg.get("modes", {}).items():
         for b in binds:
             if b.get("hide_cheatsheet"):
                 continue
-            rows.append((f"[{mode_name}] {pretty_chord(b['mods'], b['key'])}", b["desc"], f"Mode: {mode_name}"))
+            key_chord = pretty_chord(b["mods"], b["key"])
+            if mode_name == "resize":
+                chord = f"$mod+r then {key_chord}"
+                group = "Resize mode"
+            else:
+                chord = f"[{mode_name}] {key_chord}"
+                group = f"Mode: {mode_name}"
+            rows.append((chord, b["desc"], group, "none", ""))
 
     flatten_leader(cfg.get("leader", []), [], ["Leader"], rows)
 
     for b in cfg.get("common", []):
-        rows.append((pretty_chord(b["mods"], b["key"]), b["desc"], b.get("group", "Media")))
+        kind, action = split_action(b["action"])
+        rows.append(
+            (
+                pretty_chord(b["mods"], b["key"]),
+                b["desc"],
+                b.get("group", "Media"),
+                kind,
+                action,
+            )
+        )
 
     lines = [f"# {GENERATED}"]
-    for chord, desc, group in rows:
-        lines.append(f"{chord}\t{desc}\t{group}")
+    for chord, desc, group, kind, action in rows:
+        lines.append("\t".join((chord, desc, group, kind, action)))
     return "\n".join(lines) + "\n"
 
 
