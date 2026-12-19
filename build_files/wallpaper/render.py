@@ -2,13 +2,14 @@
 """Render the case-os logo wallpapers.
 
 The background is native 640x360 pixel art (bg-640x360.png: the v3 wallpaper with its old
-lettering removed by erase.py). It is scaled x4 and x6 with nearest neighbour, then "case-os"
-is set in IBM Plex Sans Medium at the bottom right: two-tone ice (#D3E6F5 over #9BDCF8, split
+lettering removed by erase.py and the wave logo by erase_logo.py, as the desktop carries no
+logo). It is scaled x4 and x6 with nearest neighbour, then "case-os"
+is set in IBM Plex Sans SemiBold at the bottom right: two-tone ice (#D3E6F5 over #9BDCF8, split
 58% down the letters), a #45ABE8 hyphen and a hard #04060A shadow. Sizes are the design
 canvas's, given for a 1280x720 artboard and scaled to the output.
 
   uv run --with pillow build_files/wallpaper/render.py \
-      build_files/wallpaper/bg-640x360.png /usr/share/fonts/.../IBMPlexSans-Medium.otf \
+      build_files/wallpaper/bg-640x360.png /usr/share/fonts/.../IBMPlexSans-SemiBold.otf \
       system_files/usr/share/backgrounds/case-os
 """
 import sys
@@ -16,7 +17,7 @@ import sys
 from PIL import Image, ImageDraw, ImageFont
 
 TOP, LOWER, HYPHEN, SHADOW = "#D3E6F5", "#9BDCF8", "#45ABE8", "#04060A"
-SIZE, TRACK, INSET, SHADOW_OFFSET, SPLIT = 40, 1, 48, 2, 0.58  # artboard px at 1280 wide
+SIZE, TRACK, INSET, SHADOW_OFFSET, SPLIT = 32, 1, 64, 2, 0.58  # artboard px at 1280 wide
 
 
 def render(bg: Image.Image, font_path: str, scale: int) -> Image.Image:
