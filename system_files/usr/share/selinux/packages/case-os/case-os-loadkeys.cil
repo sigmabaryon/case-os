@@ -1,0 +1,7 @@
+; On the first console output, udev restarts systemd-vconsole-setup.service, which selects tty1
+; and runs `loadkeys -q -C /dev/tty1 -u us`. greetd already owns /dev/tty1 with mode 0600.
+; loadkeys tries O_RDWR, then O_WRONLY (both need CAP_DAC_OVERRIDE, which loadkeys_t lacks), then
+; O_RDONLY, which succeeds through the granted dac_read_search and loads the keymap. The write
+; denial is a harmless probe with a working fallback; allowing dac_override would wrongly let
+; root's loadkeys write a tty another user owns.
+(dontaudit loadkeys_t self (capability (dac_override)))

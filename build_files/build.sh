@@ -164,6 +164,12 @@ python3 /ctx/gen-keys.py --check --root /ctx
 ### Files from system_files/. Copied after the packages, so a config file of ours replaces the
 # packaged one instead of the package writing an .rpmnew beside it.
 cp -avf /ctx/system_files/. /
+
+### SELinux: dontaudit the harmless loadkeys write probe on tty1 (see the module's comments).
+# The policy store is /etc/selinux on this base, so semodule installs into the image's store.
+semodule -i /usr/share/selinux/packages/case-os/case-os-loadkeys.cil
+semodule -l | grep -qx 'case-os-loadkeys' || { echo "SELinux: case-os-loadkeys module is not loaded" >&2; exit 1; }
+
 chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /usr/libexec/luks-disable-tpm2-autounlock.sh \
     /usr/libexec/case-os/osd /usr/libexec/case-os/lock /usr/libexec/case-os/power-menu \
     /usr/libexec/case-os/launcher \
@@ -179,6 +185,29 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
 chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css \
     /etc/profile.d/zz-case-os-shell.sh /etc/gitconfig
+
+# greetd sources /etc/profile, and so /etc/profile.d/brew.sh, as its system user (uid 961,
+# xdm_t) before starting the greeter; SELinux denies xdm_t executing Homebrew, which belongs
+# to uid 1000 and refuses root anyway. System accounts (uid < 1000) leave it alone; normal
+# users keep Homebrew on PATH. sed inserts right after brew.sh's shebang, leaving ublue's
+# logic untouched so a brew image bump only needs the same prepended guard.
+sed -i '2i\
+# System accounts (uid < 1000, such as greetd, which sources /etc/profile as xdm_t) leave\
+# Homebrew alone: it belongs to uid 1000 and SELinux denies the greeter executing it.\
+[ "${EUID:-$(id -u)}" -ge 1000 ] || return 0' /etc/profile.d/brew.sh
+brew_guard='[ "${EUID:-$(id -u)}" -ge 1000 ] || return 0'
+[[ $(grep -Fxc "$brew_guard" /etc/profile.d/brew.sh) -eq 1 ]] ||
+    { echo "brew.sh: uid guard is missing or duplicated" >&2; exit 1; }
+grep -q 'brew shellenv' /etc/profile.d/brew.sh ||
+    { echo "brew.sh: brew shellenv is missing" >&2; exit 1; }
+root_brew=$(bash -c '. /etc/profile.d/brew.sh; echo "${HOMEBREW_PREFIX-unset}"') ||
+    { echo "brew.sh: failed to source as root" >&2; exit 1; }
+[[ $root_brew == unset ]] ||
+    { echo "brew.sh: root did not skip Homebrew: $root_brew" >&2; exit 1; }
+user_brew=$(setpriv --reuid=1000 --regid=1000 --clear-groups bash -c '. /etc/profile.d/brew.sh; echo ok') ||
+    { echo "brew.sh: failed to source as uid 1000" >&2; exit 1; }
+[[ $user_brew == ok ]] ||
+    { echo "brew.sh: uid 1000 did not source brew.sh: $user_brew" >&2; exit 1; }
 
 # bat reads themes only from its cache, and /usr is read-only at run time, so build the
 # cache from the image's theme here and fail unless bat lists it.
@@ -398,10 +427,49 @@ HOME=$T /usr/libexec/case-os/zed-config --check || rc=$?
 rm -rf "$T"
 # 802.11 power save made Wi-Fi unusable on an RTL8852CE; it must never be turned on. PPD's
 # power-saver selects tuned's powersave, whose script enables 802.11 power save, so point the
-# [profiles] power-saver entry at our derived profile that drops only that script.
+# [profiles] power-saver entry at our derived profile that drops only that script. The other
+# PPD profiles point at case-os-* wrappers too: tuned 2.29 injects a bootloader unit and runs
+# `bootc loader-entries set-options-for-source` on every profile apply. From tuned_t bootc has no
+# transition to install_t, so its SELinux self-test (chcon of invalid_bootcinstall_testlabel_t,
+# denied capability2 mac_admin) logs an AVC, then it logs `No changes needed for source 'tuned'`.
+# The call is a no-op, but each apply spawns rpm-ostree and bootc for nothing and logs the denial.
+# case-os kernel arguments come from the image (kargs.d), never from tuned.
 sed -i 's/^power-saver=powersave$/power-saver=case-os-powersave/' /etc/tuned/ppd.conf
 grep -qx 'power-saver=case-os-powersave' /etc/tuned/ppd.conf || { echo "ppd.conf: power-saver is not case-os-powersave" >&2; exit 1; }
-[[ -e /usr/lib/tuned/profiles/case-os-powersave/tuned.conf ]] || { echo "missing: /usr/lib/tuned/profiles/case-os-powersave/tuned.conf" >&2; exit 1; }
+sed -i 's/^balanced=balanced$/balanced=case-os-balanced/' /etc/tuned/ppd.conf
+grep -qx 'balanced=case-os-balanced' /etc/tuned/ppd.conf || { echo "ppd.conf: balanced is not case-os-balanced" >&2; exit 1; }
+sed -i 's/^performance=throughput-performance$/performance=case-os-performance/' /etc/tuned/ppd.conf
+grep -qx 'performance=case-os-performance' /etc/tuned/ppd.conf || { echo "ppd.conf: performance is not case-os-performance" >&2; exit 1; }
+sed -i 's/^balanced=balanced-battery$/balanced=case-os-balanced-battery/' /etc/tuned/ppd.conf
+grep -qx 'balanced=case-os-balanced-battery' /etc/tuned/ppd.conf || { echo "ppd.conf: battery balanced is not case-os-balanced-battery" >&2; exit 1; }
+for p in case-os-powersave case-os-balanced case-os-balanced-battery case-os-performance; do
+    [[ -e /usr/lib/tuned/profiles/$p/tuned.conf ]] || { echo "missing: /usr/lib/tuned/profiles/$p/tuned.conf" >&2; exit 1; }
+done
+# The recommender must pick our balanced wrapper on first boot, before tuned-ppd runs.
+recommended=$(python3 -c 'from tuned.utils.profile_recommender import ProfileRecommender; print(ProfileRecommender().recommend())') ||
+    { echo "tuned: ProfileRecommender failed" >&2; exit 1; }
+[[ $recommended == case-os-balanced ]] ||
+    { echo "tuned: recommender chose $recommended, not case-os-balanced" >&2; exit 1; }
+# Load each case-os profile with tuned's own loader: the disabled bootloader unit is what
+# keeps tuned from running bootc on every apply, and case-os-powersave must also drop its
+# 802.11 power-save script.
+python3 - <<'PY' || { echo "tuned: case-os profiles do not disable the units they should" >&2; exit 1; }
+import tuned.consts as consts
+import tuned.profiles as profiles
+from tuned.utils.global_config import GlobalConfig
+
+config = GlobalConfig()
+loader = profiles.Loader(
+    profiles.Locator(config.get_list(consts.CFG_PROFILE_DIRS, consts.CFG_DEF_PROFILE_DIRS)),
+    profiles.Factory(), profiles.Merger(), config, profiles.variables.Variables())
+for name in ("case-os-powersave", "case-os-balanced",
+             "case-os-balanced-battery", "case-os-performance"):
+    profile = loader.load(name)
+    if profile.units["bootloader"].enabled is not False:
+        raise SystemExit("tuned: %s does not disable [bootloader]" % name)
+if loader.load("case-os-powersave").units["script"].enabled is not False:
+    raise SystemExit("tuned: case-os-powersave does not disable [script]")
+PY
 cmp -s /etc/skel/.config/ghostty/config.ghostty /usr/share/case-os/ghostty/stub.ghostty || { echo "ghostty stub differs from /etc/skel" >&2; exit 1; }
 ghostty +validate-config --config-file=/usr/share/case-os/ghostty/config
 # The default starship prompt must parse; print-config also expands every module.
