@@ -1,0 +1,5 @@
+# Plymouth draws its graphical splash, and its graphical passphrase prompt, only when the kernel
+# command line has rhgb or splash; without them it runs its text "details" plugin. quiet keeps
+# kernel messages from scrolling over the splash. bootc adds these at install time, and applies a
+# change to this file to an installed machine on its next upgrade. See "Boot splash" in README.md.
+kargs = ["rhgb", "quiet"]

@@ -14,6 +14,7 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Compositor | `mango` 0.19.8, Fedora's package | Tiled layouts with nothing off screen, key modes built in, monitor rules by name, virtual outputs for remote streaming, plain-text config. Fedora's packaged version, not upstream's tip, which releases several times a week. |
 | Login | `greetd` running `/usr/libexec/case-os/greeter` (`gtkgreet` inside `cage`), all Fedora packages | A styled graphical login over the logo-less `default.png` matching the lock screen's card (the centred card would cover the wordmark); the pixel-art wave SVG sits above `label#clock` via GTK CSS, whose `shape-rendering="crispEdges"` keeps it crisp since GTK3 has no `image-rendering`. The launcher sets cage's output scale to 2 (with `wlr-randr`, since GTK3 ignores `GDK_SCALE` on Wayland) when the widest connected output's preferred mode is at least 2800 px wide and 1 below that (2560x1440 stays at 1; 2880x1800 panels and 4K use 2), unless `/etc/case-os/greeter-scale` holds 1, 2 or 3. `ReGreet` was declined (not packaged in Fedora; heavy Rust/GTK4/Relm4 build for a single-session system). Unused `tuigreet` and `sddm` are removed. |
 | Lock and idle | `gtklock`, `gtklock-{userinfo,playerctl,battery}-module` (built in a Containerfile stage for gtklock 4.0), `swayidle`, `wlopm` | Clock, date, user/avatar line, media controls (when playing) and battery pill (when present) over the logo-less `default.png`, with the same SVG mark above `#clock-label` for the same reason; userinfo uses AccountsService's icon (new accounts get `~/.face` from `/etc/skel`) and falls back to `/usr/share/pixmaps/case-os.png` when none is set. After 15 s without input only the clock stays (screensaver). Unused `swaylock` is removed. Dims at 4 min, locks at 5, screens off at 6, and always locks before sleep. Not in a VM. |
+| Boot splash | Plymouth `two-step` (Fedora's own plugin), with a case-os theme generated at build time | The wave on the wallpaper's navy, a pixel ring while booting and a passphrase card in the login screen's style. See [Boot splash](#boot-splash). |
 | Bar, notifications, menus | `waybar` (in `/etc/xdg/waybar`), `swaync`, `swayosd` (`erikreider/swayosd` COPR), `vicinae` (`scottames/vicinae` COPR), `fuzzel`, `wlr-which-key` (v1.3.0, built in a Containerfile stage) | Pill-shaped modules with Nerd Font icons; a notification centre with do-not-disturb and media controls; `swayosd` (replacing `wob`) for volume, brightness and caps-lock OSD, with SwayOSD's own keycap icons for the lock keys and its volume and microphone names linked to Adwaita's symbolic icons, which its GResource lacks; Vicinae as the app launcher (see [Launcher](#launcher)); Vicinae also for clipboard history, the window list and the power, Wi-Fi, keybind and display pickers; `fuzzel` (replacing `rofi` and `wlogout`) for those pickers and the launcher while Vicinae's server is down; a layer-shell which-key popup (`$mod+d`). All Dark Modern HC, the dotfiles' palette. |
 | Bar widgets | `calinator` v0.2.8 (pinned release tarball in a Containerfile stage), `oo7-daemon` (Fedora's Secret Service, enabled for every user), `/usr/libexec/case-os/agent-usage` | The next meeting beside the clock, from Calinator's own `--bar` mode; Calinator opens in the Ghostty popup from the clock, the module or the launcher. Its reminder daemon is `calinator.service` in the image, tied to the graphical session and started by `calinator.path` once a calendar file exists, instead of the unit `calinator daemon --install` writes into the home directory. Agent quota (Claude Code, agy, OpenCode) and a notification count with a do-not-disturb state. See [Bar](#bar). |
 | Displays | `ddcutil` (Fedora), `wlr-randr` (in the base), `/usr/libexec/case-os/brightness`, `/usr/libexec/case-os/display` | Brightness keys and `$mod+d d b`/`B` act on the focused monitor: the laptop panel through its backlight, any other monitor over DDC/CI with `ddcutil` (its I2C bus found once with `ddcutil detect` and cached in `$XDG_RUNTIME_DIR`; a held key is coalesced into writes of the newest value only). Fedora's package loads `i2c-dev` and tags the buses `uaccess`, so there is no `i2c` group and no out-of-tree `ddcci` driver, which Secure Boot would refuse to load. `$mod+d d s` sets the focused monitor's scale (with a suggestion from its EDID size, about 110 logical PPI) and its place left of, right of or above the other monitor, by writing one `monitor_rule` per monitor, matched by make, model and serial, into `~/.config/mango/monitors.conf`, which MangoWC re-applies on hotplug and reloads on change. `kanshi` and `wdisplays` were declined: that file is the setting. |
@@ -65,6 +66,83 @@ their centred card would cover the wordmark.
 `/usr/share/case-os/image-info.json` holds image-name, vendor, ref, tag, base image and Fedora
 version, Bluefin's format. The dotfiles detect the machine by `VARIANT_ID`.
 
+## Boot splash
+
+Plymouth draws the case-os boot splash with `two-step`, the plugin Fedora's own `spinner` and
+`bgrt` themes use, so the built-in password dialog, the progress bar for offline-update modes and
+console messages come with it. The theme is in `/usr/share/plymouth/themes/case-os/`. It is not a
+script theme.
+
+The background is solid `#0c141c`, the wallpaper's darkest navy (the wallpaper dithers `#080b10`
+with `#101c27` there; `#0c141c` is their 50/50 mix). The wave mark sits at 2x, 340 logical px,
+100 px above the centre. Below it a ring of pixels runs a bright comet whose tail steps down the
+logo's own seven blues and throws a dithered spray, in 24 frames over Plymouth's fixed two-second
+throbber loop. When boot finishes the ring fades and a highlight band sweeps across the wave
+(24 frames at 30 fps, 0.8 s), leaving the plain logo. Shutdown and reboot keep the ring and skip
+the sweep.
+
+The passphrase prompt is a dark translucent card with a 1-px border in the login card's colours, a
+pixel padlock, an entry with an accent border, square bullets and a caps-lock arrow; there is no
+keymap indicator. The prompt text is drawn by Plymouth's FreeType label plugin in the initramfs,
+which takes only the size from the theme's `Font=` and uses fontconfig's default font at the time
+the initramfs is built: IBM Plex Sans on this image.
+
+- **Generated, not committed.** `build_files/gen-plymouth.py` renders every PNG and
+  `case-os.plymouth` from `case-os.svg` and `theme/dark-modern-hc.toml` in the Containerfile's
+  `plymouth-theme` stage. The SVG is rasterised once at 1:1 by `rsvg-convert` and only ever scaled
+  by whole numbers with nearest-neighbour; the script fails if the raster has anything but the
+  logo's seven colours (anti-aliasing would add more). Committing ~55 frames would add files whose
+  diffs cannot be read, and a `--check` like gen-theme.py's would need rsvg-convert and Pillow in
+  the image or in a stage anyway. To look at a change without building the image, run it with
+  `--preview` in any Fedora container with librsvg2-tools and python3-pillow, the repo piped in by
+  tar and an output directory mounted:
+
+  ```sh
+  tar -cf - --exclude=.git --exclude=.build . | docker run --rm -i \
+      -v "$PWD/.build/plymouth-preview:/out" quay.io/fedora/fedora:45 bash -c '
+      dnf5 install -y --setopt=install_weak_deps=False librsvg2-tools python3-pillow &&
+      mkdir /src && tar -xf - -C /src &&
+      python3 /src/build_files/gen-plymouth.py --preview /out'
+  ```
+
+  Add `--font` with a Plex Sans TTF to draw the prompt text in the preview (the container's
+  fontconfig differs from the image's).
+- **Placement.** Two-step centres the watermark, the throbber and the end animation on the screen
+  centre, so the logo's offset above the centre, the ring's below it, and the end animation
+  sitting pixel-exactly on the watermark are transparent padding inside canvases that share that
+  centre, every canvas an even size. The dialog's position is proportional to the screen height
+  (`DialogVerticalAlignment=.7`), which keeps it below the logo on screens down to 720 logical px.
+- **HiDPI.** Plymouth chooses device scale 2 itself (from the panel's DPI, or for modes of at
+  least 2880x1620 when it cannot tell) and scales images bilinearly, so at scale 2 an edge between
+  two art pixels gets one device pixel of 50/50 blend in every four. Exactly crisp only at scale 1.
+- **Default theme.** `Theme=case-os` in `/usr/share/plymouth/plymouthd.defaults`, in place of
+  `bgrt`, so the choice ships in `/usr`; `/etc/plymouth/plymouthd.conf` stays empty. A local change
+  there would only reach the boot after a client-side initramfs rebuild
+  (`rpm-ostree initramfs --enable`), since the initramfs is the image's.
+- **Initramfs.** Plymouth runs from the initramfs, so build.sh rebuilds
+  `/usr/lib/modules/<kver>/initramfs.img` with `DRACUT_NO_XATTR=1 dracut --force <img> <kver>`
+  (the form in bootc's documentation), relying on the base image's dracut.conf.d. The build fails
+  if the new initramfs's dracut module list differs from the base image's (crypt,
+  systemd-cryptsetup and tpm2-tss are what the TPM unlock needs), or if it lacks the theme, the
+  two-step plugin, systemd-cryptsetup, the TPM2 token plugin or the CPU microcode.
+- **Kernel arguments.** Without `rhgb` (or `splash`) Plymouth runs its text `details` plugin,
+  which is all the test VM had shown until now. `10-case-os-splash.toml` in
+  `/usr/lib/bootc/kargs.d` adds `rhgb quiet`; bootc applies the difference between the booted
+  image's kargs.d and the new one's on `bootc upgrade`, so installed machines get them with their
+  next upgrade. Anaconda's `ostreecontainer` install sets the kernel arguments itself and adds
+  `rhgb quiet` when it installs from a virtual terminal and the target provides plymouth
+  (pyanaconda's `_set_graphical_boot_args`), which covers the ISO; not yet checked on an ISO
+  install. The test VM installs over a serial console, so vm/ks.cfg adds them and
+  `plymouth.ignore-serial-consoles`.
+- **TPM seal.** Unaffected. The seal is PCRs 7 and 14; GRUB measures the kernel command line into
+  PCR 8 and the kernel and initramfs into PCR 9, neither of which is in it. Plymouth only answers
+  systemd-cryptsetup's password request; systemd-cryptsetup caches the passphrase in the kernel
+  keyring whichever agent answered, and that is what case-os-tpm-enroll.service reads.
+- **The handover to the login screen.** `greetd.service` is ordered after
+  `plymouth-quit-wait.service`, so the splash has gone before cage takes the display. The end
+  animation can hold that for up to 0.8 s when it has not already played (two-step starts it at
+  90% of the boot's estimated progress).
+
 ## Layout
 
 | Path | What it holds | Origin |
@@ -73,6 +151,7 @@ version, Bluefin's format. The dotfiles detect the machine by `VARIANT_ID`.
 | `build_files/build.sh` | every package and service change | ours |
 | `theme/dark-modern-hc.toml`, `build_files/gen-theme.py`, `build_files/gen-wallpaper.sh` | single palette source of truth, stdlib theme generator (`--check` in `build.sh`), and ImageMagick wallpaper script | ours (palette shared with dotfiles) |
 | `build_files/keys.toml`, `build_files/gen-keys.py`, `build_files/mango-keys.conf` | single source of truth for keys; generates `mango-keys.conf`, `wlr-which-key/config.yaml`, and `keys.tsv` (`--check` in `build.sh`) | ours |
+| `build_files/gen-plymouth.py`, `system_files/usr/lib/bootc/kargs.d/10-case-os-splash.toml` | the Plymouth theme generator (run in the Containerfile's `plymouth-theme` stage; `--preview DIR` renders a review GIF/APNG and the prompt) and the kernel arguments that turn the splash on | ours |
 | `system_files/usr/libexec/case-os/stream-output` | creates `HEADLESS-1` and fits it to the client's resolution and refresh rate for Sunshine | ours (after Bazzite's `sunshine-start-vmon`) |
 | `system_files/usr/share/case-os/sunshine/` | Sunshine's seed config and apps, copied to `~/.config/sunshine/` only when missing | ours |
 | `system_files/usr/lib/systemd/user/app-dev.lizardbyte.app.Sunshine.service.d/10-case-os.conf` | Sunshine's user-unit drop-in: it runs only with `/etc/case-os/remote-host`, and the RPM's `sleep 5` becomes `stream-output seed` and `ensure` | ours |
@@ -327,6 +406,16 @@ The VM's user is `case`; its password and its disk passphrase are both `case-os-
 the window-manager keys are on `Alt`, not `Super` (`/etc/mango/local.conf` sets `var=mod,ALT`):
 the desktop the viewer runs on keeps `Super` for itself. The VM also never idle-locks. After a
 rebuild, push the image again and run `sudo bootc upgrade` inside the VM.
+
+The splash needs `rhgb quiet plymouth.ignore-serial-consoles` on the command line; `vm/ks.cfg`
+adds them at install. A VM installed before gets `rhgb quiet` from kargs.d with its next
+`sudo bootc upgrade`, and `plymouth.ignore-serial-consoles` from
+`sudo rpm-ostree kargs --append=plymouth.ignore-serial-consoles` once that upgrade is booted. To
+see the passphrase prompt instead of the TPM unlock: in the guest `sudo touch
+/etc/case-os/no-tpm-unlock` (so that boot does not re-seal to the new TPM), `vm/vm stop`,
+`mv .build/vm/tpm .build/vm/tpm.sealed`, `vm/vm start`, type the passphrase (`vm/vm type
+case-os-vm`); afterwards `vm/vm stop`, `rm -rf .build/vm/tpm && mv .build/vm/tpm.sealed
+.build/vm/tpm`, start, and remove the file again.
 
 What it has shown, on 2026-12-18, with Secure Boot on and SELinux enforcing throughout:
 

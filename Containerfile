@@ -56,6 +56,20 @@ RUN curl -fsSL -o /tmp/starship.tar.gz \
     && tar --no-same-owner -xzf /tmp/starship.tar.gz -C / starship \
     && chmod 0755 /starship
 
+# The Plymouth boot splash: every PNG and case-os.plymouth rendered from the logo SVG and the palette
+# by build_files/gen-plymouth.py (see "Boot splash" in README.md). Rendered here, not committed: the
+# frames are binary output of one script, and the machine this repo is edited on has neither
+# rsvg-convert nor Pillow.
+FROM quay.io/fedora/fedora:45 AS plymouth-theme
+RUN mkdir -p /etc/dnf/libdnf5.conf.d && printf '[main]\nminrate=200k\ntimeout=20\nmax_parallel_downloads=10\n' > /etc/dnf/libdnf5.conf.d/90-case-os-mirrors.conf
+# Shared libdnf5 cache, as in wlr-which-key-builder; no `dnf5 clean all` so it persists.
+RUN --mount=type=cache,id=case-os-dnf,dst=/var/cache/libdnf5,sharing=locked \
+    dnf5 install -y --setopt=install_weak_deps=False librsvg2-tools python3 python3-pillow
+COPY build_files/gen-plymouth.py /src/build_files/gen-plymouth.py
+COPY system_files/usr/share/case-os/case-os.svg /src/system_files/usr/share/case-os/case-os.svg
+COPY theme/dark-modern-hc.toml /src/theme/dark-modern-hc.toml
+RUN python3 /src/build_files/gen-plymouth.py /out
+
 # gtklock 4.0 modules (not packaged in Fedora 45): userinfo v4.0.1, playerctl v4.0.0, and our minimal battery module.
 FROM quay.io/fedora/fedora:45 AS gtklock-modules-builder
 RUN mkdir -p /etc/dnf/libdnf5.conf.d && printf '[main]\nminrate=200k\ntimeout=20\nmax_parallel_downloads=10\n' > /etc/dnf/libdnf5.conf.d/90-case-os-mirrors.conf
@@ -115,6 +129,7 @@ COPY --from=yazi-fetch /out/ya /usr/bin/ya
 COPY --from=gtklock-modules-builder /out/usr/lib64/gtklock/ /usr/lib64/gtklock/
 COPY --from=starship-fetch /starship /usr/bin/starship
 COPY --from=brew /system_files /
+COPY --from=plymouth-theme /out/ /usr/share/plymouth/themes/case-os/
 
 RUN --mount=type=bind,from=ctx,source=/,target=/ctx \
     --mount=type=cache,dst=/var/cache \

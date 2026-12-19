@@ -349,5 +349,56 @@ systemctl --global enable case-os-ghostty-config.service
 systemctl --global mask grub-boot-success.timer
 systemctl set-default graphical.target
 
+### Boot splash: the case-os Plymouth theme (rendered in the Containerfile's plymouth-theme stage by
+# build_files/gen-plymouth.py) becomes the default, and the initramfs, which is where Plymouth runs
+# until the root is mounted, is rebuilt to carry it. See "Boot splash" in README.md.
+theme=/usr/share/plymouth/themes/case-os
+for f in case-os.plymouth watermark.png throbber-0001.png throbber-0024.png animation-0001.png \
+         animation-0024.png box.png entry.png lock.png bullet.png capslock.png; do
+    [[ -f $theme/$f ]] || { echo "plymouth theme: missing $f" >&2; exit 1; }
+done
+# The default lives in /usr with the rest of the image (it was bgrt); /etc/plymouth/plymouthd.conf
+# stays the package's empty file.
+sed -i 's/^Theme=.*/Theme=case-os/' /usr/share/plymouth/plymouthd.defaults
+[[ $(plymouth-set-default-theme) == case-os ]] || { echo "plymouth: the default theme is not case-os" >&2; exit 1; }
+[[ -f /usr/lib/bootc/kargs.d/10-case-os-splash.toml ]] || { echo "missing: splash kernel arguments" >&2; exit 1; }
+# One kernel per image (bootc container lint checks the same), and dracut is told its version,
+# because dracut's default is the running kernel: the build host's.
+kdirs=(/usr/lib/modules/*/)
+[[ ${#kdirs[@]} -eq 1 ]] || { echo "expected exactly one kernel in /usr/lib/modules" >&2; exit 1; }
+kver=$(basename "${kdirs[0]}")
+initramfs=/usr/lib/modules/$kver/initramfs.img
+dracut_modules() { lsinitrd -m "$1" | sed -n '/^dracut modules:$/,/^=*$/p'; }
+modules_before=$(dracut_modules "$initramfs")
+mode=$(stat -c %a "$initramfs")
+# The base image's /usr/lib/dracut/dracut.conf.d already carries the image settings (not host-only,
+# the ostree and bootc modules, tpm2-tss, reproducible), so a plain run rebuilds the same initramfs
+# with the theme in it. This is the form bootc's documentation gives (docs/src/bootc-initramfs.7.md);
+# DRACUT_NO_XATTR because extended attributes cannot be carried over in a container build.
+DRACUT_NO_XATTR=1 dracut --force "$initramfs" "$kver"
+# dracut writes the image 0600; the base image ships it with its own mode.
+chmod "$mode" "$initramfs"
+# The same dracut modules as the base image's initramfs: crypt, systemd-cryptsetup and tpm2-tss
+# among them, which the TPM unlock depends on.
+modules_after=$(dracut_modules "$initramfs")
+if [[ $modules_after != "$modules_before" ]]; then
+    echo "initramfs: the dracut modules changed" >&2
+    diff <(echo "$modules_before") <(echo "$modules_after") >&2 || true
+    exit 1
+fi
+# (The listing is captured first: grep -q would stop reading early and pipefail would count the
+# writer's SIGPIPE as a failure.)
+listing=$(lsinitrd "$initramfs")
+for f in usr/share/plymouth/themes/case-os/case-os.plymouth usr/share/plymouth/themes/case-os/watermark.png \
+         usr/share/plymouth/themes/case-os/animation-0024.png usr/lib64/plymouth/two-step.so \
+         usr/bin/systemd-cryptsetup usr/lib64/cryptsetup/libcryptsetup-token-systemd-tpm2.so \
+         kernel/x86/microcode/GenuineIntel.bin; do
+    grep -qE " $f( -> .*)?\$" <<<"$listing" || { echo "initramfs: missing $f" >&2; exit 1; }
+done
+# Captured first for the same SIGPIPE reason as the listing above.
+defaults=$(lsinitrd -f usr/share/plymouth/plymouthd.defaults "$initramfs")
+grep -qx 'Theme=case-os' <<<"$defaults" ||
+    { echo "initramfs: plymouthd.defaults does not name case-os" >&2; exit 1; }
+
 # The mirror settings were only for the build; the shipped image keeps Fedora's dnf defaults.
 rm -f /etc/dnf/libdnf5.conf.d/90-case-os-mirrors.conf
