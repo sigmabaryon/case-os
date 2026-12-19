@@ -8,6 +8,7 @@
 
 window {
   background-color: @bg_dark;
+  background-image: url("file:///usr/share/backgrounds/case-os/default.png");
   background-size: cover;
   background-position: center;
 }
