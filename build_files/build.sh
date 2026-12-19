@@ -180,6 +180,13 @@ chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css \
     /etc/profile.d/zz-case-os-shell.sh
 
+# bat reads themes only from its cache, and /usr is read-only at run time, so build the
+# cache from the image's theme here and fail unless bat lists it.
+BAT_CACHE_PATH=/usr/share/case-os/bat/cache bat cache --build --source /usr/share/case-os/bat
+bat_themes=$(BAT_CACHE_PATH=/usr/share/case-os/bat/cache bat --list-themes --color=never)
+grep -qx 'Dark Modern HC' <<<"$bat_themes" ||
+    { echo "bat cache: Dark Modern HC theme is missing" >&2; exit 1; }
+
 ### Launcher entries nobody here opens from the launcher. Hidden in place with NoDisplay, the way
 # Bazzite hides input-remapper (build_files/bazzite-deck/04-finalize.sh). foot stays installed:
 # $mod+Shift+Return opens it, the terminal that still works when Ghostty's OpenGL does not.
@@ -217,9 +224,29 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /etc/profile.d/zz-case-os-shell.sh /usr/share/case-os/starship.toml \
          /usr/libexec/case-os/greeter /usr/libexec/case-os/wallpaper \
          /usr/libexec/case-os/runtime-pm /usr/lib/systemd/system/case-os-runtime-pm.service \
-         /usr/lib/NetworkManager/conf.d/50-case-os-wifi-powersave-off.conf; do
+         /usr/lib/NetworkManager/conf.d/50-case-os-wifi-powersave-off.conf \
+         /usr/share/case-os/bat/config /usr/share/case-os/bat/cache "/usr/share/case-os/bat/themes/Dark Modern HC.tmTheme" /usr/share/case-os/eza/theme.yml /usr/share/case-os/lazygit/config.yml /usr/share/case-os/ripgrep/config \
+         /usr/share/case-os/theme/env.sh /usr/share/case-os/theme/glamour.json /usr/share/case-os/inputrc /usr/share/btop/themes/dark-modern-hc.theme; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
+# Every default the profile.d script sets must point at the image's files, and a user's own
+# file created mid-session must win when the image's values are inherited.
+profile_home=$(mktemp -d)
+values=$(env -i HOME="$profile_home" PATH=/usr/bin:/usr/sbin sh -c '. /etc/profile.d/zz-case-os-shell.sh; printf "%s %s %s %s %s\n" "$BAT_CONFIG_PATH" "$EZA_CONFIG_DIR" "$RIPGREP_CONFIG_PATH" "$LG_CONFIG_FILE" "$INPUTRC"')
+read -r bat_config eza_config rg_config lg_config inputrc <<<"$values"
+[[ $bat_config == /usr/share/case-os/bat/config && $eza_config == /usr/share/case-os/eza &&
+   $rg_config == /usr/share/case-os/ripgrep/config &&
+   $lg_config == /usr/share/case-os/lazygit/config.yml &&
+   $inputrc == /usr/share/case-os/inputrc ]] ||
+    { echo "shell defaults: unexpected fresh-account values: $values" >&2; exit 1; }
+mkdir -p "$profile_home/.config/bat" "$profile_home/.config/ripgrep"
+touch "$profile_home/.config/bat/config" "$profile_home/.config/ripgrep/config"
+values=$(env -i HOME="$profile_home" PATH=/usr/bin:/usr/sbin BAT_CONFIG_PATH="$bat_config" EZA_CONFIG_DIR="$eza_config" \
+    RIPGREP_CONFIG_PATH="$rg_config" LG_CONFIG_FILE="$lg_config" INPUTRC="$inputrc" \
+    sh -c '. /etc/profile.d/zz-case-os-shell.sh; printf "%s %s\n" "${BAT_CONFIG_PATH-unset}" "$RIPGREP_CONFIG_PATH"')
+[[ $values == "unset $profile_home/.config/ripgrep/config" ]] ||
+    { echo "shell defaults: user files did not override inherited defaults: $values" >&2; exit 1; }
+rm -rf "$profile_home"
 # 802.11 power save made Wi-Fi unusable on an RTL8852CE; it must never be turned on. PPD's
 # power-saver selects tuned's powersave, whose script enables 802.11 power save, so point the
 # [profiles] power-saver entry at our derived profile that drops only that script.

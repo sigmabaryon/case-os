@@ -1,0 +1,4 @@
+# Image default for bat: read through BAT_CONFIG_PATH unless ~/.config/bat/config exists.
+# A user's own ~/.config/bat/config wins.
+# The theme comes from the cache the image builds at /usr/share/case-os/bat/cache.
+--theme="Dark Modern HC"

@@ -1,0 +1,30 @@
+# Image default for readline: read through INPUTRC unless ~/.inputrc exists.
+# A user's own ~/.inputrc can start with `$include /usr/share/case-os/inputrc` to keep it.
+# Preserve distro defaults (Ctrl+arrows, Home/End, Delete).
+$include /etc/inputrc
+
+# Silence readline's bell; Ghostty handles real attention alerts.
+set bell-style none
+
+# Case-insensitive completion treating '-' and '_' as equivalent.
+set completion-ignore-case on
+set completion-map-case on
+
+# Show all matches on the first Tab, colour them with LS_COLORS, highlight the typed prefix,
+# and mark file types (including symlinked directories).
+set show-all-if-ambiguous on
+set colored-stats on
+set colored-completion-prefix on
+set visible-stats on
+set mark-symlinked-directories on
+set skip-completed-text on
+
+# Cycle through ambiguous completions after showing the common prefix.
+set menu-complete-display-prefix on
+TAB: menu-complete
+"\e[Z": menu-complete-backward
+
+# Up/Down filter history by the text already typed before the cursor (identical to normal
+# Up/Down on an empty line).
+"\e[A": history-search-backward
+"\e[B": history-search-forward
