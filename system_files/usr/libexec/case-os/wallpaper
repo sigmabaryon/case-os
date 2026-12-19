@@ -1,14 +1,41 @@
 #!/bin/sh
-# Desktop wallpaper for the MangoWC session. Pixel art only stays crisp at whole-number scale
-# factors, so the 3840x2160 wallpaper covers outputs at 1920/3840/7680 and the 2560x1440 copy
-# covers 1280/2560/5120. The '*' entry is the default for every output, including ones plugged
-# in later; outputs at 1280/2560/5120 override it with the 2560 copy.
+# Desktop wallpaper for the MangoWC session. Pixel art only stays crisp at whole-number or
+# 1/whole-number scales. Per output, from its current mode WIDTHxHEIGHT, the first exact match
+# of these candidates wins: 3840x2160 fill (the '*' default), then 2560x1440 fill, 2560x1440 fit
+# with bands in the image's edge colour, then 3840x2160 fit. If none is exact, the output keeps
+# the smooth 3840x2160 fill from the default.
 big=/usr/share/backgrounds/case-os/case-os-3840x2160.png
 small=/usr/share/backgrounds/case-os/case-os-2560x1440.png
 
 if ! wlr_randr=$(wlr-randr 2>/dev/null); then
     exec swaybg -m fill -i "$big"
 fi
+
+# exact W H w h mode: true if scaling image w x h to output W x H with mode (fill/fit)
+# is an exact whole-number or 1/whole-number scale (k = 1..4).
+exact() {
+    _W=$1 _H=$2 _w=$3 _h=$4 _mode=$5
+    _k=1
+    while [ "$_k" -le 4 ]; do
+        if [ "$_mode" = fill ]; then
+            if [ $((_W == _k * _w && _H <= _k * _h)) -eq 1 ] ||
+               [ $((_H == _k * _h && _W <= _k * _w)) -eq 1 ] ||
+               [ $((_W * _k == _w && _H * _k <= _h)) -eq 1 ] ||
+               [ $((_H * _k == _h && _W * _k <= _w)) -eq 1 ]; then
+                return 0
+            fi
+        else
+            if [ $((_W == _k * _w && _H >= _k * _h)) -eq 1 ] ||
+               [ $((_H == _k * _h && _W >= _k * _w)) -eq 1 ] ||
+               [ $((_W * _k == _w && _H * _k >= _h)) -eq 1 ] ||
+               [ $((_H * _k == _h && _W * _k >= _w)) -eq 1 ]; then
+                return 0
+            fi
+        fi
+        _k=$((_k + 1))
+    done
+    return 1
+}
 
 set -- -o '*' -i "$big" -m fill
 name=
@@ -30,12 +57,18 @@ while IFS= read -r line; do
                     *) break ;;
                 esac
             done
-            width=${mode%%x*}
-            case $width in
-                1280|2560|5120)
-                    set -- "$@" -o "$name" -i "$small" -m fill
-                    ;;
-            esac
+            W=${mode%%x*}
+            rest=${mode#*x}
+            H=${rest%%[!0-9]*}
+            if exact "$W" "$H" 3840 2160 fill; then
+                :
+            elif exact "$W" "$H" 2560 1440 fill; then
+                set -- "$@" -o "$name" -i "$small" -m fill
+            elif exact "$W" "$H" 2560 1440 fit; then
+                set -- "$@" -o "$name" -i "$small" -m fit -c '#0c141c'
+            elif exact "$W" "$H" 3840 2160 fit; then
+                set -- "$@" -o "$name" -i "$big" -m fit -c '#0c141c'
+            fi
             ;;
         *)
             name=${line%%[[:space:]]*}
