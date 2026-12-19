@@ -33,8 +33,8 @@ KNOB_START_PATH=
 STORED=none
 
 # Nerd Font Material Design battery icons: battery_heart for a limited charge, battery for off.
-ICON_ON=$'\U000f120f'
-ICON_OFF=$'\U000f0079'
+ICON_ON=$'\xf3\xb1\x88\x8f'
+ICON_OFF=$'\xf3\xb0\x81\xb9'
 
 usage() {
     cat >&2 <<'EOF'
