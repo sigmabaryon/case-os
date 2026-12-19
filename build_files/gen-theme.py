@@ -10,6 +10,7 @@ Needs only the Python 3.11+ standard library (tomllib).
 """
 
 import argparse
+import json
 import math
 import re
 import sys
@@ -73,6 +74,15 @@ def contrast(a: str, b: str) -> float:
     return (la + 0.05) / (lb + 0.05)
 
 
+def to_hex(r, g, b) -> str:
+    return "#{:02x}{:02x}{:02x}".format(*(max(0, min(255, round(v))) for v in (r, g, b)))
+
+
+def blend(fg: str, bg: str, alpha: float) -> str:
+    f, b = rgb(fg), rgb(bg)
+    return to_hex(*(alpha * x + (1 - alpha) * y for x, y in zip(f, b)))
+
+
 def oklab(h: str):
     r, g, b = (_linear(c) for c in rgb(h))
     l = 0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b
@@ -106,6 +116,10 @@ PAIRS = [
     ("fg", "bg_selection", 4.5),
     ("fg_bright", "bg_search_current", 4.5),
     ("fg", "bg_search", 4.5),
+    ("fg", "bg_diff_add", 4.5),
+    ("fg", "bg_diff_delete", 4.5),
+    ("fg", "bg_diff_change", 4.5),
+    ("fg", "bg_diff_text", 4.5),
     ("fg_bright", "bg_list_active", 4.5),
     ("accent_fg", "bg_list_active", 4.5),
     ("fg", "bg_list_inactive", 4.5),
@@ -120,7 +134,9 @@ PAIRS = [
     ("muted", "bg_surface", 3.0),
     ("muted", "bg_dark", 3.0),
     ("fg_bright", "accent", 4.5),
+    ("string", "bg_surface", 4.5),
     ("cursor_text", "cursor", 4.5),
+    ("removed", "bg_diff_delete", 3.0),
 ]
 
 
@@ -154,6 +170,11 @@ def check_palette(pal, c):
         failures.append("border contrast vs bg < 1.5")
     if contrast(c["accent"], bg) < 3.0:
         failures.append("accent contrast vs bg < 3.0")
+    if contrast(c["bg_selection"], bg) < 1.5:
+        failures.append("bg_selection contrast vs bg < 1.5")
+    black_ratio = contrast(c["black"], bg)
+    if not (1.1 <= black_ratio <= 1.5 and luminance(c["black"]) > luminance(bg)):
+        failures.append(f"black {c['black']} vs bg: contrast {black_ratio:.2f}, must be 1.1-1.5 and lighter than bg")
 
     for name, ref in refs.items():
         if name not in c:
@@ -501,6 +522,652 @@ spinner = "{c['fg']}"
 """
 
 
+# ---- terminal/TUI configs --------------------------------------------------------------
+
+def sgr(c, fg=None, bg=None, bold=False, underline=False, italic=False):
+    """ANSI SGR parameters (no ESC[ / m) with 24-bit colors, for LS_COLORS, GREP_COLORS, JQ_COLORS."""
+    parts = []
+    if bold:
+        parts.append("1")
+    if italic:
+        parts.append("3")
+    if underline:
+        parts.append("4")
+    if fg:
+        parts.append("38;2;{};{};{}".format(*rgb(c[fg])))
+    if bg:
+        parts.append("48;2;{};{};{}".format(*rgb(c[bg])))
+    return ";".join(parts) or "0"
+
+
+# File kinds and file types shared by LS_COLORS and eza so ls, fd, completion and eza agree.
+# role -> (fg role, bg role, bold, underline)
+FILE_STYLES = {
+    "directory": ("blue", None, True, False),
+    "symlink": ("cyan", None, False, False),
+    "executable": ("green", None, True, False),
+    "pipe": ("yellow", None, False, False),
+    "socket": ("magenta", None, True, False),
+    "block_device": ("yellow", None, True, False),
+    "char_device": ("yellow", None, True, False),
+    "special": ("yellow", None, False, False),
+    "mount_point": ("blue", None, True, True),
+    "broken": ("error", None, True, False),
+    "image": ("control", None, False, False),
+    "video": ("bright_magenta", None, False, False),
+    "music": ("cyan", None, False, False),
+    "lossless": ("bright_cyan", None, False, False),
+    "crypto": ("warning", None, False, False),
+    "document": ("string", None, False, False),
+    "compressed": ("red", None, False, False),
+    "temp": ("subtle", None, False, False),
+    "compiled": ("muted", None, False, False),
+    "build": ("function", None, False, True),
+}
+
+# Extension lists follow eza's own file-type classification (src/info/filetype.rs).
+FILE_TYPES = {
+    "image": "arw avif bmp cbr cbz cr2 dvi eps gif heic heif ico jfif jp2 jpeg jpg jxl kra nef odg orf "
+             "pbm pgm png pnm ppm ps psd qoi raw svg tif tiff webp xcf xpm",
+    "video": "avi flv h264 m2ts m2v m4v mkv mov mp4 mpeg mpg ogm ogv vob webm wmv",
+    "music": "aac m4a mka mp2 mp3 ogg opus wma",
+    "lossless": "aif aifc aiff alac ape flac pcm wav wv",
+    "crypto": "age asc cer crt csr der gpg kbx md5 p12 pem pfx pgp pub sha1 sha256 sha512 sig signature",
+    "document": "djvu doc docx eml fotd key keynote numbers odp ods odt pages pdf ppt pptx rtf xls xlsx",
+    "compressed": "7z ar arj br bz bz2 bz3 cpio deb dmg gz iso lz lz4 lzh lzma lzo phar qcow qcow2 rar rpm "
+                  "tar taz tbz tbz2 tgz tlz txz tz vdi vhd vhdx vmdk xz z zip zst",
+    "temp": "bak bk bkp crdownload download part swn swo swp tmp",
+    "compiled": "a class dll dylib elc elf ko lib o obj pyc pyd pyo so zwc",
+}
+BUILD_FILES = ("Brewfile BUILD BUILD.bazel build.gradle build.sbt build.xml Cargo.toml CMakeLists.txt "
+               "composer.json configure Containerfile Dockerfile flake.nix Gemfile GNUmakefile Justfile "
+               "justfile Makefile makefile meson.build package.json Pipfile PKGBUILD pom.xml Procfile "
+               "pyproject.toml Rakefile SConstruct tsconfig.json Vagrantfile WORKSPACE").split()
+
+
+def file_sgr(c, role):
+    fg, bg, bold, underline = FILE_STYLES[role]
+    return sgr(c, fg, bg, bold=bold, underline=underline)
+
+
+def eza_style(c, fg=None, bold=False, underline=False, bg=None):
+    # eza merges a partial style with its built-in default for that slot (x.py would stay
+    # bold, *.bak dimmed), so spell out every attribute.
+    s = {}
+    if fg:
+        s["foreground"] = c[fg]
+    if bg:
+        s["background"] = c[bg]
+    s.update(is_bold=bold, is_dimmed=False, is_italic=False, is_underline=underline)
+    return s
+
+
+def eza_file(c, role):
+    fg, bg, bold, underline = FILE_STYLES[role]
+    return eza_style(c, fg, bold, underline, bg)
+
+
+def yaml_scalar(v):
+    if v is True:
+        return "true"
+    if v is False:
+        return "false"
+    return f'"{v}"'
+
+
+def yaml_dump(d, indent=0):
+    out = []
+    pad = "  " * indent
+    for k, v in d.items():
+        if isinstance(v, dict) and v and all(not isinstance(x, dict) for x in v.values()) and indent > 0:
+            inner = ", ".join(f"{kk}: {yaml_scalar(vv)}" for kk, vv in v.items())
+            out.append(f"{pad}{k}: {{ {inner} }}")
+        elif isinstance(v, dict):
+            if not v:
+                out.append(f"{pad}{k}: {{}}")
+            else:
+                out.append(f"{pad}{k}:")
+                out += yaml_dump(v, indent + 1)
+        elif isinstance(v, list):
+            out.append(f"{pad}{k}:")
+            out += [f"{pad}  - {yaml_scalar(x) if not isinstance(x, str) or x.startswith('#') else x}"
+                    for x in v]
+        else:
+            out.append(f"{pad}{k}: {yaml_scalar(v)}")
+    return out
+
+
+def plist_dict(d, indent):
+    pad = "\t" * indent
+    out = [f"{pad}<dict>"]
+    for k, v in d.items():
+        out.append(f"{pad}\t<key>{xml(k)}</key>")
+        out.append(f"{pad}\t<string>{xml(v)}</string>")
+    out.append(f"{pad}</dict>")
+    return out
+
+
+def xml(s):
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+# (display name, scope selector, fg role or None, fontStyle)
+TM_SCOPES = [
+    ("Comment", "comment, punctuation.definition.comment", "comment", ""),
+    ("String", "string, punctuation.definition.string, string.quoted.docstring", "string", ""),
+    ("Regex", "string.regexp", "regex", ""),
+    ("Escape", "constant.character.escape, constant.character, constant.other.placeholder", "escape", ""),
+    ("Number", "constant.numeric, keyword.other.unit", "number", ""),
+    ("Language constant", "constant.language, variable.language", "keyword", ""),
+    ("Constant", "constant.other, variable.other.constant, variable.other.enummember, support.constant",
+     "constant", ""),
+    ("Storage and keyword", "keyword, storage, storage.type, storage.modifier, keyword.operator.new, "
+     "keyword.operator.expression, keyword.operator.word, keyword.operator.logical.python, "
+     "storage.modifier.lifetime, entity.name.lifetime", "keyword", ""),
+    ("Control keyword", "keyword.control, keyword.control.import, keyword.control.flow, "
+     "keyword.control.conditional, keyword.control.loop, keyword.control.directive, "
+     "meta.preprocessor, keyword.other.import", "control", ""),
+    ("Operator", "keyword.operator, punctuation.separator, punctuation.terminator, punctuation.accessor",
+     "operator", ""),
+    ("Function", "entity.name.function, support.function, variable.function, meta.function-call.identifier, "
+     "support.macro, entity.name.macro, meta.decorator, entity.name.function.decorator, "
+     "punctuation.definition.annotation, variable.annotation", "function", ""),
+    ("Type", "entity.name.type, entity.name.class, entity.name.struct, entity.name.enum, entity.name.trait, "
+     "entity.name.interface, entity.name.namespace, entity.other.inherited-class, support.class, "
+     "support.type, storage.type.primitive, storage.type.numeric, storage.type.builtin", "type", ""),
+    ("Variable", "variable, variable.parameter, variable.other, variable.other.member, support.variable, "
+     "entity.name.variable, meta.object-literal.key, meta.mapping.key string, "
+     "support.type.property-name, entity.other.attribute-name", "variable", ""),
+    ("Tag", "entity.name.tag, punctuation.definition.tag.begin.html", "keyword", ""),
+    ("Tag punctuation", "punctuation.definition.tag", "muted", ""),
+    ("CSS selector", "entity.other.attribute-name.class.css, entity.other.attribute-name.id.css, "
+     "entity.other.pseudo-class", "escape", ""),
+    ("Label", "entity.name.label, entity.name.goto-label", "label", ""),
+    ("Heading", "markup.heading, entity.name.section, markup.heading punctuation.definition.heading",
+     "heading", "bold"),
+    ("Bold", "markup.bold", None, "bold"),
+    ("Italic", "markup.italic", None, "italic"),
+    ("Underline", "markup.underline", None, "underline"),
+    ("Strikethrough", "markup.strikethrough", None, "strikethrough"),
+    ("Link", "markup.underline.link, string.other.link, meta.link.inline markup.underline.link", "link",
+     "underline"),
+    ("Inline code", "markup.raw, markup.inline.raw", "string", ""),
+    ("Quote", "markup.quote", "comment", ""),
+    ("List", "markup.list punctuation.definition.list_item, punctuation.definition.list.begin.markdown",
+     "keyword", ""),
+    ("Inserted", "markup.inserted, meta.diff.header.to-file, punctuation.definition.to-file.diff", "added", ""),
+    ("Deleted", "markup.deleted, meta.diff.header.from-file, punctuation.definition.from-file.diff",
+     "removed", ""),
+    ("Changed", "markup.changed", "modified", ""),
+    ("Diff range", "meta.diff.range, meta.diff.index, meta.separator.diff", "type", ""),
+    ("Diff header", "meta.diff.header", "keyword", "bold"),
+    ("Invalid", "invalid, invalid.illegal", "error", ""),
+    ("Deprecated", "invalid.deprecated", "warning", "strikethrough"),
+    # man pages (bat -l man, used by MANPAGER)
+    ("Man heading", "markup.heading.title.man, markup.heading.synopsis.man, markup.heading.commands.man, "
+     "markup.heading.env.man, markup.heading.other.man", "heading", "bold"),
+    ("Man option", "entity.name.command-line-option.man", "type", ""),
+    ("Man parameter", "variable.parameter.man", "variable", "italic"),
+    ("Man operator", "keyword.operator.man, keyword.operator.logical.man", "control", ""),
+]
+
+
+def render_tmtheme(pal, c) -> str:
+    settings = {
+        "background": c["bg"],
+        "foreground": c["fg"],
+        "caret": c["cursor"],
+        "invisibles": c["subtle"],
+        "lineHighlight": c["bg_cursorline"],
+        "selection": c["bg_selection"],
+        "selectionForeground": c["selection_fg"],
+        "findHighlight": c["bg_search_current"],
+        "findHighlightForeground": c["fg_bright"],
+        "gutter": c["bg"],
+        "gutterForeground": c["muted"],
+        "guide": c["border"],
+        "activeGuide": c["subtle"],
+        "accent": c["accent_fg"],
+    }
+    out = [
+        '<?xml version="1.0" encoding="UTF-8"?>',
+        f"<!-- {pal['name']}: {GENERATED} -->",
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">',
+        '<plist version="1.0">',
+        "<dict>",
+        "\t<key>name</key>",
+        f"\t<string>{xml(pal['name'])}</string>",
+        "\t<key>semanticClass</key>",
+        f"\t<string>theme.dark.{pal['slug']}</string>",
+        "\t<key>settings</key>",
+        "\t<array>",
+        "\t\t<dict>",
+        "\t\t\t<key>settings</key>",
+    ]
+    out += plist_dict(settings, 3)
+    out.append("\t\t</dict>")
+    for name, scope, role, style in TM_SCOPES:
+        s = {}
+        if role:
+            s["foreground"] = c[role]
+        s["fontStyle"] = style
+        out += [
+            "\t\t<dict>",
+            "\t\t\t<key>name</key>",
+            f"\t\t\t<string>{xml(name)}</string>",
+            "\t\t\t<key>scope</key>",
+            f"\t\t\t<string>{xml(scope)}</string>",
+            "\t\t\t<key>settings</key>",
+        ]
+        out += plist_dict(s, 3)
+        out.append("\t\t</dict>")
+    out += ["\t</array>", "</dict>", "</plist>"]
+    return "\n".join(out) + "\n"
+
+
+def render_btop(pal, c) -> str:
+    def grad(role, start=0.45, mid=0.72):
+        return blend(c[role], c["bg"], start), blend(c[role], c["bg"], mid), c[role]
+
+    t = {
+        "main_bg": c["bg"],
+        "main_fg": c["fg"],
+        "title": c["fg_bright"],
+        "hi_fg": c["accent_fg"],
+        "selected_bg": c["bg_list_active"],
+        "selected_fg": c["fg_bright"],
+        "inactive_fg": c["subtle"],
+        "graph_text": c["fg_dim"],
+        "meter_bg": c["bg_list_inactive"],
+        "proc_misc": c["type"],
+        "cpu_box": c["subtle"],
+        "mem_box": c["subtle"],
+        "net_box": c["subtle"],
+        "proc_box": c["subtle"],
+        "div_line": c["border"],
+        "temp_start": c["keyword"], "temp_mid": c["control"], "temp_end": c["error"],
+        "cpu_start": c["type"], "cpu_mid": c["warning"], "cpu_end": c["error"],
+        "process_start": c["type"], "process_mid": c["warning"], "process_end": c["error"],
+        "proc_pause_bg": c["bg_search_current"],
+        "proc_follow_bg": c["bg_list_active"],
+        "proc_banner_bg": c["bg_selection"],
+        "proc_banner_fg": c["fg_bright"],
+        "followed_bg": c["bg_list_active"],
+        "followed_fg": c["fg_bright"],
+    }
+    for key, role in (("free", "number"), ("cached", "keyword"), ("available", "string"),
+                      ("used", "control"), ("download", "accent_fg"), ("upload", "control")):
+        t[f"{key}_start"], t[f"{key}_mid"], t[f"{key}_end"] = grad(role)
+    notes = {
+        "main_bg": "Main background", "hi_fg": "Keyboard shortcut highlight",
+        "selected_bg": "Selected process", "inactive_fg": "Inactive/disabled text",
+        "graph_text": "Text on top of graphs", "meter_bg": "Background of the percentage meters",
+        "proc_misc": "Mini cpu graphs, details memory graph, details status text",
+        "cpu_box": "Box outlines", "div_line": "Box dividers and small box lines",
+        "temp_start": "Temperature graph", "cpu_start": "CPU graph", "free_start": "Mem/disk meters",
+        "download_start": "Network graphs", "process_start": "Process list gradient (threads, mem, cpu)",
+        "proc_pause_bg": "Process list banners (paused / following / both)",
+        "followed_bg": "Followed process",
+    }
+    out = [f"# {pal['name']}: VS Code Dark Modern with better contrast.", f"# {GENERATED}"]
+    for k, v in t.items():
+        if k in notes:
+            out += ["", f"# {notes[k]}"]
+        out.append(f'theme[{k}]="{v}"')
+    return "\n".join(out) + "\n"
+
+
+def render_eza(pal, c) -> str:
+    s = lambda *a, **k: eza_style(c, *a, **k)  # noqa: E731
+    theme = {
+        "colourful": True,
+        "filekinds": {
+            "normal": {},
+            "directory": eza_file(c, "directory"),
+            "symlink": eza_file(c, "symlink"),
+            "pipe": eza_file(c, "pipe"),
+            "block_device": eza_file(c, "block_device"),
+            "char_device": eza_file(c, "char_device"),
+            "socket": eza_file(c, "socket"),
+            "special": eza_file(c, "special"),
+            "executable": eza_file(c, "executable"),
+            "mount_point": eza_file(c, "mount_point"),
+        },
+        "perms": {
+            "user_read": s("yellow", bold=True),
+            "user_write": s("red", bold=True),
+            "user_execute_file": s("green", bold=True),
+            "user_execute_other": s("green", bold=True),
+            "group_read": s("yellow"),
+            "group_write": s("red"),
+            "group_execute": s("green"),
+            "other_read": s("yellow"),
+            "other_write": s("red"),
+            "other_execute": s("green"),
+            "special_user_file": s("magenta", bold=True),
+            "special_other": s("magenta"),
+            "attribute": s("muted"),
+        },
+        "size": {
+            "major": s("number", bold=True),
+            "minor": s("number"),
+            "number_byte": s("number"),
+            "number_kilo": s("number"),
+            "number_mega": s("number"),
+            "number_giga": s("yellow"),
+            "number_huge": s("red"),
+            "unit_byte": s("muted"),
+            "unit_kilo": s("muted"),
+            "unit_mega": s("muted"),
+            "unit_giga": s("yellow"),
+            "unit_huge": s("red"),
+        },
+        "users": {
+            "user_you": s("function", bold=True),
+            "user_root": s("error", bold=True),
+            "user_other": s("fg_dim"),
+            "group_yours": s("function"),
+            "group_root": s("error"),
+            "group_other": s("fg_dim"),
+        },
+        "links": {
+            "normal": s("keyword", bold=True),
+            "multi_link_file": s("warning", bold=True),
+        },
+        "git": {
+            "new": s("added"),
+            "modified": s("modified"),
+            "deleted": s("removed"),
+            "renamed": s("type"),
+            "typechange": s("control"),
+            "ignored": s("ignored"),
+            "conflicted": s("conflict", bold=True),
+        },
+        "git_repo": {
+            "branch_main": s("green"),
+            "branch_other": s("yellow"),
+            "git_clean": s("green"),
+            "git_dirty": s("yellow"),
+        },
+        "security_context": {
+            "none": s("subtle"),
+            "selinux": {
+                "colon": s("subtle"),
+                "user": s("fg_dim"),
+                "role": s("fg_dim"),
+                "typ": s("muted"),
+                "range": s("subtle"),
+            },
+        },
+        "file_type": {role: eza_file(c, role) for role in
+                      ("image", "video", "music", "lossless", "crypto", "document", "compressed",
+                       "temp", "compiled", "build")},
+        "punctuation": s("subtle"),
+        "date": s("fg_dim"),
+        "inode": s("muted"),
+        "blocks": s("muted"),
+        "header": s("fg", underline=True),
+        "octal": s("number"),
+        "flags": s("muted"),
+        "symlink_path": s("cyan"),
+        "control_char": s("error"),
+        "broken_symlink": s("error", bold=True),
+        "broken_path_overlay": {"is_bold": False, "is_dimmed": False, "is_italic": False, "is_underline": True},
+    }
+    theme["file_type"]["source"] = s("fg")
+    head = [f"# {pal['name']} for eza: read through EZA_CONFIG_DIR=/usr/share/case-os/eza unless the user has",
+            "# ~/.config/eza/theme.yml. File kinds and file types share colors with LS_COLORS in",
+            "# /usr/share/case-os/theme/env.sh.",
+            f"# {GENERATED}"]
+    return "\n".join(head + yaml_dump(theme)) + "\n"
+
+
+def render_ls_colors(c) -> str:
+    f = lambda role: file_sgr(c, role)  # noqa: E731
+    entries = [
+        ("rs", "0"), ("no", "0"), ("fi", "0"),
+        ("di", f("directory")), ("ln", f("symlink")), ("mh", "0"),
+        ("pi", f("pipe")), ("so", f("socket")), ("do", f("socket")),
+        ("bd", f("block_device")), ("cd", f("char_device")),
+        ("or", f("broken")), ("mi", f("broken")),
+        ("su", sgr(c, "fg_bright", "bg_diff_delete")), ("sg", sgr(c, "fg_bright", "bg_search")),
+        ("ca", "0"),
+        ("tw", sgr(c, "fg_bright", "bg_diff_add", bold=True)), ("ow", sgr(c, "blue", "bg_list_inactive", bold=True)),
+        ("st", sgr(c, "fg_bright", "bg_diff_change", bold=True)),
+        ("ex", f("executable")),
+    ]
+    for role, exts in FILE_TYPES.items():
+        style = f(role)
+        entries += [(f"*.{e}", style) for e in exts.split()]
+    entries += [("*~", f("temp"))]
+    entries += [(f"*{name}", f("build")) for name in BUILD_FILES]
+    return ":".join(f"{k}={v}" for k, v in entries)
+
+
+def render_fzf(c) -> str:
+    colors = [
+        ("fg", c["fg"]), ("bg", "-1"), ("hl", c["accent_fg"]),
+        ("fg+", c["fg_bright"]), ("bg+", c["bg_list_active"]), ("hl+", c["accent_fg"] + ":bold"),
+        ("gutter", "-1"), ("selected-bg", c["bg_list_inactive"]),
+        ("query", c["fg_bright"]), ("disabled", c["muted"]), ("ghost", c["subtle"]),
+        ("info", c["muted"]), ("border", c["border"]), ("separator", c["border"]),
+        ("scrollbar", c["subtle"]), ("preview-border", c["border"]), ("preview-scrollbar", c["subtle"]),
+        ("label", c["fg_dim"]), ("preview-label", c["fg_dim"]),
+        ("prompt", c["accent_fg"]), ("pointer", c["accent_fg"]), ("marker", c["added"]),
+        ("spinner", c["accent_fg"]), ("header", c["fg_dim"]), ("footer", c["fg_dim"]),
+    ]
+    opts = [
+        "--height=50%",
+        "--layout=reverse",
+        "--border=rounded",
+        "--info=inline-right",
+        '--prompt="> "',
+        '--pointer=">"',
+        '--marker="+"',
+        "--bind=ctrl-d:preview-half-page-down,ctrl-u:preview-half-page-up,ctrl-/:toggle-preview",
+        "--color=" + ",".join(f"{k}:{v}" for k, v in colors),
+    ]
+    return " ".join(opts)
+
+
+def render_env(pal, c) -> str:
+    grep = ":".join([
+        "ms=" + sgr(c, "fg_bright", "bg_search_current", bold=True),
+        "mc=" + sgr(c, "fg_bright", "bg_search_current", bold=True),
+        "sl=", "cx=",
+        "fn=" + sgr(c, "control"),
+        "ln=" + sgr(c, "muted"),
+        "bn=" + sgr(c, "muted"),
+        "se=" + sgr(c, "subtle"),
+    ])
+    jq = ":".join([
+        sgr(c, "keyword"),   # null
+        sgr(c, "keyword"),   # false
+        sgr(c, "keyword"),   # true
+        sgr(c, "number"),    # numbers
+        sgr(c, "string"),    # strings
+        sgr(c, "fg"),        # arrays
+        sgr(c, "fg"),        # objects
+        sgr(c, "variable"),  # object keys (jq >= 1.7.1)
+    ])
+
+    def esc(**kw):
+        return "$'\\e[" + sgr(c, **kw) + "m'"
+
+    def setenv(name, value):
+        return f'[ -n "${{{name}+x}}" ] || export {name}={value}'
+
+    lines = [
+        f"# {pal['name']}: colors for tools configured through the environment.",
+        f"# {GENERATED}",
+        "# Sourced by /etc/profile.d/zz-case-os-shell.sh (bash syntax); each variable is set only if unset.",
+        "",
+        "# ls, fd, bash completion and eza.",
+        "# colorls.sh sets LS_COLORS from /etc/DIR_COLORS first, so only override when the account chose none.",
+        'if [ -z "${USER_LS_COLORS:-}" ] && [ ! -e "$HOME/.dir_colors.$TERM" ] && [ ! -e "$HOME/.dircolors.$TERM" ] \\',
+        '    && [ ! -e "$HOME/.dir_colors" ] && [ ! -e "$HOME/.dircolors" ]; then',
+        f"    export LS_COLORS='{render_ls_colors(c)}'",
+        "fi",
+        "",
+        "# fzf: layout, preview keybinds and colors; per-widget previews are set in /etc/profile.d/zz-case-os-shell.sh",
+        setenv("FZF_DEFAULT_OPTS", f"'{render_fzf(c)}'"),
+        "",
+        "# GNU grep (with --color): match, file name, line/byte number, separator",
+        setenv("GREP_COLORS", f"'{grep}'"),
+        "",
+        "# jq: null:false:true:numbers:strings:arrays:objects:object keys",
+        setenv("JQ_COLORS", f"'{jq}'"),
+        "",
+        "# less / man fallback when MANPAGER is not bat. GROFF_NO_SGR makes man emit the",
+        "# bold/underline overstrikes these apply to (the bat MANPAGER strips them either way).",
+        setenv("LESS_TERMCAP_mb", esc(fg="error", bold=True)),
+        setenv("LESS_TERMCAP_md", esc(fg="heading", bold=True)),
+        setenv("LESS_TERMCAP_me", "$'\\e[0m'"),
+        setenv("LESS_TERMCAP_so", esc(fg="selection_fg", bg="bg_selection")),
+        setenv("LESS_TERMCAP_se", "$'\\e[0m'"),
+        setenv("LESS_TERMCAP_us", esc(fg="variable", underline=True)),
+        setenv("LESS_TERMCAP_ue", "$'\\e[0m'"),
+        setenv("GROFF_NO_SGR", "1"),
+        "",
+        "# gh: use the 16 terminal colors (so it follows Ghostty's palette instead of fixed",
+        "# 256-color grays), and render markdown (pr/issue/release view) with the palette.",
+        setenv("GH_ACCESSIBLE_COLORS", "enabled"),
+        setenv("GLAMOUR_STYLE", '"/usr/share/case-os/theme/glamour.json"'),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def render_ripgrep(pal, c) -> str:
+    def col(role):
+        return "0x{:02x},0x{:02x},0x{:02x}".format(*rgb(c[role]))
+
+    return f"""# {pal['name']} for ripgrep: read through RIPGREP_CONFIG_PATH unless ~/.config/ripgrep/config exists.
+# {GENERATED}
+# One argument per line.
+--colors=path:none
+--colors=path:fg:{col('control')}
+--colors=line:none
+--colors=line:fg:{col('muted')}
+--colors=column:none
+--colors=column:fg:{col('muted')}
+--colors=match:none
+--colors=match:fg:{col('fg_bright')}
+--colors=match:bg:{col('bg_search_current')}
+--colors=match:style:bold
+"""
+
+
+def render_lazygit(pal, c) -> str:
+    return f"""# {pal['name']} for lazygit: the image's layer, read first through
+# LG_CONFIG_FILE=/usr/share/case-os/lazygit/config.yml,~/.config/lazygit/config.yml, so a user's own
+# config.yml is layered on top. Diffs use git's color.* settings.
+# {GENERATED}
+gui:
+  theme:
+    activeBorderColor:
+      - "{c['accent_fg']}"
+      - bold
+    inactiveBorderColor:
+      - "{c['border']}"
+    searchingActiveBorderColor:
+      - "{c['warning']}"
+      - bold
+    optionsTextColor:
+      - "{c['accent_fg']}"
+    selectedLineBgColor:
+      - "{c['bg_list_active']}"
+    inactiveViewSelectedLineBgColor:
+      - "{c['bg_list_inactive']}"
+    cherryPickedCommitFgColor:
+      - "{c['fg_bright']}"
+    cherryPickedCommitBgColor:
+      - "{c['bg_diff_text']}"
+    markedBaseCommitFgColor:
+      - "{c['fg_bright']}"
+    markedBaseCommitBgColor:
+      - "{c['bg_search']}"
+    unstagedChangesColor:
+      - "{c['removed']}"
+    defaultFgColor:
+      - "{c['fg']}"
+"""
+
+
+def render_glamour(pal, c) -> str:
+    fg = lambda role, **k: {"color": c[role], **k}  # noqa: E731
+    style = {
+        "document": {"block_prefix": "\n", "block_suffix": "\n", "color": c["fg"], "margin": 2},
+        "block_quote": {"indent": 1, "indent_token": "│ ", "color": c["fg_dim"], "italic": True},
+        "paragraph": {},
+        "list": {"level_indent": 2},
+        "heading": {"block_suffix": "\n", "color": c["heading"], "bold": True},
+        "h1": {"prefix": " ", "suffix": " ", "color": c["fg_bright"], "background_color": c["accent"],
+               "bold": True},
+        "h2": {"prefix": "## "},
+        "h3": {"prefix": "### "},
+        "h4": {"prefix": "#### "},
+        "h5": {"prefix": "##### "},
+        "h6": {"prefix": "###### ", "color": c["muted"], "bold": False},
+        "text": {},
+        "strikethrough": {"crossed_out": True},
+        "emph": {"italic": True},
+        "strong": {"bold": True},
+        "hr": {"color": c["border"], "format": "\n--------\n"},
+        "item": {"block_prefix": "• "},
+        "enumeration": {"block_prefix": ". "},
+        "task": {"ticked": "[✓] ", "unticked": "[ ] "},
+        "link": fg("link", underline=True),
+        "link_text": fg("accent_fg", bold=True),
+        "image": fg("control", underline=True),
+        "image_text": {"color": c["muted"], "format": "Image: {{.text}} →"},
+        "code": {"prefix": " ", "suffix": " ", "color": c["string"], "background_color": c["bg_surface"]},
+        "code_block": {
+            "color": c["fg"],
+            "margin": 2,
+            "chroma": {
+                "text": fg("fg"),
+                "error": {"color": c["fg_bright"], "background_color": c["bg_diff_delete"]},
+                "comment": fg("comment"),
+                "comment_preproc": fg("control"),
+                "keyword": fg("keyword"),
+                "keyword_reserved": fg("control"),
+                "keyword_namespace": fg("control"),
+                "keyword_type": fg("type"),
+                "operator": fg("operator"),
+                "punctuation": fg("punctuation"),
+                "name": fg("variable"),
+                "name_builtin": fg("function"),
+                "name_tag": fg("keyword"),
+                "name_attribute": fg("variable"),
+                "name_class": fg("type"),
+                "name_constant": fg("constant"),
+                "name_decorator": fg("function"),
+                "name_exception": fg("type"),
+                "name_function": fg("function"),
+                "name_other": fg("variable"),
+                "literal": {},
+                "literal_number": fg("number"),
+                "literal_date": fg("number"),
+                "literal_string": fg("string"),
+                "literal_string_escape": fg("escape"),
+                "generic_deleted": fg("removed"),
+                "generic_emph": {"italic": True},
+                "generic_inserted": fg("added"),
+                "generic_strong": {"bold": True},
+                "generic_subheading": fg("muted"),
+                "background": {"background_color": c["bg_surface"]},
+            },
+        },
+        "table": {},
+        "definition_list": {},
+        "definition_term": {},
+        "definition_description": {"block_prefix": "\n→ "},
+        "html_block": {},
+        "html_span": {},
+    }
+    return json.dumps(style, indent=2, ensure_ascii=False) + "\n"
+
+
 def targets(pal, c):
     return {
         "system_files/usr/share/ghostty/themes/Dark Modern HC": render_ghostty(pal, c),
@@ -512,6 +1179,13 @@ def targets(pal, c):
         "system_files/etc/xdg/fuzzel/fuzzel.ini": render_fuzzel(pal, c),
         "system_files/etc/xdg/swayosd/style.css": render_swayosd(pal, c),
         "system_files/usr/share/vicinae/themes/dark-modern-hc.toml": render_vicinae(pal, c),
+        "system_files/usr/share/case-os/bat/themes/Dark Modern HC.tmTheme": render_tmtheme(pal, c),
+        "system_files/usr/share/btop/themes/dark-modern-hc.theme": render_btop(pal, c),
+        "system_files/usr/share/case-os/eza/theme.yml": render_eza(pal, c),
+        "system_files/usr/share/case-os/lazygit/config.yml": render_lazygit(pal, c),
+        "system_files/usr/share/case-os/ripgrep/config": render_ripgrep(pal, c),
+        "system_files/usr/share/case-os/theme/env.sh": render_env(pal, c),
+        "system_files/usr/share/case-os/theme/glamour.json": render_glamour(pal, c),
     }
 
 
