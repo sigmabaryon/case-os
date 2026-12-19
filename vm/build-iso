@@ -45,9 +45,11 @@ echo "done $(date -Is)"
 EOF
 chmod 0755 "$share/build-iso.sh"
 
-# 1-3. Mount 9p share in guest, copy script to /var/tmp (SELinux refuses systemd exec from 9p),
-# and launch via systemd-run so the build survives the serial session.
-"$repo/vm/vm" serial "echo case-os-vm | sudo -S bash -c 'mkdir -p /mnt/share && (mountpoint -q /mnt/share || mount -t 9p -o trans=virtio share /mnt/share) && cp /mnt/share/iso.toml /var/tmp/iso.toml && cp /mnt/share/build-iso.sh /var/tmp/build-iso.sh && chmod 0755 /var/tmp/build-iso.sh && systemd-run --unit=$unit /var/tmp/build-iso.sh && echo ISO_STARTED'"
+# 1-3. Mount 9p share in guest, copy script to /var/tmp (SELinux refuses systemd exec from 9p;
+# /var/tmp copies are labelled user_tmp_t too, so run with bash), and launch via systemd-run so
+# the build survives the serial session.
+# Run /var/tmp/build-iso.sh via /bin/bash: the copy is user_tmp_t, which init_t may not execute, while bash is bin_t.
+"$repo/vm/vm" serial "echo case-os-vm | sudo -S bash -c 'mkdir -p /mnt/share && (mountpoint -q /mnt/share || mount -t 9p -o trans=virtio share /mnt/share) && cp /mnt/share/iso.toml /var/tmp/iso.toml && cp /mnt/share/build-iso.sh /var/tmp/build-iso.sh && chmod 0755 /var/tmp/build-iso.sh && systemd-run --unit=$unit /bin/bash /var/tmp/build-iso.sh && echo ISO_STARTED'"
 
 echo "Started $unit inside case-os-vm; polling progress (10-15 min)..."
 built=0
