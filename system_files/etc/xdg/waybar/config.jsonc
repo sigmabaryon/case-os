@@ -33,6 +33,7 @@
       "network",
       "bluetooth",
       "wireplumber",
+      "custom/battery-limit",
       "battery"
     ]
   },
@@ -163,6 +164,17 @@
     "tooltip": false,
     "on-scroll-up": "/usr/libexec/case-os/osd brightness up backlight",
     "on-scroll-down": "/usr/libexec/case-os/osd brightness down backlight"
+  },
+  // Battery charge limit: exec-if hides the module on machines without a knob; the icon and
+  // class come from the live knob, and a click toggles it and refreshes the bar with signal 10.
+  "custom/battery-limit": {
+    "exec-if": "/usr/libexec/case-os/battery-limit available",
+    "exec": "/usr/libexec/case-os/battery-limit status --json",
+    "return-type": "json",
+    "interval": 60,
+    "signal": 10,
+    "format": "{}",
+    "on-click": "/usr/libexec/case-os/battery-limit toggle; pkill -RTMIN+10 waybar"
   },
   "battery": {
     "format": "{icon} {capacity}%",

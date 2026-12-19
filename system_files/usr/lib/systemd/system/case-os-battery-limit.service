@@ -1,0 +1,15 @@
+# Restores the battery charge limit saved by /usr/libexec/case-os/battery-limit. The state file
+# only exists once the user has turned the limit on or off, so a machine that never used it never
+# starts this unit. ideapad_acpi is loaded by udev after early boot, so the udev rule also starts
+# this unit when a battery or the ideapad platform device appears.
+[Unit]
+Description=Restore the battery charge limit
+ConditionPathExists=/var/lib/case-os/battery-limit
+After=systemd-udevd.service local-fs.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/case-os/battery-limit apply
+
+[Install]
+WantedBy=multi-user.target

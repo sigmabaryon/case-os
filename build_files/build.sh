@@ -541,6 +541,36 @@ c.update({'positionX': 'right', 'positionY': 'top', 'timeout': 6, 'timeout-low':
 json.dump(c, open(p, 'w'), indent=2)
 PY
 
+### Battery charge limit: an optional ~80% stop for laptops, driven by the kernel's own knob
+# (charge_types Long_Life, charge_control thresholds or ideapad conservation_mode), off by default.
+# The helper is the waybar module's toggle and the boot unit's apply; the polkit action lets an
+# active local session toggle without a prompt. The udev rule starts the unit when a battery or
+# ideapad platform device appears after early boot.
+chmod 0755 /usr/libexec/case-os/battery-limit
+bash -n /usr/libexec/case-os/battery-limit
+bash -n /usr/bin/case-os
+[[ -f /ctx/build_files/test-battery-limit.sh ]] || { echo "missing: /ctx/build_files/test-battery-limit.sh" >&2; exit 1; }
+bash -n /ctx/build_files/test-battery-limit.sh
+for f in /usr/libexec/case-os/battery-limit \
+         /usr/lib/systemd/system/case-os-battery-limit.service \
+         /usr/lib/udev/rules.d/70-case-os-battery-limit.rules \
+         /usr/share/polkit-1/actions/org.case-os.battery-limit.policy; do
+    [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
+done
+if command -v xmllint >/dev/null 2>&1; then
+    xmllint --noout /usr/share/polkit-1/actions/org.case-os.battery-limit.policy
+else
+    python3 -c 'import sys, xml.etree.ElementTree as ET; ET.parse(sys.argv[1])' /usr/share/polkit-1/actions/org.case-os.battery-limit.policy
+fi
+# The state directory and its file get Fedora's normal /var/lib label; the helper creates it with
+# mkdir -p at runtime and the service runs unconfined from /usr/libexec, so no policy change.
+state_label=$(matchpathcon /var/lib/case-os) ||
+    { echo "SELinux: matchpathcon failed for /var/lib/case-os" >&2; exit 1; }
+grep -q 'object_r:var_lib_t:' <<<"$state_label" ||
+    { echo "SELinux: /var/lib/case-os is not var_lib_t: $state_label" >&2; exit 1; }
+bash /ctx/build_files/test-battery-limit.sh /usr/libexec/case-os/battery-limit
+systemctl enable case-os-battery-limit.service
+
 ### MangoWC's system default config: the packaged file with its keyboard binds taken out, a few
 # settings changed, and build_files/mango-keys.conf appended. Starting from the packaged file
 # keeps every other option at the name and default this version of MangoWC expects. A user's own

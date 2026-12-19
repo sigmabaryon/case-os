@@ -177,6 +177,7 @@ the initramfs is built: IBM Plex Sans on this image.
 | `system_files/usr/libexec/case-os/groups`, `case-os-groups.service` | adds wheel users to the `docker` group at boot | Universal Blue `bluefin-dx-groups`, commit `86422ce`, Apache-2.0, adapted |
 | `/usr/share/case-os/` | `flatpaks.txt`, `keys.tsv`, `image-info.json` | image data; the directory and `VARIANT_ID=case-os` in `/usr/lib/os-release` mark a case-os machine |
 | `system_files/usr/libexec/luks-*-tpm2-autounlock.sh` | optional TPM + PIN enrolment and removal | secureblue, unmodified, Apache-2.0 header kept |
+| `system_files/usr/libexec/case-os/battery-limit`, `system_files/usr/lib/systemd/system/case-os-battery-limit.service`, `system_files/usr/lib/udev/rules.d/70-case-os-battery-limit.rules`, `system_files/usr/share/polkit-1/actions/org.case-os.battery-limit.policy` | the battery charge-limit knob (`charge_types`, charge-control thresholds or ideapad `conservation_mode`), restored at boot when on and toggled from the bar without a prompt in the active session | ours |
 | `disk_config/iso.toml` | installer settings | shape from the template's KDE variant |
 | `system_files/usr/share/case-os/yazi/plugins/` | vendored yazi plugins: chmod, git, mount, smart-enter, toggle-pane | yazi-rs/plugins at `8fcb469`, MIT, LICENSE files kept |
 
@@ -274,9 +275,10 @@ Waybar's default config is `/etc/xdg/waybar/config.jsonc` with `style.css` and t
 
 - **Left:** the case-os logo button (the SVG mark; clicking it runs `/usr/libexec/case-os/launcher`, so the launcher is one click from the bar), tags, layout, key mode, window title.
 - **Centre:** the clock and the next meeting.
-- **Right:** agent usage, notifications, then one pill with network, Bluetooth, audio and battery.
-  Tray, idle inhibitor, power profile, backlight and the power button sit in a drawer that slides
-  out of the `<` at the pill's left edge on hover.
+- **Right:** agent usage, notifications, then one pill with network, Bluetooth, audio, the
+  charge-limit indicator (when the machine has a knob) and battery. Tray, idle inhibitor, power
+  profile, backlight and the power button sit in a drawer that slides out of the `<` at the pill's
+  left edge on hover.
 
 Every module that can be empty hides itself: the calendar before Calinator has a calendar file or
 when nothing is coming up, agent usage when no source answers, the notification count at zero.
@@ -489,6 +491,22 @@ ports above them, which stay `on`: on some laptops (an RTL8852CE Wi-Fi card in p
 PM suspends the card to D3cold until a full power-off. NVMe, card readers and SoC devices get
 `auto` so the package can reach deeper idle states on battery.
 
+The battery charge limit stops a laptop charging at about 80% when it is on. It is off by default:
+no knob is written until the user turns it on, and a machine that never did has no state file.
+`case-os battery-limit status` shows the knob, the live value and the stored setting; `on`, `off`
+and `toggle` write the knob, verify the read-back and store `on` or `off` atomically in
+`/var/lib/case-os/battery-limit`. The helper picks the first knob the machine has: `charge_types`
+offering `Long_Life` (writes `Long_Life` or `Standard`), then `charge_control_end_threshold` (80
+on, 100 off, with `charge_control_start_threshold` at 75 or the lowest the driver accepts, written
+so start stays below end), then ideapad_acpi's `conservation_mode` (1 or 0). The bar's charge-limit
+icon shows the live state and toggles it on click; the polkit action lets an active local session
+do that without a password.
+
+`case-os-battery-limit.service` applies a stored `on` setting again at boot, and a udev rule starts
+it when a battery or the ideapad platform device appears, because ideapad_acpi loads from udev
+after early boot. The unit runs only when `/var/lib/case-os/battery-limit` exists. Machines without
+a knob show no bar indicator and `case-os battery-limit status` says there is none.
+
 ## Build
 
 
@@ -629,6 +647,7 @@ case-os rollback        # queue the previous image for next boot
 case-os status          # booted/staged image, kernel, Secure Boot, SELinux, timer
 case-os keys [filter]   # print generated keybindings
 case-os tpm             # read-only LUKS + TPM seal state
+case-os battery-limit on|off|toggle|status  # battery charge limit at about 80% (off by default)
 case-os tailscale-operator  # let your user run tailscale without sudo (per tailscale account)
 case-os remote-host enable <user> | disable | status   # make this machine a Sunshine host (off by default)
 case-os doctor          # failed units, AVC denials since boot, portals, update timer

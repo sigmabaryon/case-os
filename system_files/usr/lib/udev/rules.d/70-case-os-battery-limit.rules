@@ -1,0 +1,5 @@
+# Start case-os-battery-limit.service whenever a battery or the ideapad platform device appears.
+# The knob's driver may load after early boot (ideapad_acpi comes from udev), and the unit itself
+# is a no-op until the user has stored a setting in /var/lib/case-os/battery-limit.
+ACTION=="add", SUBSYSTEM=="power_supply", ENV{POWER_SUPPLY_TYPE}=="Battery", TAG+="systemd", ENV{SYSTEMD_WANTS}+="case-os-battery-limit.service"
+ACTION=="add", SUBSYSTEM=="platform", DRIVER=="ideapad_acpi", TAG+="systemd", ENV{SYSTEMD_WANTS}+="case-os-battery-limit.service"

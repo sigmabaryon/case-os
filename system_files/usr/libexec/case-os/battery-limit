@@ -1,0 +1,415 @@
+#!/bin/bash
+# Battery charge limit at about 80% for laptops with a kernel charge-limit knob.
+# Finds, in order: charge_types offering Long_Life, the charge_control end threshold (with an
+# optional start threshold), or ideapad_acpi's conservation_mode. Off by default: until the user
+# turns it on, the knob is never written and no state file exists.
+set -euo pipefail
+
+# CASE_OS_SYSFS and CASE_OS_STATE_DIR are test hooks only. pkexec clears the environment, and
+# when it somehow does not, an invocation with PKEXEC_UID set must still act on the real machine.
+SYS=/sys
+STATE_DIR=/var/lib/case-os
+TEST_MODE=0
+if [[ -n ${PKEXEC_UID:-} ]]; then
+    SYS=/sys
+    STATE_DIR=/var/lib/case-os
+else
+    SYS=${CASE_OS_SYSFS:-/sys}
+    STATE_DIR=${CASE_OS_STATE_DIR:-/var/lib/case-os}
+    # The root/pkexec step is only skipped for an unprivileged run against a fake sysfs tree.
+    if [[ -n ${CASE_OS_SYSFS:-} ]]; then
+        TEST_MODE=1
+    fi
+fi
+SYS=${SYS%/}
+[[ -n $SYS ]] || SYS=/
+STATE_DIR=${STATE_DIR%/}
+[[ -n $STATE_DIR ]] || STATE_DIR=/
+STATE_FILE=$STATE_DIR/battery-limit
+
+KNOB_KIND=
+KNOB_PATH=
+KNOB_START_PATH=
+STORED=none
+
+# Nerd Font Material Design battery icons: battery_heart for a limited charge, battery for off.
+ICON_ON=$'\U000f120f'
+ICON_OFF=$'\U000f0079'
+
+usage() {
+    cat >&2 <<'EOF'
+Usage: battery-limit available
+       battery-limit status [--json]
+       battery-limit on|off|toggle
+       battery-limit apply
+EOF
+}
+
+die() {
+    echo "battery-limit: $*" >&2
+    exit 1
+}
+
+# Pure builtins: waybar runs `available` as exec-if every minute, so it must not fork.
+discover() {
+    KNOB_KIND=
+    KNOB_PATH=
+    KNOB_START_PATH=
+    local d f types
+    # 1. charge_types offering Long_Life.
+    for d in "$SYS"/class/power_supply/BAT*; do
+        [[ -d $d ]] || continue
+        f=$d/charge_types
+        [[ -r $f ]] || continue
+        types=
+        IFS= read -r types < "$f" || true
+        if [[ $types =~ (^|[^[:alnum:]_])Long_Life([^[:alnum:]_]|$) ]]; then
+            KNOB_KIND=charge_types
+            KNOB_PATH=$f
+            return 0
+        fi
+    done
+    # 2. charge_control_end_threshold, with charge_control_start_threshold beside it if present.
+    for d in "$SYS"/class/power_supply/BAT*; do
+        [[ -d $d ]] || continue
+        f=$d/charge_control_end_threshold
+        if [[ -e $f ]]; then
+            KNOB_KIND=end_threshold
+            KNOB_PATH=$f
+            if [[ -e $d/charge_control_start_threshold ]]; then
+                KNOB_START_PATH=$d/charge_control_start_threshold
+            fi
+            return 0
+        fi
+    done
+    # 3. ideapad_acpi's conservation_mode, on the platform device the driver bound.
+    for f in "$SYS"/bus/platform/drivers/ideapad_acpi/*/conservation_mode; do
+        if [[ -e $f ]]; then
+            KNOB_KIND=ideapad_conservation
+            KNOB_PATH=$f
+            return 0
+        fi
+    done
+    return 1
+}
+
+read_trim() {
+    local value=
+    IFS= read -r value < "$1" 2>/dev/null || true
+    value=${value#"${value%%[![:space:]]*}"}
+    value=${value%"${value##*[![:space:]]}"}
+    printf '%s' "$value"
+}
+
+# charge_types lists the supported types with the active one bracketed, e.g.
+# "[Standard] Long_Life Fast". A plain type after a write (a test file) is the active one too.
+charge_types_active() {
+    local content='' active=''
+    IFS= read -r content < "$KNOB_PATH" 2>/dev/null || true
+    if [[ $content =~ \[([^]]+)\] ]]; then
+        active=${BASH_REMATCH[1]}
+    else
+        content=${content#"${content%%[![:space:]]*}"}
+        active=${content%"${content##*[![:space:]]}"}
+    fi
+    printf '%s' "$active"
+}
+
+live_is_on() {
+    local active end
+    case $KNOB_KIND in
+        charge_types)
+            active=$(charge_types_active)
+            [[ $active == Long_Life ]]
+            ;;
+        end_threshold)
+            end=$(read_trim "$KNOB_PATH")
+            [[ $end =~ ^[0-9]+$ ]] || return 1
+            (( end > 0 && end <= 80 ))
+            ;;
+        ideapad_conservation)
+            active=$(read_trim "$KNOB_PATH")
+            [[ $active == 1 ]]
+            ;;
+        *)
+            return 1
+            ;;
+    esac
+}
+
+read_stored() {
+    local value=
+    STORED=none
+    [[ -r $STATE_FILE ]] || return 0
+    IFS= read -r value < "$STATE_FILE" || true
+    value=${value#"${value%%[![:space:]]*}"}
+    value=${value%"${value##*[![:space:]]}"}
+    case $value in
+        on|off) STORED=$value ;;
+    esac
+}
+
+write_attr() {
+    local path=$1 value=$2
+    if ! printf '%s\n' "$value" > "$path" 2>/dev/null; then
+        die "failed to write '$value' to $path"
+    fi
+}
+
+# Some drivers reject 0 for the start threshold and accept only their lowest step; try 0 first,
+# then the usual low values.
+write_low_start() {
+    local candidate
+    for candidate in 0 1 5 10 15 20; do
+        if printf '%s\n' "$candidate" > "$KNOB_START_PATH" 2>/dev/null; then
+            return 0
+        fi
+    done
+    die "failed to set a low start threshold in $KNOB_START_PATH"
+}
+
+write_state() {
+    local value=$1 tmp
+    mkdir -p "$STATE_DIR" || die "failed to create $STATE_DIR"
+    tmp=$(mktemp "$STATE_DIR/.battery-limit.XXXXXX") ||
+        die "failed to create a temporary state file in $STATE_DIR"
+    if ! printf '%s\n' "$value" > "$tmp"; then
+        rm -f "$tmp"
+        die "failed to write $tmp"
+    fi
+    chmod 0644 "$tmp" 2>/dev/null || true
+    if ! mv -f "$tmp" "$STATE_FILE"; then
+        rm -f "$tmp"
+        die "failed to replace $STATE_FILE"
+    fi
+}
+
+set_knob() {
+    local want=$1 target active end_value start_value cur_end new_end new_start
+    case $KNOB_KIND in
+        charge_types)
+            if [[ $want == on ]]; then target=Long_Life; else target=Standard; fi
+            write_attr "$KNOB_PATH" "$target"
+            active=$(charge_types_active)
+            if [[ $want == on && $active != Long_Life ]] ||
+               [[ $want == off && $active != Standard ]]; then
+                die "charge_types at $KNOB_PATH read back '$active' after writing '$target'"
+            fi
+            ;;
+        end_threshold)
+            if [[ $want == on ]]; then
+                new_start=75
+                new_end=80
+            else
+                new_start=0
+                new_end=100
+            fi
+            if [[ -n $KNOB_START_PATH ]]; then
+                # Never let start >= end: if the new start is not below the current end, raise
+                # end first; otherwise lower start first.
+                cur_end=$(read_trim "$KNOB_PATH")
+                [[ $cur_end =~ ^[0-9]+$ ]] || cur_end=100
+                if (( new_start >= cur_end )); then
+                    write_attr "$KNOB_PATH" "$new_end"
+                    if [[ $want == on ]]; then
+                        write_attr "$KNOB_START_PATH" "$new_start"
+                    else
+                        write_low_start
+                    fi
+                else
+                    if [[ $want == on ]]; then
+                        write_attr "$KNOB_START_PATH" "$new_start"
+                    else
+                        write_low_start
+                    fi
+                    write_attr "$KNOB_PATH" "$new_end"
+                fi
+            else
+                write_attr "$KNOB_PATH" "$new_end"
+            fi
+            end_value=$(read_trim "$KNOB_PATH")
+            [[ $end_value =~ ^[0-9]+$ ]] ||
+                die "charge_control_end_threshold at $KNOB_PATH read back '$end_value'"
+            if [[ -n $KNOB_START_PATH ]]; then
+                start_value=$(read_trim "$KNOB_START_PATH")
+                [[ $start_value =~ ^[0-9]+$ ]] ||
+                    die "charge_control_start_threshold at $KNOB_START_PATH read back '$start_value'"
+                (( start_value < end_value )) ||
+                    die "start threshold $start_value is not below end threshold $end_value"
+                if [[ $want == on ]]; then
+                    (( start_value > 0 && start_value <= 75 )) ||
+                        die "charge_control_start_threshold read back $start_value, expected 75"
+                else
+                    (( start_value < 75 )) ||
+                        die "charge_control_start_threshold read back $start_value, expected a low value"
+                fi
+            fi
+            if [[ $want == on ]]; then
+                (( end_value > 0 && end_value <= 80 )) ||
+                    die "charge_control_end_threshold read back $end_value, expected about 80"
+            else
+                (( end_value > 80 )) ||
+                    die "charge_control_end_threshold read back $end_value, expected 100"
+            fi
+            ;;
+        ideapad_conservation)
+            if [[ $want == on ]]; then target=1; else target=0; fi
+            write_attr "$KNOB_PATH" "$target"
+            active=$(read_trim "$KNOB_PATH")
+            if [[ $active != "$target" ]]; then
+                die "conservation_mode at $KNOB_PATH read back '$active' after writing '$target'"
+            fi
+            ;;
+        *)
+            die "no battery charge-limit knob found on this machine"
+            ;;
+    esac
+}
+
+require_root_or_pkexec() {
+    local action=$1
+    if [[ $EUID -eq 0 || $TEST_MODE -eq 1 ]]; then
+        return 0
+    fi
+    if ! command -v pkexec >/dev/null 2>&1; then
+        die "root is required to change the charge limit (pkexec not found)"
+    fi
+    exec pkexec /usr/libexec/case-os/battery-limit "$action"
+}
+
+cmd_available() {
+    [[ $# -eq 0 ]] || { usage; exit 2; }
+    if discover; then
+        exit 0
+    fi
+    exit 1
+}
+
+cmd_status() {
+    local json=0 live start_value limit icon tooltip
+    if [[ ${1:-} == --json ]]; then
+        json=1
+        shift
+    fi
+    [[ $# -eq 0 ]] || { usage; exit 2; }
+    if ! discover; then
+        if [[ $json -eq 1 ]]; then
+            printf '{}\n'
+            exit 1
+        fi
+        die "no battery charge-limit knob found on this machine"
+    fi
+    read_stored
+    start_value=
+    case $KNOB_KIND in
+        charge_types)
+            live=$(charge_types_active)
+            ;;
+        end_threshold)
+            live=$(read_trim "$KNOB_PATH")
+            if [[ -n $KNOB_START_PATH ]]; then
+                start_value=$(read_trim "$KNOB_START_PATH")
+            fi
+            ;;
+        ideapad_conservation)
+            live=$(read_trim "$KNOB_PATH")
+            ;;
+    esac
+    if live_is_on; then limit=on; else limit=off; fi
+    if [[ $json -eq 1 ]]; then
+        if [[ $limit == on ]]; then
+            icon=$ICON_ON
+            tooltip='Charge limit on: stops at about 80%'
+        else
+            icon=$ICON_OFF
+            tooltip='Charge limit off: click to stop charging at about 80%'
+        fi
+        printf '{"text":"%s","class":"%s","tooltip":"%s"}\n' "$icon" "$limit" "$tooltip"
+        return 0
+    fi
+    printf 'Kind:   %s\n' "$KNOB_KIND"
+    printf 'Path:   %s\n' "$KNOB_PATH"
+    if [[ -n $KNOB_START_PATH ]]; then
+        printf 'Start:  %s\n' "$KNOB_START_PATH"
+    fi
+    printf 'Value:  %s\n' "$live"
+    if [[ -n $KNOB_START_PATH ]]; then
+        printf 'Start value: %s\n' "$start_value"
+    fi
+    printf 'Limit:  %s\n' "$limit"
+    printf 'Stored: %s\n' "$STORED"
+}
+
+cmd_set() {
+    local want=$1
+    require_root_or_pkexec "$want"
+    discover || die "no battery charge-limit knob found on this machine"
+    set_knob "$want"
+    write_state "$want"
+    if [[ $want == on ]]; then
+        echo "Charge limit on"
+    else
+        echo "Charge limit off"
+    fi
+}
+
+cmd_toggle() {
+    local want
+    require_root_or_pkexec toggle
+    discover || die "no battery charge-limit knob found on this machine"
+    if live_is_on; then want=off; else want=on; fi
+    set_knob "$want"
+    write_state "$want"
+    if [[ $want == on ]]; then
+        echo "Charge limit on"
+    else
+        echo "Charge limit off"
+    fi
+}
+
+cmd_apply() {
+    if [[ $TEST_MODE -ne 1 && $EUID -ne 0 ]]; then
+        die "apply must run as root"
+    fi
+    read_stored
+    if [[ $STORED != on ]]; then
+        return 0
+    fi
+    discover || die "the stored setting is on but no charge-limit knob was found"
+    set_knob on
+}
+
+case "${1:-}" in
+    available)
+        shift
+        cmd_available "$@"
+        ;;
+    status)
+        shift
+        cmd_status "$@"
+        ;;
+    on)
+        shift
+        [[ $# -eq 0 ]] || { usage; exit 2; }
+        cmd_set on
+        ;;
+    off)
+        shift
+        [[ $# -eq 0 ]] || { usage; exit 2; }
+        cmd_set off
+        ;;
+    toggle)
+        shift
+        [[ $# -eq 0 ]] || { usage; exit 2; }
+        cmd_toggle
+        ;;
+    apply)
+        shift
+        [[ $# -eq 0 ]] || { usage; exit 2; }
+        cmd_apply
+        ;;
+    *)
+        usage
+        exit 2
+        ;;
+esac

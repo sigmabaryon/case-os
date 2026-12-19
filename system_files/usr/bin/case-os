@@ -8,6 +8,7 @@
 #   case-os doctor             health check: failed units, AVC denials since boot, portals, timer
 #   case-os tailscale-operator [user]  let a user run tailscale without sudo (per tailscale account)
 #   case-os remote-host enable <user>|disable|status  Sunshine remote-desktop host (off by default)
+#   case-os battery-limit on|off|toggle|status  battery charge limit at about 80% (off by default)
 set -euo pipefail
 
 usage() {
@@ -23,6 +24,7 @@ Commands:
   doctor             Check failed units, SELinux AVCs since boot, portals, and update timer
   tailscale-operator [user]  Let a user (default: you) run tailscale without sudo, on the selected account
   remote-host enable <user>|disable|status   Make this machine a Sunshine remote-desktop host (off by default)
+  battery-limit on|off|toggle|status  Battery charge limit at about 80% (off by default)
 EOF
 }
 
@@ -280,6 +282,10 @@ EOF
     esac
 }
 
+cmd_battery_limit() {
+    /usr/libexec/case-os/battery-limit "$@"
+}
+
 cmd_doctor() {
     rc=0
     echo "=== Failed systemd units (system) ==="
@@ -415,6 +421,7 @@ case "${1:-}" in
     tpm)      cmd_tpm ;;
     tailscale-operator) shift; cmd_tailscale_operator "$@" ;;
     remote-host) shift; cmd_remote_host "$@" ;;
+    battery-limit) shift; cmd_battery_limit "$@" ;;
     doctor)   cmd_doctor ;;
     -h|--help|"") usage ;;
     *) echo "case-os: unknown command: $1" >&2; usage >&2; exit 2 ;;

@@ -101,13 +101,13 @@ tooltip label {
   padding: 3px 4px;
 }
 
-#idle_inhibitor, #power-profiles-daemon, #bluetooth, #network, #wireplumber, #custom-backlight, #battery, #tray, #custom-power, #custom-more {
+#idle_inhibitor, #power-profiles-daemon, #bluetooth, #network, #wireplumber, #custom-backlight, #custom-battery-limit, #battery, #tray, #custom-power, #custom-more {
   padding: 0 9px;
   color: @fg_white;
   border-radius: 6px;
 }
 
-#idle_inhibitor:hover, #power-profiles-daemon:hover, #bluetooth:hover, #network:hover, #wireplumber:hover, #custom-backlight:hover, #tray:hover, #custom-power:hover, #custom-more:hover {
+#idle_inhibitor:hover, #power-profiles-daemon:hover, #bluetooth:hover, #network:hover, #wireplumber:hover, #custom-backlight:hover, #custom-battery-limit:hover, #tray:hover, #custom-power:hover, #custom-more:hover {
   background: @bg_surface;
   color: @fg_bright;
 }
@@ -120,6 +120,7 @@ tooltip label {
 #battery.charging, #battery.plugged { color: @green; }
 #battery.warning:not(.charging) { color: @yellow; }
 #battery.critical:not(.charging) { color: @red; }
+#custom-battery-limit.on { color: @accent_fg; }
 
 #custom-notification {
   padding: 0 12px;
