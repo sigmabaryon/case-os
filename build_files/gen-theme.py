@@ -391,6 +391,116 @@ selection-radius=6
 """
 
 
+def render_vicinae(pal, c) -> str:
+    return f"""# {pal['name']} theme for Vicinae (the launcher).
+# {GENERATED}
+[meta]
+name = "{pal['name']}"
+description = "VS Code Dark Modern with better contrast, the case-os palette"
+variant = "dark"
+inherits = "vicinae-dark"
+
+[colors.core]
+accent = "{c['accent']}"
+accent_foreground = "{c['fg_bright']}"
+background = "{c['bg_popup']}"
+foreground = "{c['fg']}"
+secondary_background = "{c['bg_dark']}"
+border = "{c['border']}"
+
+[colors.accents]
+blue = "{c['blue']}"
+green = "{c['green']}"
+magenta = "{c['magenta']}"
+orange = "{c['string']}"
+red = "{c['red']}"
+yellow = "{c['yellow']}"
+cyan = "{c['cyan']}"
+purple = "{c['control']}"
+
+[colors.syntax]
+keyword = "{c['keyword']}"
+control_flow = "{c['control']}"
+function = "{c['function']}"
+type = "{c['type']}"
+string = "{c['string']}"
+number = "{c['number']}"
+constant = "{c['constant']}"
+attribute = "{c['variable']}"
+preprocessor = "{c['keyword']}"
+special = "{c['escape']}"
+error = "{c['error']}"
+comment = "{c['comment']}"
+heading = "{c['heading']}"
+emphasis = "{c['control']}"
+link = "{c['link']}"
+link_target = "{c['string']}"
+inline_code = "{c['string']}"
+marker = "{c['keyword']}"
+
+[colors.main_window]
+border = "{c['border']}"
+footer = {{ background = "{c['bg_dark']}" }}
+
+[colors.settings_window]
+border = "{c['border']}"
+
+[colors.shortcut]
+border = "{c['border']}"
+
+[colors.text]
+default = "{c['fg']}"
+muted = "{c['fg_dim']}"
+danger = "{c['error']}"
+success = "{c['success']}"
+placeholder = "{c['muted']}"
+selection = {{ background = "{c['bg_selection']}", foreground = "{c['selection_fg']}" }}
+
+[colors.text.links]
+default = "{c['link']}"
+visited = "{c['control']}"
+
+[colors.input]
+border = "{c['border']}"
+border_focus = "{c['accent']}"
+border_error = "{c['error']}"
+
+[colors.button.primary]
+background = "{c['bg_surface']}"
+foreground = "{c['fg']}"
+hover = {{ background = "{c['bg_list_inactive']}" }}
+focus = {{ outline = "{c['accent']}" }}
+
+[colors.list.item.hover]
+background = "{c['bg_list_inactive']}"
+foreground = "{c['fg']}"
+secondary_foreground = "{c['fg_dim']}"
+
+[colors.list.item.selection]
+background = "{c['bg_list_active']}"
+foreground = "{c['fg_bright']}"
+secondary_background = "{c['accent']}"
+secondary_foreground = "{c['fg_bright']}"
+
+[colors.grid.item]
+background = "{c['bg_surface']}"
+hover = {{ outline = "{c['border']}" }}
+selection = {{ outline = "{c['accent']}" }}
+
+[colors.scrollbars]
+background = "{c['border']}"
+
+[colors.tooltip]
+background = "{c['bg_popup']}"
+foreground = "{c['fg']}"
+border = "{c['border']}"
+
+[colors.loading]
+bar = "{c['accent']}"
+spinner = "{c['fg']}"
+"""
+
+
 def targets(pal, c):
     return {
         "system_files/usr/share/ghostty/themes/Dark Modern HC": render_ghostty(pal, c),
@@ -401,6 +511,7 @@ def targets(pal, c):
         "system_files/etc/greetd/colors.css": render_gtk_colors(pal, c, "gtkgreet"),
         "system_files/etc/xdg/fuzzel/fuzzel.ini": render_fuzzel(pal, c),
         "system_files/etc/xdg/swayosd/style.css": render_swayosd(pal, c),
+        "system_files/usr/share/vicinae/themes/dark-modern-hc.toml": render_vicinae(pal, c),
     }
 
 

@@ -35,10 +35,11 @@ env=XCURSOR_THEME,Adwaita
 env=XCURSOR_SIZE,24
 env=QT_QPA_PLATFORMTHEME,gtk3
 
-# Dialogs, small tools, and the scratchpad terminal float, centred, instead of taking a tile.
+# Dialogs, small tools, the scratchpad terminal and Vicinae's settings window float, centred, instead of taking a tile.
 window_rule=is_floating:1,width:0.55,height:0.65,app_id:^org\\.case_os\\.popup$
 window_rule=is_named_scratchpad:1,width:0.75,height:0.7,app_id:^org\\.case_os\\.scratchpad$
 window_rule=is_floating:1,width:0.5,height:0.6,app_id:^nm-connection-editor$
+window_rule=is_floating:1,app_id:^vicinae$
 window_rule=is_floating:1,app_id:^(lxqt-policykit-agent|org\\.lxqt\\.lxqt-policykit-agent)$
 
 # The modifier every window-manager key below uses. One machine can change it without touching

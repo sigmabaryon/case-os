@@ -1,0 +1,4 @@
+#!/bin/sh
+# $mod+Space: Vicinae's launcher window, or fuzzel while Vicinae's server is not running (systemd
+# restarts it a minute after a crash, and `vicinae toggle` fails at once when nothing answers).
+vicinae toggle 2>/dev/null || exec fuzzel
