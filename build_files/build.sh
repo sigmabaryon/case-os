@@ -543,6 +543,7 @@ chmod 0755 /usr/libexec/case-os/user-setup
 for f in /usr/libexec/case-os/user-setup.d/[0-9][0-9]-*; do
     [[ -f $f ]] || continue
     chmod 0755 "$f"
+    bash -n "$f"
 done
 systemctl --global enable case-os-user-setup.service
 for f in /usr/bin/mise /etc/mise/config.toml \
@@ -582,8 +583,11 @@ for f in /usr/libexec/case-os/claude-statusline \
          /usr/libexec/case-os/user-setup.d/13-calinator-pins \
          /usr/libexec/case-os/user-setup.d/14-claude-theme \
          /usr/libexec/case-os/user-setup.d/15-claude-settings \
+         /usr/libexec/case-os/user-setup.d/16-zed-config \
          /usr/libexec/case-os/user-setup.d/30-herdr-integrations \
-         /usr/libexec/case-os/user-setup.d/31-codex-plugin; do
+         /usr/libexec/case-os/user-setup.d/31-codex-plugin \
+         /usr/libexec/case-os/user-setup.d/40-zen-prefs \
+         /usr/libexec/case-os/user-setup.d/41-brotab-mediator; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
 herdr_config=$(mktemp)

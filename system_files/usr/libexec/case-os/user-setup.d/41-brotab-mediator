@@ -1,0 +1,8 @@
+#!/bin/bash
+# Vendor brotab's native-messaging mediator into Zen's Flatpak sandbox; silent without Zen,
+# exits 75 while another prerequisite is missing. See /usr/libexec/case-os/brotab-mediator.
+set -euo pipefail
+
+[[ $(id -u) -ne 0 ]] || { echo "41-brotab-mediator: refusing to run as root" >&2; exit 1; }
+
+exec /usr/libexec/case-os/brotab-mediator

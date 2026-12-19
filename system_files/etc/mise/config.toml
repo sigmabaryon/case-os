@@ -22,6 +22,9 @@ go = "latest"
 node = "lts"
 uv = "latest"
 
+# Browser tabs: bt drives Zen (brotab-mediator vendors its mediator); brotab's pins need Python 3.9 from uv.
+"pipx:brotab" = { version = "latest", uvx_args = "--python 3.9" }
+
 # Language servers, linters, formatters and their CLIs.
 "github:facebook/pyrefly" = "latest"
 ruff = "latest"

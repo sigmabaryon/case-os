@@ -1,0 +1,8 @@
+#!/bin/bash
+# Seed Zed's settings, keymap and tasks once per user and link the generated theme, leaving
+# existing files and links alone. See /usr/libexec/case-os/zed-config.
+set -euo pipefail
+
+[[ $(id -u) -ne 0 ]] || { echo "16-zed-config: refusing to run as root" >&2; exit 1; }
+
+exec /usr/libexec/case-os/zed-config

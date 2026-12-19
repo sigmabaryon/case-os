@@ -157,7 +157,7 @@ the initramfs is built: IBM Plex Sans on this image.
 | `build_files/keys.toml`, `build_files/gen-keys.py`, `build_files/mango-keys.conf` | single source of truth for keys; generates `mango-keys.conf`, `wlr-which-key/config.yaml`, and `keys.tsv` (`--check` in `build.sh`) | ours |
 | `build_files/gen-plymouth.py`, `system_files/usr/lib/bootc/kargs.d/10-case-os-splash.toml` | the Plymouth theme generator (run in the Containerfile's `plymouth-theme` stage; `--preview DIR` renders a review GIF/APNG and the prompt) and the kernel arguments that turn the splash on | ours |
 | `system_files/usr/libexec/case-os/stream-output` | creates `HEADLESS-1` and fits it to the client's resolution and refresh rate for Sunshine | ours (after Bazzite's `sunshine-start-vmon`) |
-| `system_files/usr/libexec/case-os/zen-prefs`, `system_files/usr/libexec/case-os/brotab-mediator`, `system_files/usr/share/case-os/flatpak/overrides/app.zen_browser.zen`, `system_files/usr/lib/tmpfiles.d/case-os-flatpak-overrides.conf` | pins the image's Zen prefs in the profile's `user.js` at login, vendors brotab's mediator into Zen's sandbox, and links Zen's Flatpak override into `/var/lib/flatpak/overrides` at boot | ours |
+| `system_files/usr/libexec/case-os/zen-prefs`, `system_files/usr/libexec/case-os/brotab-mediator`, `system_files/usr/libexec/case-os/user-setup.d/40-zen-prefs`, `system_files/usr/libexec/case-os/user-setup.d/41-brotab-mediator`, `system_files/usr/share/case-os/flatpak/overrides/app.zen_browser.zen`, `system_files/usr/lib/tmpfiles.d/case-os-flatpak-overrides.conf` | pins the image's Zen prefs in the profile's `user.js` at login, vendors brotab's mediator into Zen's sandbox, and links Zen's Flatpak override into `/var/lib/flatpak/overrides` at boot | ours |
 | `system_files/etc/xdg/autostart/com.onepassword.OnePassword.desktop` | 1Password's autostart entry (`NoDisplay`, starts `1password --silent` with the session) | ours |
 | `system_files/usr/share/case-os/sunshine/` | Sunshine's seed config and apps, copied to `~/.config/sunshine/` only when missing | ours |
 | `system_files/usr/lib/systemd/user/app-dev.lizardbyte.app.Sunshine.service.d/10-case-os.conf` | Sunshine's user-unit drop-in: it runs only with `/etc/case-os/remote-host`, and the RPM's `sleep 5` becomes `stream-output seed` and `ensure` | ours |
@@ -166,7 +166,7 @@ the initramfs is built: IBM Plex Sans on this image.
 | `system_files/usr/lib/systemd/user/vicinae.service.d/10-case-os.conf`, `system_files/usr/share/case-os/vicinae/`, `system_files/usr/libexec/case-os/launcher`, `system_files/usr/libexec/case-os/menu` | Vicinae's unit drop-in, the `settings.json` it seeds and the defaults that imports, and `$mod+Space`'s Vicinae-or-fuzzel wrapper and its clipboard/windows deeplinks, and the pickers' dmenu helper | ours |
 | `system_files/usr/share/case-os/ghostty/`, `system_files/usr/libexec/case-os/ghostty-config-migrate`, `system_files/usr/lib/systemd/user/case-os-ghostty-config.service` | Ghostty's image defaults, the `config-file` + `?local.conf` stub (mirrored in `/etc/skel`), and the one-shot user unit that seeds or migrates unedited skel copies | ours |
 | `system_files/etc/mise/config.toml`, `system_files/usr/lib/systemd/user/case-os-user-setup.service`, `system_files/usr/libexec/case-os/user-setup{,.d/}`, `system_files/usr/lib/mise/.disable-self-update` | the system toolchain config, the per-login user unit, its runner and install step, and mise's package-manager marker that turns off self-update | ours |
-| `system_files/usr/share/case-os/zed/`, `system_files/usr/libexec/case-os/zed-config` | Zed's seed settings, keymap, tasks and generated theme, and the login helper that copies them once per user and links the theme | ours |
+| `system_files/usr/share/case-os/zed/`, `system_files/usr/libexec/case-os/zed-config`, `system_files/usr/libexec/case-os/user-setup.d/16-zed-config` | Zed's seed settings, keymap, tasks and generated theme, and the setup step that copies them once per user and links the theme | ours |
 | `system_files/usr/libexec/case-os/agent-usage` | the bar's agent quota line: reads the Claude Code limits file the image's status line writes, `agy usage --json` (cached, refreshed in the background) and `opencode stats` | ours |
 | `system_files/usr/libexec/case-os/claude-statusline`, `system_files/usr/libexec/case-os/user-setup.d/`, `system_files/usr/share/case-os/{claude,herdr,opencode}/`, `system_files/etc/skel/.config/btop/btop.conf` | Claude Code's status line wrapper (caches the `rate_limits` object `agent-usage` reads and draws the model · directory line), the `case-os-user-setup` steps that seed or merge per-account configs, and the seeded herdr and OpenCode configs, Claude theme, generated herdr theme and btop default | ours |
 | `system_files/usr/lib/systemd/user/calinator.{service,path}`, `system_files/usr/share/applications/calinator.desktop`, `system_files/etc/skel/.config/calinator/config.toml` | Calinator's reminder daemon, its launcher entry (opens in the Ghostty popup; upstream's is `Terminal=true`, which fuzzel cannot open) and a first config that turns its self-updater off | ours |
@@ -388,7 +388,9 @@ under `MISE_OFFLINE=1` (online, a dry run for a tool not yet installed resolves 
 network, and with the link gone it hung for minutes), prints nothing when everything is already
 there, waits up to 120 s for the network when it is not, and exits 75 if it is still offline.
 Every mise call in the steps has a `timeout`, and the install's progress redraws are filtered out
-of the journal, keeping each tool's result line and any error. A system config is trusted without `mise trust`
+of the journal, keeping each tool's result line and any error. Alongside the agent CLIs, runtimes, language servers
+and linters it lists brotab (`pipx:brotab`, the `bt` CLI for Zen's tabs) with `--python 3.9`
+through uv because brotab's pinned dependencies need it. A system config is trusted without `mise trust`
 (only project configs need it); proved in a Fedora 45 container with the pinned binary
 and an empty home: `mise config ls` listed `/etc/mise/config.toml`, `mise install --dry-run` and
 `mise install` ran without a trust prompt, and `eval "$(mise activate bash)"` worked with a user
@@ -397,9 +399,10 @@ config present. `mise upgrade` is the user's to run.
 ### Agents and seeded configs
 
 The `case-os-user-setup` steps in `/usr/libexec/case-os/user-setup.d/` give a new account Claude
-Code's theme and status line, OpenAI's Codex plugin for Claude Code, herdr's integrations, and a
-few seeded configs. A step only adds what is missing: a file or key an account already has is left
-alone, so the user's choice wins and a pre-existing dotfiles setup keeps its own files.
+Code's theme and status line, OpenAI's Codex plugin for Claude Code, herdr's integrations,
+Zed's seed config, Zen's pinned prefs and brotab's mediator, and a few seeded configs. A step
+only adds what is missing: a file or key an account already has is left alone, so the user's
+choice wins and a pre-existing dotfiles setup keeps its own files.
 
 - **`10-herdr-config`** seeds `~/.config/herdr/config.toml` from `/usr/share/case-os/herdr/config.toml`
   followed by the generated `theme.toml` when the file does not exist (a dangling symlink counts as
@@ -429,6 +432,7 @@ alone, so the user's choice wins and a pre-existing dotfiles setup keeps its own
   seconds, and `theme: "custom:vscode-dark-modern"` only when the theme file resolves. It never
   changes or removes an existing key, writes through symlinks keeping the mode, and prints which
   keys it added. An existing file that is not valid JSON gets a warning and is not written.
+- **`16-zed-config`** runs `/usr/libexec/case-os/zed-config`: seeds `~/.config/zed/settings.json`, `keymap.json` and `tasks.json` once per user and links the generated theme, leaving existing files and links alone.
 - **`30-herdr-integrations`** installs herdr's integrations for the agent CLIs that are installed
   (Claude Code, Codex, OpenCode and agy). It exits 75 until herdr is installed; a tool that is not
   installed yet is skipped, and agy is skipped silently until `~/.gemini/config` exists.
@@ -443,6 +447,8 @@ alone, so the user's choice wins and a pre-existing dotfiles setup keeps its own
   user's and is left alone, and an image bump never changes a marketplace ref the user chose. Once
   the marketplace exists it installs `codex@openai-codex` if missing, and updates it only when
   the stamp logic just moved the ref.
+- **`40-zen-prefs`** runs `/usr/libexec/case-os/zen-prefs`: pins the Zen prefs case-os owns in the active profile's `user.js`, printing nothing when there is no profile or the prefs are current.
+- **`41-brotab-mediator`** runs `/usr/libexec/case-os/brotab-mediator`: vendors brotab's native-messaging mediator into Zen's Flatpak sandbox, exiting 0 silently when Zen is not installed, printing the missing prerequisite and exiting 75 when the override, mise, mise's `pipx:brotab` or uv is missing, and printing nothing when already current.
 
 ## Power
 

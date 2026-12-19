@@ -1,0 +1,8 @@
+#!/bin/bash
+# Pin the Zen prefs case-os owns in the active profile's user.js; silent without a profile.
+# See /usr/libexec/case-os/zen-prefs.
+set -euo pipefail
+
+[[ $(id -u) -ne 0 ]] || { echo "40-zen-prefs: refusing to run as root" >&2; exit 1; }
+
+exec /usr/libexec/case-os/zen-prefs

@@ -2,7 +2,12 @@
 # brotab-mediator: put brotab's native-messaging mediator where the Flatpak Zen can reach it,
 # so `bt` can drive the browser's tabs.
 #
-#   /usr/libexec/case-os/brotab-mediator            ensure it is installed and current
+#   /usr/libexec/case-os/brotab-mediator            ensure it is installed and current; exit 0
+#                                                   when current or when Zen is not installed (no
+#                                                   flatpak, or app.zen_browser.zen absent), and
+#                                                   print the missing prerequisite and exit 75
+#                                                   for any other gap (the override, mise,
+#                                                   mise's pipx:brotab or uv)
 #   /usr/libexec/case-os/brotab-mediator --check    verify only, write nothing (exit 1 if not)
 #   /usr/libexec/case-os/brotab-mediator --force    reinstall
 #
@@ -96,13 +101,14 @@ find_uv() {
 }
 
 # Each missing prerequisite means there is nothing to install yet. Sets prereq_missing (and
-# prereq_silent when it is only that Zen is not installed).
+# prereq_silent when it is only that flatpak or Zen is not installed).
 check_prereqs() {
     local perms ls_out
     prereq_missing=
     prereq_silent=0
     if ! command -v flatpak >/dev/null 2>&1; then
         prereq_missing="flatpak is not installed"
+        prereq_silent=1
         return 1
     fi
     if ! flatpak info "$app" >/dev/null 2>&1; then
@@ -232,14 +238,15 @@ case "$mode" in
         install_mediator
         ;;
     ensure)
-        if check_prereqs; then
-            if ! check_installed; then
-                install_mediator
+        if ! check_prereqs; then
+            if [[ $prereq_silent -eq 1 ]]; then
+                exit 0
             fi
-        else
-            if [[ $prereq_silent -eq 0 ]]; then
-                echo "brotab-mediator: $prereq_missing; nothing to do yet"
-            fi
+            echo "brotab-mediator: $prereq_missing; nothing to do yet"
+            exit 75
+        fi
+        if ! check_installed; then
+            install_mediator
         fi
         ;;
 esac
