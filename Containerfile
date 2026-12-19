@@ -47,6 +47,15 @@ RUN curl -fsSL -o /tmp/yazi.zip \
     && unzip -j /tmp/yazi.zip '*/yazi' '*/ya' -d /out \
     && chmod 0755 /out/yazi /out/ya
 
+# Zed 1.33.0: pinned upstream release tarball, not the Flathub build because its sandbox hides the
+# per-user mise language servers on PATH; /usr is read-only, so its self-updater is off (auto_update
+# false in the seeded settings, batch 4.2).
+FROM quay.io/fedora/fedora:45 AS zed-fetch
+RUN curl -fsSL -o /tmp/zed.tar.gz \
+        https://github.com/zed-industries/zed/releases/download/v1.33.0/zed-linux-x86_64.tar.gz \
+    && echo "6faf1458d6b77315b9db8d1e5d2ce8d38bf0b0ed31b70d546abc040760da3eba  /tmp/zed.tar.gz" | sha256sum -c - \
+    && mkdir /out && tar --no-same-owner -xzf /tmp/zed.tar.gz -C /out
+
 # starship v1.28.0 (not packaged in Fedora 45, and the atim/starship COPR has failed every Fedora
 # build since 1.19): pinned upstream static musl binary verified by SHA-256.
 FROM quay.io/fedora/fedora:45 AS starship-fetch
@@ -134,6 +143,7 @@ COPY --from=calinator-fetch /out/calinator /usr/bin/calinator
 COPY --from=calinator-fetch /out/calinator.svg /usr/share/icons/hicolor/scalable/apps/calinator.svg
 COPY --from=yazi-fetch /out/yazi /usr/bin/yazi
 COPY --from=yazi-fetch /out/ya /usr/bin/ya
+COPY --from=zed-fetch /out/zed.app /usr/lib/zed.app
 COPY --from=gtklock-modules-builder /out/usr/lib64/gtklock/ /usr/lib64/gtklock/
 COPY --from=starship-fetch /starship /usr/bin/starship
 COPY --from=mise-fetch /mise /usr/bin/mise

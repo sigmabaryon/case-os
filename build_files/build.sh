@@ -2,7 +2,7 @@
 # Everything this image changes relative to Fedora Sway Atomic. Every package below comes from
 # Fedora's own repositories except Ghostty, SwayOSD, Vicinae and Sunshine, which come from
 # COPRs, intel-media-driver and ffmpeg, which come from RPM Fusion, and mise, starship, yazi,
-# bluetui, calinator, wlr-which-key and the gtklock modules, which are pinned releases in
+# bluetui, calinator, zed, wlr-which-key and the gtklock modules, which are pinned releases in
 # Containerfile stages.
 set -ouex pipefail
 
@@ -186,6 +186,26 @@ BAT_CACHE_PATH=/usr/share/case-os/bat/cache bat cache --build --source /usr/shar
 bat_themes=$(BAT_CACHE_PATH=/usr/share/case-os/bat/cache bat --list-themes --color=never)
 grep -qx 'Dark Modern HC' <<<"$bat_themes" ||
     { echo "bat cache: Dark Modern HC theme is missing" >&2; exit 1; }
+
+### Zed, from the Containerfile's zed-fetch stage. The CLI finds libexec/zed-editor relative to its
+# resolved path, so a relative symlink into /usr/lib/zed.app works; read-only /usr means updates
+# come only with the image.
+ln -sf ../lib/zed.app/bin/zed /usr/bin/zed
+cp /usr/lib/zed.app/share/applications/dev.zed.Zed.desktop /usr/share/applications/dev.zed.Zed.desktop
+sed -i 's|^Icon=.*|Icon=zed|' /usr/share/applications/dev.zed.Zed.desktop
+grep -qx 'Icon=zed' /usr/share/applications/dev.zed.Zed.desktop || { echo "zed desktop entry: Icon is not zed" >&2; exit 1; }
+desktop-file-validate /usr/share/applications/dev.zed.Zed.desktop
+# Icons go into hicolor so Icon=zed resolves; the cache is rebuilt later, after Calinator's icon is
+# in place too (see Waybar widgets).
+cp -a /usr/lib/zed.app/share/icons/hicolor/. /usr/share/icons/hicolor/
+for f in /usr/lib/zed.app/libexec/zed-editor /usr/bin/zed \
+         /usr/share/applications/dev.zed.Zed.desktop; do
+    [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
+done
+zed_icons=(/usr/share/icons/hicolor/*/apps/zed.*)
+[[ -e ${zed_icons[0]} ]] || { echo "missing: hicolor zed icon" >&2; exit 1; }
+zed_version=$(zed --version)
+grep -q '^Zed 1\.33\.0' <<<"$zed_version" || { echo "zed: unexpected version: $zed_version" >&2; exit 1; }
 
 ### Launcher entries nobody here opens from the launcher. Hidden in place with NoDisplay, the way
 # Bazzite hides input-remapper (build_files/bazzite-deck/04-finalize.sh). foot stays installed:
