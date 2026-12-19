@@ -1,3 +1,4 @@
+# Named zz- so it sorts after Fedora's colorls.sh, which otherwise redefines ls and ll unconditionally.
 # case-os's default interactive shell setup: prompt (starship), directory jumping (zoxide),
 # search (fzf), listing aliases (eza) and man page pager (bat). Fedora's /etc/profile sources
 # this for login shells and /etc/bashrc for interactive non-login shells.
