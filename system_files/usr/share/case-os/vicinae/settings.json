@@ -1,0 +1,4 @@
+{
+  "$schema": "https://vicinae.com/schemas/config.json",
+  "imports": ["/usr/share/case-os/vicinae/case-os.jsonc"]
+}

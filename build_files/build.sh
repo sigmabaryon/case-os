@@ -1,7 +1,7 @@
 #!/bin/bash
 # Everything this image changes relative to Fedora Sway Atomic. Every package below comes from
-# Fedora's own repositories except Ghostty, SwayOSD and Sunshine, which come from COPRs,
-# intel-media-driver and ffmpeg, which come from RPM Fusion, and starship, yazi, bluetui,
+# Fedora's own repositories except Ghostty, SwayOSD, Vicinae and Sunshine, which come from
+# COPRs, intel-media-driver and ffmpeg, which come from RPM Fusion, and starship, yazi, bluetui,
 # wlr-which-key and the gtklock modules, which are pinned releases in Containerfile stages.
 set -ouex pipefail
 
@@ -91,6 +91,15 @@ done
 gtk-update-icon-cache -f /usr/share/icons/Adwaita
 grep -q sink-volume-high /usr/share/icons/Adwaita/icon-theme.cache || { echo "icon cache lacks sink-volume" >&2; exit 1; }
 
+### Vicinae, the launcher ($mod+Space), from scottames/vicinae, the same packager's COPR as
+# Ghostty's, switched off again the same way. cmark-gfm-lib comes from that COPR too. nodejs is
+# named because the COPR build runs Raycast-style extensions with the system node and never
+# downloads its own; weak dependencies are off so node's docs, full-i18n and npm stay out.
+dnf5 -y copr enable scottames/vicinae
+dnf5 -y install --setopt=install_weak_deps=False vicinae nodejs
+dnf5 -y copr disable scottames/vicinae
+grep -qx 'enabled=0' '/etc/yum.repos.d/_copr:copr.fedorainfracloud.org:scottames:vicinae.repo' || { echo "vicinae COPR is still enabled" >&2; exit 1; }
+
 ### Sunshine, the remote-desktop host that Moonlight connects to, from LizardByte's own COPR
 # (Fedora does not package it). Every case-os machine carries it and every one can be a host, but
 # it stays off until `case-os remote-host enable <user>`: the RPM ships no preset, so its user
@@ -144,6 +153,7 @@ python3 /ctx/gen-keys.py --check --root /ctx
 cp -avf /ctx/system_files/. /
 chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /usr/libexec/luks-disable-tpm2-autounlock.sh \
     /usr/libexec/case-os/osd /usr/libexec/case-os/lock /usr/libexec/case-os/power-menu \
+    /usr/libexec/case-os/launcher \
     /usr/libexec/case-os/tpm-enroll /usr/libexec/case-os/mango-ipc /usr/libexec/case-os/keys-picker \
     /usr/libexec/case-os/clip-picker /usr/libexec/case-os/window-picker /usr/libexec/case-os/wifi-picker \
     /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker \
@@ -162,7 +172,8 @@ chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet
 # btop's entry is a terminal app, which fuzzel has no terminal configured to open; it runs from a shell.
 # Sunshine's three launcher entries are hidden because `case-os remote-host` is how it is turned on,
 # and a launcher-started Sunshine would run outside its unit.
-for f in foot footclient foot-server system-config-printer thunar-bulk-rename thunar-settings panel-preferences btop dev.lizardbyte.app.Sunshine dev.lizardbyte.app.Sunshine.kwin dev.lizardbyte.app.Sunshine.terminal; do
+# Vicinae's own entry is hidden for the same reason: its Exec starts a second server outside vicinae.service.
+for f in foot footclient foot-server system-config-printer thunar-bulk-rename thunar-settings panel-preferences btop dev.lizardbyte.app.Sunshine dev.lizardbyte.app.Sunshine.kwin dev.lizardbyte.app.Sunshine.terminal vicinae; do
     desktop-file-edit --set-key=NoDisplay --set-value=true "/usr/share/applications/$f.desktop"
 done
 
@@ -181,7 +192,8 @@ for f in /usr/share/backgrounds/case-os/default.png /etc/xdg/swaync/style-upstre
          /usr/share/icons/Adwaita/symbolic/status/sink-volume-high-symbolic.svg \
          /usr/share/icons/Adwaita/symbolic/status/source-volume-high-symbolic.svg \
          /usr/lib/firewalld/zones/tailscale.xml /usr/lib/firewalld/services/sunshine.xml \
-         /usr/share/case-os/sunshine/sunshine.conf /usr/share/case-os/sunshine/apps.json; do
+         /usr/share/case-os/sunshine/sunshine.conf /usr/share/case-os/sunshine/apps.json \
+         /usr/share/vicinae/themes/dark-modern-hc.toml /usr/share/case-os/vicinae/settings.json /usr/share/case-os/vicinae/case-os.jsonc /usr/bin/node; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
 # The tailscale0 zone and the Sunshine service (system_files/usr/lib/firewalld) must load.
@@ -259,6 +271,10 @@ systemctl enable case-os-groups.service
 # mango-session.target reaches) and D-Bus activated otherwise. Starting it from autostart.sh as
 # well raced the activation, and the copy that lost left swaync.service failed.
 systemctl --global enable swaync.service
+# Vicinae's server is the RPM's user unit (WantedBy=graphical-session.target), enabled the swaync
+# way. MangoWC imports MANGO_INSTANCE_SIGNATURE into the user manager before it starts its session
+# target, which is how Vicinae finds MangoWC's IPC socket for window switching.
+systemctl --global enable vicinae.service
 # grub2-tools' user timer marks the boot successful in /boot/grub2/grubenv two minutes into each
 # session. /boot is read-only on an image-based system, so it can only fail, every session.
 systemctl --global mask grub-boot-success.timer

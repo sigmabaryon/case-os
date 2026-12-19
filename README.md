@@ -14,15 +14,15 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Compositor | `mango` 0.19.8, Fedora's package | Tiled layouts with nothing off screen, key modes built in, monitor rules by name, virtual outputs for remote streaming, plain-text config. Fedora's packaged version, not upstream's tip, which releases several times a week. |
 | Login | `greetd` running `gtkgreet` inside `cage`, all Fedora packages | A styled graphical login over the wallpaper matching the lock screen's card. `ReGreet` was declined (not packaged in Fedora; heavy Rust/GTK4/Relm4 build for a single-session system). Unused `tuigreet` and `sddm` are removed. |
 | Lock and idle | `gtklock`, `gtklock-{userinfo,playerctl,battery}-module` (built in a Containerfile stage for gtklock 4.0), `swayidle`, `wlopm` | Clock, date, user/avatar line, media controls (when playing) and battery pill (when present) over the wallpaper; after 15 s without input only the clock stays (screensaver). Unused `swaylock` is removed. Dims at 4 min, locks at 5, screens off at 6, and always locks before sleep. Not in a VM. |
-| Bar, notifications, menus | `waybar` (in `/etc/xdg/waybar`), `swaync`, `swayosd` (`erikreider/swayosd` COPR), `fuzzel`, `wlr-which-key` (v1.3.0, built in a Containerfile stage) | Pill-shaped modules with Nerd Font icons; a notification centre with do-not-disturb and media controls; `swayosd` (replacing `wob`) for volume, brightness and caps-lock OSD, with SwayOSD's own keycap icons for the lock keys and its volume and microphone names linked to Adwaita's symbolic icons, which its GResource lacks; `fuzzel` (replacing `rofi` and `wlogout`) as one Wayland-native tool for apps, clipboard, window list, power menu, Wi-Fi and keybind search; a layer-shell which-key popup (`$mod+d`). All Dark Modern HC, the dotfiles' palette. |
+| Bar, notifications, menus | `waybar` (in `/etc/xdg/waybar`), `swaync`, `swayosd` (`erikreider/swayosd` COPR), `vicinae` (`scottames/vicinae` COPR), `fuzzel`, `wlr-which-key` (v1.3.0, built in a Containerfile stage) | Pill-shaped modules with Nerd Font icons; a notification centre with do-not-disturb and media controls; `swayosd` (replacing `wob`) for volume, brightness and caps-lock OSD, with SwayOSD's own keycap icons for the lock keys and its volume and microphone names linked to Adwaita's symbolic icons, which its GResource lacks; Vicinae as the app launcher (see [Launcher](#launcher)); `fuzzel` (replacing `rofi` and `wlogout`) for clipboard, window list, power menu, Wi-Fi and keybind search, and as the launcher while Vicinae's server is down; a layer-shell which-key popup (`$mod+d`). All Dark Modern HC, the dotfiles' palette. |
 | Displays | `ddcutil` (Fedora), `wlr-randr` (in the base), `/usr/libexec/case-os/brightness`, `/usr/libexec/case-os/display` | Brightness keys and `$mod+d d b`/`B` act on the focused monitor: the laptop panel through its backlight, any other monitor over DDC/CI with `ddcutil` (its I2C bus found once with `ddcutil detect` and cached in `$XDG_RUNTIME_DIR`; a held key is coalesced into writes of the newest value only). Fedora's package loads `i2c-dev` and tags the buses `uaccess`, so there is no `i2c` group and no out-of-tree `ddcci` driver, which Secure Boot would refuse to load. `$mod+d d s` sets the focused monitor's scale (with a suggestion from its EDID size, about 110 logical PPI) and its place left of, right of or above the other monitor, by writing one `monitor_rule` per monitor, matched by make, model and serial, into `~/.config/mango/monitors.conf`, which MangoWC re-applies on hotplug and reloads on change. `kanshi` and `wdisplays` were declined: that file is the setting. |
 | Audio, network and Bluetooth | `wiremix`, `bluetui` (v0.8.3, pinned musl binary in a Containerfile stage), `nmtui`, `nm-applet`, `nm-connection-editor` | Keyboard TUIs in a floating Ghostty popup (`org.case_os.popup`) opened from the leader menu or bar icons. `pavucontrol` and `blueman` were removed (Waybar's native Bluetooth module replaces `blueman-applet`). |
 | Screenshots | `grim`, `slurp`, `swappy`, `/usr/libexec/case-os/color-picker` | Region, focused-window (via MangoWC IPC) and full-screen captures annotated in `swappy`, plus a zero-dependency colour picker (`slurp -p` + `grim` PPM + `wl-copy` + swatch notification) instead of `hyprpicker` so the Hyprland stack stays out of the image. |
-| Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The palette in `theme/dark-modern-hc.toml` is a copy of `~/Projects/case-osuse/theme/dark-modern-hc.toml`, so change both together. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
+| Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, fuzzel, Vicinae, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The palette in `theme/dark-modern-hc.toml` is a copy of `~/Projects/case-osuse/theme/dark-modern-hc.toml`, so change both together. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
 | File managers | `yazi` & `ya` (v26.9.1 musl zip in a Containerfile stage), `Thunar`, plus preview deps (`file`, `ffmpeg` (RPM Fusion, see Media codecs), `7zip`, `jq`, `poppler-utils`, `fd-find`, `ripgrep`, `fzf`, `zoxide`, `ImageMagick`, `wl-clipboard`) | `yazi` in a floating Ghostty popup (`$mod+e`) is the primary keyboard file manager with image/video/PDF/archive previews; its config lives in the dotfiles, not the image. `Thunar` stays as the graphical fallback (`$mod+Shift+e`). |
 | Command-line tools | `bat`, `btop`, `eza`, `fd-find`, `fzf`, `gh`, `jq`, `lazygit`, `ripgrep`, `zoxide` from Fedora; `starship` v1.28.0 as a pinned musl release in a Containerfile stage | The default tool set updates with the image. Their configs, the agent CLIs, language toolchains and servers come from the dotfiles and mise, and the dotfiles switch these tools (and `yazi`) off in mise on case-os. `starship` is not packaged in Fedora and the `atim/starship` COPR has failed every Fedora build since 1.19. `git-delta` was not added because nothing uses it. |
 | Homebrew | `ublue-os/brew`'s OCI image, pinned by digest (`latest.20261213`, Homebrew 5.0.8) | The tarball, `brew-setup.service` unpacking it to `/var/home/linuxbrew` owned by the first user on the first boot, `brew-update`/`brew-upgrade` timers, `/etc/profile.d/brew.sh` (which puts brew after the system's directories in PATH). The dotfiles' Brewfile needs a Homebrew, and only root can create `/home/linuxbrew` on this system. |
-| Apps | 1Password, Zen, Moonlight, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zen and Moonlight are installed from Flathub by `case-os-flatpaks.service`, which runs on the first boot with a network and again whenever an image update changes `/usr/share/case-os/flatpaks.txt` (its stamp is a copy of the list last installed); Zen is the default browser. Firefox is removed. `foot`, Print Settings, Thunar's Bulk Rename and Preferences, Xfce's "Panel", `btop` and Sunshine's three launcher entries are hidden from the launcher with `NoDisplay` (`foot` stays as the `$mod+Shift+Return` fallback terminal; `xfce4-panel` stays because Thunar links its library; `case-os remote-host` is the door to Sunshine). |
+| Apps | 1Password, Zen, Moonlight, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zen and Moonlight are installed from Flathub by `case-os-flatpaks.service`, which runs on the first boot with a network and again whenever an image update changes `/usr/share/case-os/flatpaks.txt` (its stamp is a copy of the list last installed); Zen is the default browser. Firefox is removed. `foot`, Print Settings, Thunar's Bulk Rename and Preferences, Xfce's "Panel", `btop`, Sunshine's three launcher entries and Vicinae's own are hidden from the launcher with `NoDisplay` (`foot` stays as the `$mod+Shift+Return` fallback terminal; `xfce4-panel` stays because Thunar links its library; `case-os remote-host` is the door to Sunshine, and Vicinae's entry would start a second server beside its unit). |
 | Tooling and updates | `/usr/bin/case-os`, `case-os-groups.service`, `case-os-stage-updates.timer`, `xdg-desktop-portal-{wlr,gtk}`, `10-composefs.conf`, `mango-session.target.d/10-xdg-autostart.conf` | `case-os` CLI (`update`, `rollback`, `status`, `keys`, read-only `tpm`, `remote-host`, `tailscale-operator`, `doctor`); `case-os-groups.service` adds wheel users to `docker` (adapted from Bluefin's `bluefin-dx-groups`); daily update staging (`bootc upgrade --quiet`, never `--apply`/auto-reboot); `xdg-desktop-portal-wlr` configured with `fuzzel --dmenu` for screen sharing in Zen; `systemd-remount-fs.service` drop-in (`ConditionPathIsReadWrite=/`) skipping remount on read-only composefs roots; XDG autostart works through a `mango-session.target` drop-in (mango starts that target itself), which is what starts 1Password `--silent`. |
 | Network and containers | `tailscale`, `moby-engine`, `docker-compose` | All from Fedora's repositories. |
 | Remote desktop | `Sunshine` (LizardByte's `lizardbyte/stable` COPR, disabled after the install), Moonlight (`com.moonlight_stream.Moonlight`, Flathub), the firewalld zone `tailscale`, `/usr/libexec/case-os/stream-output` | Every machine is both a Moonlight client and a possible Sunshine host, with no difference between images. Sunshine stays off until `case-os remote-host enable <user>`. It captures a MangoWC virtual output (`HEADLESS-1`) through wlroots screencopy and encodes with VA-API; input arrives through `/dev/uinput`, which the RPM's udev rule gives the active session (`uaccess`) on every machine. `cap_sys_admin` is stripped from `/usr/bin/sunshine` (only needed for KMS capture), `cap_sys_nice` kept. Rejected: the Sunshine Flatpak (portal-only capture asks a chooser nobody at the host can answer), wayvnc (no audio, no hardware H.264 a tablet can use), RDP (no server works with wlroots), RustDesk (xdg-desktop-portal-wlr has no RemoteDesktop portal, so no input), Fedora's `moonlight-qt` (its `ffmpeg-free` has no H.264/HEVC); Moonlight from Flathub carries its own FFmpeg and gets the Intel VA-API driver from the Flathub runtime. |
@@ -64,6 +64,7 @@ version, Bluefin's format. The dotfiles detect the machine by `VARIANT_ID`.
 | `system_files/usr/lib/systemd/user/app-dev.lizardbyte.app.Sunshine.service.d/10-case-os.conf` | Sunshine's user-unit drop-in: it runs only with `/etc/case-os/remote-host`, and the RPM's `sleep 5` becomes `stream-output seed` and `ensure` | ours |
 | `system_files/usr/lib/firewalld/{zones/tailscale.xml,services/sunshine.xml}` | the `tailscale` zone (interface `tailscale0`, with ssh) and the Sunshine service ports | ours |
 | `system_files/usr/libexec/case-os/moonlight` | launches Moonlight, or streams a host from `CASE_OS_REMOTE,<host tailnet IP>` in `/etc/mango/local.conf` | ours |
+| `system_files/usr/lib/systemd/user/vicinae.service.d/10-case-os.conf`, `system_files/usr/share/case-os/vicinae/`, `system_files/usr/libexec/case-os/launcher` | Vicinae's unit drop-in, the `settings.json` it seeds and the defaults that imports, and `$mod+Space`'s Vicinae-or-fuzzel wrapper | ours |
 | `build_files/1password.sh` | 1Password install for an image-based system | BlueBuild `modules`, commit `15f6d53`, unmodified, Apache-2.0 |
 | `system_files/etc/mango/`, `system_files/etc/greetd/` | session autostart, bar, login screen | ours; bar modules as MangoWC documents them |
 | `system_files/usr/libexec/case-os/tpm-enroll`, `case-os-tpm-enroll.service` | automatic TPM sealing at boot | ours |
@@ -81,7 +82,7 @@ The modifier is one variable, `mod`; a machine can change it in `/etc/mango/loca
 | --- | --- |
 | `Super+Return`, `Super+Shift+Return`, `Super+s` | Ghostty, foot, floating scratchpad terminal |
 | `Super+e`, `Super+Shift+e` | file manager: `yazi` (floating Ghostty popup), `Thunar` (graphical fallback) |
-| `Super+Space` | launcher (`fuzzel`) |
+| `Super+Space` | launcher (Vicinae; `fuzzel` while Vicinae's server is down) |
 | `Super+q` | close the window |
 | `Super+h/j/k/l` or arrows | focus; with `Shift`, swap with the neighbour |
 | `Super+Tab`, `Super+Shift+Tab`, `Super+u` | last-used tag, last-focused window, focus urgent window |
@@ -105,7 +106,48 @@ position), `Space` launcher, `p` power (lock,
 suspend, reboot, power off, log out, `m` power menu), `r` reload the config, and `Escape` to close.
 `Super+/` opens a searchable list of every direct and leader binding generated from `build_files/keys.toml`.
 
+## Launcher
+
+Vicinae 0.31.2, from the `scottames/vicinae` COPR (switched off after the install, like Ghostty's),
+is the launcher on `Super+Space` and the leader's `Space`. Its server is the RPM's user unit,
+`vicinae.service`, enabled for every user and started with `graphical-session.target`.
+`/usr/libexec/case-os/launcher` sends it `vicinae toggle` and opens `fuzzel` instead when no
+server answers. The window is a layer-shell surface (`layer-shell-qt`), so it floats over the
+tiles by itself. The `fuzzel` pickers (`Super+v`, `Super+/`, the leader's `w`, `c`, `W`, `p m`)
+are unchanged.
+
+What works on MangoWC, read from the sources of Vicinae 0.31.2 and MangoWC 0.19.8 (not yet seen
+in a session):
+
+- **Window switching:** Vicinae has a MangoWC backend of its own, which talks to MangoWC's IPC
+  socket (`get all-clients`, `watch focusing-client`, `dispatch focusid`) and finds it through
+  `MANGO_INSTANCE_SIGNATURE`. MangoWC imports that variable into the user manager before it
+  starts `mango-session.target`, so the unit has it.
+- **Clipboard history:** through `ext-data-control-v1`, which MangoWC has. Copies marked with
+  `x-kde-passwordManagerHint` are not kept (Vicinae's default). It is a second history beside
+  `cliphist`, which `Super+v` still opens.
+- **Paste into the focused window** (clipboard, emoji, calculator results): through
+  `zwp_virtual_keyboard_v1`, which MangoWC has.
+- **Calculator** (libqalculate), **emoji**, **file search** and **script commands** do not depend
+  on the compositor.
+- **Raycast-style extensions:** run with Fedora's `nodejs`, installed for them; the COPR build
+  never downloads a node of its own.
+- **Snippet keyword expansion does not work:** it reads `/dev/input/event*`, which only root and
+  the `input` group can, and nobody is in that group here.
+- **Vicinae's own global shortcuts do not work:** it binds them only through the `xx-hotkey` and
+  `vicinae-hotkey` protocols, which MangoWC does not have. `Super+Space` is MangoWC's bind.
+
+Vicinae has no system-wide config, only `~/.config/vicinae/settings.json` and what it imports.
+The unit's drop-in gives a user without that file one that imports
+`/usr/share/case-os/vicinae/case-os.jsonc`, the image's defaults: the Dark Modern HC theme
+(`/usr/share/vicinae/themes/dark-modern-hc.toml`, generated by `gen-theme.py`), IBM Plex Sans, no
+telemetry report, no tray icon. A later image can change those, and whatever the settings window
+writes wins over them. `VICINAE_OVERRIDES` was declined because it would win over the settings
+window too. Apps Vicinae starts are children of `vicinae.service` and get its environment rather
+than MangoWC's, so the drop-in repeats MangoWC's `QT_QPA_PLATFORMTHEME=gtk3`.
+
 ## Build
+
 
 The `Justfile` is the template's and expects podman. On a machine with only docker:
 

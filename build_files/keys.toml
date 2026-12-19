@@ -83,8 +83,8 @@ group = "Apps"
 [[default]]
 mods = "$mod"
 key = "space"
-action = "spawn,fuzzel"
-desc = "Application launcher"
+action = "spawn,/usr/libexec/case-os/launcher"
+desc = "Application launcher (Vicinae)"
 group = "Apps"
 
 [[default]]
@@ -627,8 +627,8 @@ desc = "Display"
 
 [[leader]]
 key = "space"
-desc = "Application launcher"
-cmd = "fuzzel"
+desc = "Application launcher (Vicinae)"
+cmd = "/usr/libexec/case-os/launcher"
 
 [[leader]]
 key = "r"

@@ -1,0 +1,20 @@
+{
+  // case-os defaults for Vicinae, imported by ~/.config/vicinae/settings.json. A value set in
+  // that file, which is what Vicinae's settings window writes, takes precedence over these.
+
+  // Dark Modern HC (/usr/share/vicinae/themes/dark-modern-hc.toml, from build_files/gen-theme.py),
+  // for both appearances: the palette has no light variant.
+  "theme": {
+    "dark": { "name": "dark-modern-hc" },
+    "light": { "name": "dark-modern-hc" }
+  },
+
+  // The image's UI font, the one fuzzel and the bar use, instead of Vicinae's bundled Inter.
+  "font": { "normal": { "family": "IBM Plex Sans" } },
+
+  // No anonymous system-info report to vicinae.com at every start.
+  "telemetry": { "system_info": false },
+
+  // The launcher opens from $mod+Space; no second icon in the bar's tray.
+  "tray": { "enabled": false }
+}
