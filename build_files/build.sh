@@ -176,8 +176,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
     /usr/libexec/case-os/runtime-pm \
     /usr/bin/case-os
-chmod 0755 /usr/libexec/case-os/groups \
-    /usr/lib/tuned/profiles/case-os-balanced-battery/script.sh
+chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css \
     /etc/profile.d/case-os-shell.sh
 
@@ -217,20 +216,16 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /usr/share/case-os/ghostty/config /usr/share/case-os/ghostty/stub.ghostty /etc/skel/.config/ghostty/config.ghostty /usr/libexec/case-os/ghostty-config-migrate \
          /etc/profile.d/case-os-shell.sh /usr/share/case-os/starship.toml \
          /usr/libexec/case-os/greeter /usr/libexec/case-os/wallpaper \
-         /usr/libexec/case-os/runtime-pm /usr/lib/systemd/system/case-os-runtime-pm.service; do
+         /usr/libexec/case-os/runtime-pm /usr/lib/systemd/system/case-os-runtime-pm.service \
+         /usr/lib/NetworkManager/conf.d/50-case-os-wifi-powersave-off.conf; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
-# Wi-Fi power save on battery: tuned-ppd maps PPD "balanced" on battery to tuned's
-# balanced-battery, which leaves 802.11 power save off (only powersave turns it on). Point the
-# [battery] balanced entry at our derived profile. This is 802.11 power save (the radio sleeps
-# between beacons), NOT PCI runtime PM.
-sed -i 's/^balanced=balanced-battery$/balanced=case-os-balanced-battery/' /etc/tuned/ppd.conf
-grep -qx 'balanced=case-os-balanced-battery' /etc/tuned/ppd.conf || { echo "ppd.conf: battery balanced is not case-os-balanced-battery" >&2; exit 1; }
-for f in /usr/lib/tuned/profiles/case-os-balanced-battery/tuned.conf \
-         /usr/lib/tuned/profiles/case-os-balanced-battery/script.sh; do
-    [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
-done
-bash -n /usr/lib/tuned/profiles/case-os-balanced-battery/script.sh
+# 802.11 power save made Wi-Fi unusable on an RTL8852CE; it must never be turned on. PPD's
+# power-saver selects tuned's powersave, whose script enables 802.11 power save, so point the
+# [profiles] power-saver entry at our derived profile that drops only that script.
+sed -i 's/^power-saver=powersave$/power-saver=case-os-powersave/' /etc/tuned/ppd.conf
+grep -qx 'power-saver=case-os-powersave' /etc/tuned/ppd.conf || { echo "ppd.conf: power-saver is not case-os-powersave" >&2; exit 1; }
+[[ -e /usr/lib/tuned/profiles/case-os-powersave/tuned.conf ]] || { echo "missing: /usr/lib/tuned/profiles/case-os-powersave/tuned.conf" >&2; exit 1; }
 cmp -s /etc/skel/.config/ghostty/config.ghostty /usr/share/case-os/ghostty/stub.ghostty || { echo "ghostty stub differs from /etc/skel" >&2; exit 1; }
 ghostty +validate-config --config-file=/usr/share/case-os/ghostty/config
 # The default starship prompt must parse; print-config also expands every module.

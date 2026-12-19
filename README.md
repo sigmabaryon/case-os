@@ -334,11 +334,16 @@ so `jq` blanks it at zero. Under do-not-disturb the bell is crossed out and yell
 
 ## Power
 
-Power profiles go through `tuned-ppd`. On battery PPD's `balanced` selects
-`/usr/lib/tuned/profiles/case-os-balanced-battery`, which includes `balanced-battery` and adds
-802.11 power save (the Wi-Fi radio sleeps between beacons; this is not PCI runtime PM) with
-tuned's `enable_wifi_powersave`; stopping the profile on AC calls `disable_wifi_powersave` for low
-latency. `/etc/tuned/ppd.conf`'s `[battery]` `balanced` line points at it.
+Wi-Fi power save is never enabled: 802.11 power save made Wi-Fi unusable on an RTL8852CE
+(rtw89). NetworkManager's `/usr/lib/NetworkManager/conf.d/50-case-os-wifi-powersave-off.conf`
+sets `[connection]` `wifi.powersave = 2` (disable), turning off mac80211's power save on its
+connections. Fedora's tuned `powersave` profile, which PPD's "power-saver" would select, runs a
+script that calls tuned's `enable_wifi_powersave`; the image points
+`/etc/tuned/ppd.conf`'s `[profiles]` `power-saver` line at
+`/usr/lib/tuned/profiles/case-os-powersave` instead. That profile includes `powersave` and sets
+`[script] enabled=false`: tuned merges the child's `enabled=false` over the parent's `[script]`
+section, so powersave's CPU/disk/audio tuning stays and only its Wi-Fi script is dropped.
+`balanced-battery` and the other profiles leave Wi-Fi power save off.
 
 `case-os-runtime-pm.service` runs `/usr/libexec/case-os/runtime-pm` on machines with a battery
 (`ConditionPathExistsGlob=/sys/class/power_supply/BAT*`, leaving desktops and remote hosts alone).
