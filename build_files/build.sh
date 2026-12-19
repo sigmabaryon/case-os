@@ -204,7 +204,8 @@ for f in /usr/lib/zed.app/libexec/zed-editor /usr/bin/zed \
 done
 zed_icons=(/usr/share/icons/hicolor/*/apps/zed.*)
 [[ -e ${zed_icons[0]} ]] || { echo "missing: hicolor zed icon" >&2; exit 1; }
-zed_version=$(zed --version)
+# The build runs as root, which the CLI refuses unless told; this only prints the version.
+zed_version=$(ZED_ALLOW_ROOT=true zed --version)
 grep -q '^Zed 1\.33\.0' <<<"$zed_version" || { echo "zed: unexpected version: $zed_version" >&2; exit 1; }
 
 ### Launcher entries nobody here opens from the launcher. Hidden in place with NoDisplay, the way
