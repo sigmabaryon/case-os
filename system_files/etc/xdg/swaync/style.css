@@ -19,6 +19,10 @@ blankwindow, notificationwindow,
   background: transparent;
 }
 
+.floating-notifications scrolledwindow {
+  padding: 8px 0 0 0;
+}
+
 .control-center {
   background: rgba(24, 24, 24, 0.97);
   color: #d4d4d4;
@@ -294,7 +298,9 @@ scrollbar slider:hover {
 }
 
 .notification-row .notification-background .notification:hover,
-.notification-row .notification-background .notification .notification-default-action:hover {
+.notification-row .notification-background .notification .notification-default-action:hover,
+.notification-row:focus .notification,
+.notification-group:focus .notification {
   background: #2b2b2b;
 }
 
@@ -316,11 +322,6 @@ scrollbar slider:hover {
 
 .notification-row .notification-background .notification.low .image {
   opacity: 0.75;
-}
-
-.notification-row:focus .notification,
-.notification-group:focus .notification {
-  border-color: #0078d4;
 }
 
 .notification-default-action {

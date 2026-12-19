@@ -294,6 +294,10 @@ blankwindow, notificationwindow,
   background: transparent;
 }}
 
+.floating-notifications scrolledwindow {{
+  padding: 8px 0 0 0;
+}}
+
 .control-center {{
   background: {rgba_css(c['bg_dark'], 0.97)};
   color: {c['fg']};
@@ -569,7 +573,9 @@ scrollbar slider:hover {{
 }}
 
 .notification-row .notification-background .notification:hover,
-.notification-row .notification-background .notification .notification-default-action:hover {{
+.notification-row .notification-background .notification .notification-default-action:hover,
+.notification-row:focus .notification,
+.notification-group:focus .notification {{
   background: {c['bg_surface']};
 }}
 
@@ -591,11 +597,6 @@ scrollbar slider:hover {{
 
 .notification-row .notification-background .notification.low .image {{
   opacity: 0.75;
-}}
-
-.notification-row:focus .notification,
-.notification-group:focus .notification {{
-  border-color: {c['accent']};
 }}
 
 .notification-default-action {{
