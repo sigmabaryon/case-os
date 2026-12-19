@@ -85,14 +85,14 @@ $mod+d h p s	Power saver	Hardware › Power profile	spawn	/usr/libexec/case-os/p
 $mod+d h p b	Balanced	Hardware › Power profile	spawn	/usr/libexec/case-os/power-profile balanced
 $mod+d h p p	Performance	Hardware › Power profile	spawn	/usr/libexec/case-os/power-profile performance
 $mod+d h l	Battery charge limit (toggle)	Hardware	spawn	/usr/libexec/case-os/battery-limit-toggle
-$mod+d m d	Doctor	Maintenance	spawn	ghostty --class=org.case_os.popup --title=Doctor --wait-after-command=true -e case-os doctor
-$mod+d m u n	Update now	Maintenance › Updates	spawn	ghostty --class=org.case_os.popup --title=Update --wait-after-command=true -e case-os update
-$mod+d m u s	Update status	Maintenance › Updates	spawn	ghostty --class=org.case_os.popup --title=Update --wait-after-command=true -e case-os update --status
+$mod+d m d	Doctor	Maintenance	spawn	ghostty --class=org.case_os.popup --title=Doctor -e /usr/libexec/case-os/hold case-os doctor
+$mod+d m u n	Update now	Maintenance › Updates	spawn	ghostty --class=org.case_os.popup --title=Update -e /usr/libexec/case-os/hold case-os update
+$mod+d m u s	Update status	Maintenance › Updates	spawn	ghostty --class=org.case_os.popup --title=Update -e /usr/libexec/case-os/hold case-os update --status
 $mod+d m b n	Back up now	Maintenance › Backup	spawn	case-os backup now
-$mod+d m b s	Backup status	Maintenance › Backup	spawn	ghostty --class=org.case_os.popup --title=Backup --wait-after-command=true -e case-os backup status
+$mod+d m b s	Backup status	Maintenance › Backup	spawn	ghostty --class=org.case_os.popup --title=Backup -e /usr/libexec/case-os/hold case-os backup status
 $mod+d m b b	Browse backups	Maintenance › Backup	spawn	ghostty --class=org.case_os.popup --title=Backups -e case-os backup browse
-$mod+d m b S	Set up backup	Maintenance › Backup	spawn	ghostty --class=org.case_os.popup --title=Backup --wait-after-command=true -e case-os backup setup
-$mod+d m e	SELinux alerts	Maintenance	spawn	ghostty --class=org.case_os.popup --title=SELinux --wait-after-command=true -e /usr/libexec/case-os/selinux-report
+$mod+d m b S	Set up backup	Maintenance › Backup	spawn	ghostty --class=org.case_os.popup --title=Backup -e /usr/libexec/case-os/hold case-os backup setup
+$mod+d m e	SELinux alerts	Maintenance	spawn	ghostty --class=org.case_os.popup --title=SELinux -e /usr/libexec/case-os/hold /usr/libexec/case-os/selinux-report
 $mod+d m r	Reload MangoWC config	Maintenance	spawn	/usr/libexec/case-os/mango-ipc dispatch reload_config
 $mod+d p l	Lock screen	Session	spawn	/usr/libexec/case-os/lock
 $mod+d p s	Suspend	Session	spawn	systemctl suspend

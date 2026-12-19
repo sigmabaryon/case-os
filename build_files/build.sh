@@ -30,8 +30,8 @@ dnf5 remove -y firefox firefox-langpacks dunst rofi rofi-themes pavucontrol blue
 # and zoxide from Fedora, plus starship and yazi from Containerfile stages, ship in the image, so
 # they update with it. The dotfiles turn the same tools off in mise on case-os and bring their
 # configs; agent CLIs, language toolchains and language servers stay in mise. git-delta is not
-# added because the dotfiles do not use it. fuse3 is already in the base image, which `restic mount`
-# in `case-os backup browse` uses.
+# added because the dotfiles do not use it. `restic mount` in `case-os backup browse` execs
+# `fusermount` (FUSE 2), not fuse3's `fusermount3`, so the `fuse` package provides it.
 dnf5 install -y --setopt=install_weak_deps=False \
     mango \
     greetd greetd-selinux \
@@ -40,12 +40,13 @@ dnf5 install -y --setopt=install_weak_deps=False \
     adw-gtk3-theme NetworkManager-tui playerctl libva-utils \
     ddcutil \
     file ffmpeg-free 7zip jq poppler-utils fd-find ripgrep fzf zoxide ImageMagick wl-clipboard \
-    bat btop duf eza gh lazygit restic \
+    bat btop duf eza gh lazygit restic fuse \
     ibm-plex-sans-fonts ibm-plex-serif-fonts ibm-plex-mono-fonts \
     chezmoi \
     tailscale \
     moby-engine docker-compose docker-buildx \
     git just
+[[ -x /usr/bin/fusermount ]] || { echo "missing: /usr/bin/fusermount" >&2; exit 1; }
 
 ### Full codecs from RPM Fusion, for remote desktop and for media in general. Fedora's
 # libva-intel-media-driver is built with H.264 and HEVC compiled out (encode and decode), and
@@ -185,7 +186,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight /usr/libexec/case-os/wallpaper \
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
     /usr/libexec/case-os/runtime-pm /usr/libexec/case-os/zed-config /usr/libexec/case-os/zen-prefs /usr/libexec/case-os/brotab-mediator \
-    /usr/libexec/case-os/backup /usr/bin/case-os
+    /usr/libexec/case-os/backup /usr/libexec/case-os/hold /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css \
     /etc/profile.d/zz-case-os-shell.sh /etc/gitconfig

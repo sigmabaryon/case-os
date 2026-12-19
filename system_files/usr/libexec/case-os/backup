@@ -569,8 +569,10 @@ Plug in a USB drive and run this again. To prepare an empty drive, partition it 
 make an ext4 (or exFAT) filesystem with a label, for example (this ERASES the drive;
 check the device name first with lsblk):
 
-  sudo parted /dev/sdX mklabel gpt mkpart backup ext4 0% 100%
-  sudo mkfs.ext4 -L backup /dev/sdX1
+  printf 'label: gpt\ntype=linux\n' | sudo sfdisk /dev/sdX
+  sudo mkfs.ext4 -L backup -E root_owner=$(id -u):$(id -g) /dev/sdX1
+
+For exFAT, use sudo mkfs.exfat -L backup /dev/sdX1 instead.
 EOF
         return 1
     fi
@@ -631,6 +633,20 @@ EOF
 
     local subdir="case-os-backup/$HOST_SHORT"
     local repo="$mountpoint/$subdir"
+    if [[ ! -e $repo ]]; then
+        local writable_dir=$mountpoint
+        if [[ -e $mountpoint/case-os-backup ]]; then
+            writable_dir=$mountpoint/case-os-backup
+        fi
+        if [[ ! -w $writable_dir ]]; then
+            cleanup_setup
+            trap - EXIT
+            printf 'Cannot create %s: the drive root directory %s belongs to root.\n' "$repo" "$mountpoint" >&2
+            printf "Run: sudo chown \"\$USER\": %s\n" "$mountpoint" >&2
+            printf 'Then run case-os backup setup again.\n' >&2
+            return 1
+        fi
+    fi
     local password="" pw_cmd
     pw_cmd="secret-tool lookup service case-os-backup fs-uuid $uuid"
 

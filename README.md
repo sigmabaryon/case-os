@@ -155,7 +155,7 @@ the initramfs is built: IBM Plex Sans on this image.
 | `build_files/build.sh` | every package and service change | ours |
 | `theme/dark-modern-hc.toml`, `build_files/gen-theme.py`, `build_files/gen-wallpaper.sh` | single palette source of truth, stdlib theme generator (`--check` in `build.sh`), and ImageMagick wallpaper script | ours (palette shared with dotfiles) |
 | `build_files/keys.toml`, `build_files/gen-keys.py`, `build_files/mango-keys.conf` | single source of truth for keys; generates `mango-keys.conf`, `wlr-which-key/config.yaml`, and `keys.tsv` (`--check` in `build.sh`) | ours |
-| `system_files/usr/libexec/case-os/power-profile`, `system_files/usr/libexec/case-os/battery-limit-toggle`, `system_files/usr/libexec/case-os/selinux-alerts` | `power-profile` sets or prints the system D-Bus `org.freedesktop.UPower.PowerProfiles` active profile and notifies; `battery-limit-toggle` toggles `case-os battery-limit on\|off` and notifies its status; `selinux-alerts` prints setroubleshoot alerts or this boot's AVC denials | ours |
+| `system_files/usr/libexec/case-os/power-profile`, `system_files/usr/libexec/case-os/battery-limit-toggle`, `system_files/usr/libexec/case-os/selinux-alerts`, `system_files/usr/libexec/case-os/hold` | `power-profile` sets or prints the system D-Bus `org.freedesktop.UPower.PowerProfiles` active profile and notifies; `battery-limit-toggle` toggles `case-os battery-limit on\|off` and notifies its status; `selinux-alerts` prints setroubleshoot alerts or this boot's AVC denials; `hold` runs a command in a Ghostty popup and waits for Enter so its output stays readable | ours |
 | `build_files/gen-plymouth.py`, `system_files/usr/lib/bootc/kargs.d/10-case-os-splash.toml` | the Plymouth theme generator (run in the Containerfile's `plymouth-theme` stage; `--preview DIR` renders a review GIF/APNG and the prompt) and the kernel arguments that turn the splash on | ours |
 | `system_files/usr/libexec/case-os/stream-output` | creates `HEADLESS-1` and fits it to the client's resolution and refresh rate for Sunshine | ours (after Bazzite's `sunshine-start-vmon`) |
 | `system_files/usr/libexec/case-os/zen-prefs`, `system_files/usr/libexec/case-os/brotab-mediator`, `system_files/usr/libexec/case-os/user-setup.d/40-zen-prefs`, `system_files/usr/libexec/case-os/user-setup.d/41-brotab-mediator`, `system_files/usr/share/case-os/flatpak/overrides/app.zen_browser.zen`, `system_files/usr/lib/tmpfiles.d/case-os-flatpak-overrides.conf` | pins the image's Zen prefs in the profile's `user.js` at login, vendors brotab's mediator into Zen's sandbox, and links Zen's Flatpak override into `/var/lib/flatpak/overrides` at boot | ours |
@@ -566,7 +566,16 @@ case-os machines have no WWAN modem: the unit is disabled and its
 ## Backup
 
 `case-os backup setup` configures restic to back up the home directory to a USB drive. Before it
-runs, the drive needs a filesystem (ext4 or exFAT) with a label; `setup` never formats anything. It
+runs, the drive needs a filesystem (ext4 or exFAT) with a label; `setup` never formats anything.
+To prepare an empty drive (this ERASES the drive; check the device name first with `lsblk`):
+
+```sh
+printf 'label: gpt\ntype=linux\n' | sudo sfdisk /dev/sdX
+sudo mkfs.ext4 -L backup -E root_owner=$(id -u):$(id -g) /dev/sdX1
+```
+
+For exFAT use `sudo mkfs.exfat -L backup /dev/sdX1` instead. If the drive's top folder belongs to
+root, `setup` stops and prints the `sudo chown "$USER": <mount>` command to run first. It
 lists removable USB filesystems, mounts the chosen drive with `udisksctl`, generates a repository
 password (or asks for the existing repository's password), initialises the repository at
 `<mount>/case-os-backup/<hostname>`, saves the password in the Secret Service (oo7-daemon) as the
@@ -757,7 +766,7 @@ vm/vm start vnc   # or headless, viewed at vnc://127.0.0.1:5901
 ```
 
 `VM_RES=3840x2160 vm/vm start vnc` gives the guest a 4K preferred mode, for checking HiDPI screens such as the greeter.
-`vm/vm usb-plug [SIZE]` attaches a raw, sparse USB stick (default 4G) from `.build/vm/usb.img` to the running VM and `vm/vm usb-unplug` removes it. The stick is unformatted on first use, so format it in the guest with `sudo mkfs.ext4 -L backup /dev/sdX` (check the device name with `lsblk`) to test backups.
+`vm/vm usb-plug [SIZE]` attaches a raw, sparse USB stick (default 4G) from `.build/vm/usb.img` to the running VM and `vm/vm usb-unplug` removes it. The stick is unformatted on first use, so format it in the guest with `printf 'label: gpt\ntype=linux\n' | sudo sfdisk /dev/sdX` then `sudo mkfs.ext4 -L backup -E root_owner=$(id -u):$(id -g) /dev/sdX1` (or `sudo mkfs.exfat -L backup /dev/sdX1`; check the device name with `lsblk`) to test backups.
 
 `VM_NVME=1 vm/vm start` creates `.build/vm/nvme.qcow2` (1 GiB) if missing and attaches it as
 `/dev/nvme0` (QEMU serial `case-os-vm-nvme`) in the run phase only, for testing smartd. To

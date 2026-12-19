@@ -1,0 +1,11 @@
+#!/bin/sh
+# Run a one-shot command in a Ghostty popup and wait for Enter so its output can be read.
+"$@"
+status=$?
+printf '\nPress Enter to close'
+if [ "$status" -ne 0 ]; then
+    printf ' (exit %d)' "$status"
+fi
+printf ' '
+read -r _ || true
+exit "$status"

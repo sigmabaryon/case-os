@@ -724,7 +724,7 @@ desc = "Maintenance"
   [[leader.submenu]]
   key = "d"
   desc = "Doctor"
-  cmd = "ghostty --class=org.case_os.popup --title=Doctor --wait-after-command=true -e case-os doctor"
+  cmd = "ghostty --class=org.case_os.popup --title=Doctor -e /usr/libexec/case-os/hold case-os doctor"
 
   [[leader.submenu]]
   key = "u"
@@ -732,12 +732,12 @@ desc = "Maintenance"
     [[leader.submenu.submenu]]
     key = "n"
     desc = "Update now"
-    cmd = "ghostty --class=org.case_os.popup --title=Update --wait-after-command=true -e case-os update"
+    cmd = "ghostty --class=org.case_os.popup --title=Update -e /usr/libexec/case-os/hold case-os update"
 
     [[leader.submenu.submenu]]
     key = "s"
     desc = "Update status"
-    cmd = "ghostty --class=org.case_os.popup --title=Update --wait-after-command=true -e case-os update --status"
+    cmd = "ghostty --class=org.case_os.popup --title=Update -e /usr/libexec/case-os/hold case-os update --status"
 
   [[leader.submenu]]
   key = "b"
@@ -750,7 +750,7 @@ desc = "Maintenance"
     [[leader.submenu.submenu]]
     key = "s"
     desc = "Backup status"
-    cmd = "ghostty --class=org.case_os.popup --title=Backup --wait-after-command=true -e case-os backup status"
+    cmd = "ghostty --class=org.case_os.popup --title=Backup -e /usr/libexec/case-os/hold case-os backup status"
 
     [[leader.submenu.submenu]]
     key = "b"
@@ -760,12 +760,12 @@ desc = "Maintenance"
     [[leader.submenu.submenu]]
     key = "S"
     desc = "Set up backup"
-    cmd = "ghostty --class=org.case_os.popup --title=Backup --wait-after-command=true -e case-os backup setup"
+    cmd = "ghostty --class=org.case_os.popup --title=Backup -e /usr/libexec/case-os/hold case-os backup setup"
 
   [[leader.submenu]]
   key = "e"
   desc = "SELinux alerts"
-  cmd = "ghostty --class=org.case_os.popup --title=SELinux --wait-after-command=true -e /usr/libexec/case-os/selinux-report"
+  cmd = "ghostty --class=org.case_os.popup --title=SELinux -e /usr/libexec/case-os/hold /usr/libexec/case-os/selinux-report"
 
   [[leader.submenu]]
   key = "r"
