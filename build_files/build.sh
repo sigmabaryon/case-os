@@ -15,11 +15,11 @@ dnf5 remove -y sway sway-config-fedora sway-systemd grimshot sddm sddm-wayland-s
 # gtklock replaces swaylock.
 dnf5 remove -y firefox firefox-langpacks dunst rofi rofi-themes pavucontrol blueman swaylock
 
-### Default command-line tools. bat, btop, eza, fd-find, fzf, gh, jq, lazygit, ripgrep and zoxide
-# from Fedora, plus starship and yazi from Containerfile stages, ship in the image, so they update
-# with it. The dotfiles turn the same tools off in mise on case-os and bring their configs; agent
-# CLIs, language toolchains and language servers stay in mise. git-delta is not added because the
-# dotfiles do not use it.
+### Default command-line tools. bat, btop, duf, eza, fd-find, fzf, gh, jq, lazygit, ripgrep and
+# zoxide from Fedora, plus starship and yazi from Containerfile stages, ship in the image, so they
+# update with it. The dotfiles turn the same tools off in mise on case-os and bring their configs;
+# agent CLIs, language toolchains and language servers stay in mise. git-delta is not added because
+# the dotfiles do not use it.
 dnf5 install -y --setopt=install_weak_deps=False \
     mango \
     greetd greetd-selinux \
@@ -29,7 +29,7 @@ dnf5 install -y --setopt=install_weak_deps=False \
     cliphist \
     ddcutil \
     file ffmpeg-free 7zip jq poppler-utils fd-find ripgrep fzf zoxide ImageMagick wl-clipboard \
-    bat btop eza gh lazygit \
+    bat btop duf eza gh lazygit \
     ibm-plex-sans-fonts ibm-plex-serif-fonts ibm-plex-mono-fonts \
     chezmoi \
     tailscale \
@@ -161,6 +161,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent \
     /usr/libexec/case-os/brightness /usr/libexec/case-os/display \
     /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight \
+    /usr/libexec/case-os/ghostty-config-migrate \
     /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css
@@ -194,9 +195,12 @@ for f in /usr/share/backgrounds/case-os/default.png /etc/xdg/swaync/style-upstre
          /usr/share/icons/Adwaita/symbolic/status/source-volume-high-symbolic.svg \
          /usr/lib/firewalld/zones/tailscale.xml /usr/lib/firewalld/services/sunshine.xml \
          /usr/share/case-os/sunshine/sunshine.conf /usr/share/case-os/sunshine/apps.json \
-         /usr/share/vicinae/themes/dark-modern-hc.toml /usr/share/case-os/vicinae/settings.json /usr/share/case-os/vicinae/case-os.jsonc /usr/bin/node; do
+         /usr/share/vicinae/themes/dark-modern-hc.toml /usr/share/case-os/vicinae/settings.json /usr/share/case-os/vicinae/case-os.jsonc /usr/bin/node \
+         /usr/share/case-os/ghostty/config /usr/share/case-os/ghostty/stub.ghostty /etc/skel/.config/ghostty/config.ghostty /usr/libexec/case-os/ghostty-config-migrate; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
+cmp -s /etc/skel/.config/ghostty/config.ghostty /usr/share/case-os/ghostty/stub.ghostty || { echo "ghostty stub differs from /etc/skel" >&2; exit 1; }
+ghostty +validate-config --config-file=/usr/share/case-os/ghostty/config
 # The tailscale0 zone and the Sunshine service (system_files/usr/lib/firewalld) must load.
 firewall-offline-cmd --check-config
 [[ $(firewall-offline-cmd --get-zone-of-interface=tailscale0) == tailscale ]] || { echo "firewalld: tailscale0 is not in the tailscale zone" >&2; exit 1; }
@@ -290,6 +294,9 @@ systemctl --global enable swaync.service
 # way. MangoWC imports MANGO_INSTANCE_SIGNATURE into the user manager before it starts its session
 # target, which is how Vicinae finds MangoWC's IPC socket for window switching.
 systemctl --global enable vicinae.service
+# Seed or migrate ~/.config/ghostty/config.ghostty so image updates to /usr/share/case-os/ghostty/config
+# reach existing accounts (leaves edited files untouched).
+systemctl --global enable case-os-ghostty-config.service
 # grub2-tools' user timer marks the boot successful in /boot/grub2/grubenv two minutes into each
 # session. /boot is read-only on an image-based system, so it can only fail, every session.
 systemctl --global mask grub-boot-success.timer

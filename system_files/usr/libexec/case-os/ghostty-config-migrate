@@ -1,0 +1,30 @@
+#!/bin/bash
+# Seed ~/.config/ghostty/config.ghostty, or migrate an unedited copy from the old /etc/skel,
+# to the stub that includes /usr/share/case-os/ghostty/config and ?local.conf.
+# Leaves any file the user has edited completely untouched.
+set -euo pipefail
+
+cfg_dir="${XDG_CONFIG_HOME:-$HOME/.config}/ghostty"
+target="$cfg_dir/config.ghostty"
+legacy="$cfg_dir/config"
+stub="/usr/share/case-os/ghostty/stub.ghostty"
+
+# Exact SHA-256 of the only pre-migration /etc/skel/.config/ghostty/config.ghostty ever shipped
+# (commit 9806301). Any other hash means the user edited the file or already migrated.
+old_skel_sha256="3d0e8937b0bcf8702f33d7d656bcdd57c191eed82888e2218f629e9a81ba25d3"
+
+if [[ ! -e $target ]]; then
+    # Respect a user who manages Ghostty through the legacy `config` filename.
+    [[ ! -e $legacy ]] || exit 0
+    install -D -m 0644 "$stub" "$target"
+    exit 0
+fi
+
+# Never overwrite symlinks (e.g. a user managing Ghostty via dotfiles) or edited files.
+[[ -f $target && ! -L $target ]] || exit 0
+current_sha256=$(sha256sum "$target" | awk '{print $1}')
+if [[ $current_sha256 == "$old_skel_sha256" ]]; then
+    tmp=$(mktemp "$cfg_dir/.config.ghostty.XXXXXX")
+    install -m 0644 "$stub" "$tmp"
+    mv -f "$tmp" "$target"
+fi

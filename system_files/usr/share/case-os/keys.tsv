@@ -17,6 +17,7 @@ $mod+Tab	Focus last-used tag	Focus
 $mod+Shift+Tab	Focus last window	Focus
 $mod+u	Focus urgent window	Focus
 $mod+s	Toggle scratchpad terminal	Apps
+$mod+Shift+s	Toggle quick terminal dropdown	Apps
 $mod+r	Enter resize mode	Layout
 $mod+b	Toggle status bar	Layout
 $mod+g	Toggle window gaps	Layout

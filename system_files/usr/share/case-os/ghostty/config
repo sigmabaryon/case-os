@@ -1,0 +1,42 @@
+# case-os Ghostty defaults. Included by ~/.config/ghostty/config.ghostty so every bootc upgrade
+# reaches existing accounts. Put per-user overrides in ~/.config/ghostty/local.conf (loaded
+# after this file).
+
+# Look and font (theme is generated into /usr/share/ghostty/themes by build_files/gen-theme.py).
+theme = Dark Modern HC
+font-family = "BlexMono Nerd Font"
+font-size = 11
+window-padding-x = 8
+window-padding-y = 6
+window-padding-balance = true
+window-decoration = none
+resize-overlay = never
+
+# Keyboard-driven tiling ergonomics (MangoWC tiles, herdr manages panes).
+gtk-single-instance = true
+mouse-hide-while-typing = true
+confirm-close-surface = false
+
+# Clipboard (OSC 52 write allowed for remote yank; read still prompts).
+# copy-on-select stays at Linux's default `primary` so selecting text never pollutes cliphist
+# or Vicinae's system clipboard history.
+clipboard-write = allow
+clipboard-read = ask
+
+# Shell integration (bash). ssh-env + ssh-terminfo handle remote hosts without xterm-ghostty;
+# sudo stays off because Fedora installs /usr/share/terminfo/x/xterm-ghostty system-wide.
+shell-integration-features = cursor,title,ssh-env,ssh-terminfo
+
+# Notify when a command taking >15s finishes in an unfocused terminal; bell triggers MangoWC's
+# urgent hint (jump to it with $mod+u) and notify sends a swaync desktop notification.
+notify-on-command-finish = unfocused
+notify-on-command-finish-action = bell,notify
+notify-on-command-finish-after = 15s
+
+# Layer-shell quick-terminal dropdown (toggled with $mod+Shift+s via `ghostty +toggle-quick-terminal`).
+quick-terminal-position = top
+quick-terminal-size = 45%,85%
+quick-terminal-screen = mouse
+quick-terminal-autohide = false
+gtk-quick-terminal-layer = top
+quick-terminal-keyboard-interactivity = on-demand

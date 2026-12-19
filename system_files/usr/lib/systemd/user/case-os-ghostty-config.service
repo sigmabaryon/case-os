@@ -1,0 +1,13 @@
+# Seed or migrate ~/.config/ghostty/config.ghostty so image updates to
+# /usr/share/case-os/ghostty/config reach existing accounts. Leaves edited files alone.
+[Unit]
+Description=Seed or migrate Ghostty config to case-os image defaults
+ConditionUser=!@system
+Before=graphical-session-pre.target app-com.mitchellh.ghostty.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/case-os/ghostty-config-migrate
+
+[Install]
+WantedBy=default.target

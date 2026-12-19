@@ -226,6 +226,13 @@ desc = "Toggle scratchpad terminal"
 group = "Apps"
 
 [[default]]
+mods = "$mod+SHIFT"
+key = "s"
+action = "spawn,ghostty +toggle-quick-terminal"
+desc = "Toggle quick terminal dropdown"
+group = "Apps"
+
+[[default]]
 mods = "$mod"
 key = "r"
 action = "setkeymode,resize"
