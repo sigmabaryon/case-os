@@ -262,6 +262,26 @@ cmp -s /etc/skel/.config/ghostty/config.ghostty /usr/share/case-os/ghostty/stub.
 ghostty +validate-config --config-file=/usr/share/case-os/ghostty/config
 # The default starship prompt must parse; print-config also expands every module.
 STARSHIP_CONFIG=/usr/share/case-os/starship.toml starship print-config >/dev/null
+# The shell's init cache (zz-case-os-shell.sh) keys /usr binaries on this stamp, because
+# ostree gives every /usr file mtime 0. Add any /usr binary the cache is used for to the list.
+sha256sum /usr/bin/starship /usr/bin/zoxide /usr/bin/fzf | sha256sum | cut -c1-16 > /usr/share/case-os/shell-init.stamp
+[[ -e /usr/share/case-os/shell-init.stamp ]] || { echo "missing: /usr/share/case-os/shell-init.stamp" >&2; exit 1; }
+# A fresh account's interactive bash gets yazi's y, zoxide's z, history sharing and size, and a
+# cached starship init whose header ends in the stamp.
+shell_home=$(mktemp -d)
+env -i HOME="$shell_home" PATH=/usr/bin:/usr/sbin TERM=xterm \
+    bash -i -c '. /etc/profile.d/zz-case-os-shell.sh
+        [[ $(type -t y) == function && $(type -t z) == function &&
+           $PROMPT_COMMAND == *"history -a"* && $HISTSIZE == 100000 ]]' \
+    </dev/null ||
+    { echo "interactive shell: missing y, z, history -a or HISTSIZE in a fresh home" >&2; exit 1; }
+read -r stamp < /usr/share/case-os/shell-init.stamp
+[[ -s "$shell_home/.cache/case-os/bash/starship.sh" ]] ||
+    { echo "interactive shell: starship init was not cached" >&2; exit 1; }
+read -r cache_header < "$shell_home/.cache/case-os/bash/starship.sh"
+[[ $cache_header == *"$stamp" ]] ||
+    { echo "interactive shell: starship cache header has no stamp: $cache_header" >&2; exit 1; }
+rm -rf "$shell_home"
 # The tailscale0 zone and the Sunshine service (system_files/usr/lib/firewalld) must load.
 firewall-offline-cmd --check-config
 [[ $(firewall-offline-cmd --get-zone-of-interface=tailscale0) == tailscale ]] || { echo "firewalld: tailscale0 is not in the tailscale zone" >&2; exit 1; }
