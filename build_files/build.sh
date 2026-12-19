@@ -11,6 +11,12 @@ set -ouex pipefail
 mkdir -p /etc/dnf/libdnf5.conf.d
 printf '[main]\nminrate=200k\ntimeout=20\nmax_parallel_downloads=10\n' > /etc/dnf/libdnf5.conf.d/90-case-os-mirrors.conf
 
+# The Containerfile keeps /var/cache in a cache mount across local builds, so repository metadata
+# can outlive a package it lists: an update replaced runc-1.5.3 with 1.6.0 while cached metadata
+# still named 1.5.3, and every mirror answered 404. --refresh re-checks each repository's repomd
+# and downloads metadata only where it changed.
+dnf5 makecache --refresh
+
 ### Compositor and login screen
 # MangoWC replaces sway. sddm goes with it: on this base its greeter runs inside sway
 # (sddm-wayland-sway), so it cannot outlive sway. greetd + gtkgreet is the login screen instead.
