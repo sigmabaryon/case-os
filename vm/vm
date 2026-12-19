@@ -65,5 +65,5 @@ usb-plug)   [[ -e $state/usb.img ]] || truncate -s "${2:-4G}" "$state/usb.img"
                 'drive_add 0 if=none,id=usbstick,format=raw,file=/state/usb.img' \
                 'device_add usb-storage,drive=usbstick,id=usbstick,removable=on' | monitor ;;
 usb-unplug) printf '%s\n' 'device_del usbstick' 'drive_del usbstick' | monitor ;;
-*)          sed -n '2,16p' "$0"; exit 2 ;;
+*)          sed -n '2,17p' "$0"; exit 2 ;;
 esac
