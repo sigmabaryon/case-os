@@ -1664,6 +1664,216 @@ chord = "Ctrl+U"
 desc = "Page source"
 source = "Firefox 162.0.1 browser/base/content/browser-sets.inc.xhtml with browser/locales/en-US/browser/browserSets.ftl (GNOME build); Ctrl+Tab and Ctrl+Page Up/Down from toolkit/modules/ShortcutUtils.sys.mjs"
 
+# source: mpv 0.41.0's built-in bindings (`etc/input.conf` compiled into the binary, read from `--no-config` input-bindings) and uosc 5.13.0 commands in the shipped /etc/mpv/input.conf (the build re-checks them with --verify-mpv)
+[apps.mpv]
+name = "mpv"
+source = "mpv 0.41.0's built-in bindings (`etc/input.conf` compiled into the binary) and uosc 5.13.0"
+
+[[apps.mpv.defaults]]
+chord = "SPACE"
+action = "cycle pause"
+desc = "Play or pause"
+
+[[apps.mpv.defaults]]
+chord = "p"
+action = "cycle pause"
+desc = "Play or pause"
+
+[[apps.mpv.defaults]]
+chord = "f"
+action = "cycle fullscreen"
+desc = "Toggle fullscreen"
+
+[[apps.mpv.defaults]]
+chord = "ESC"
+action = "set fullscreen no"
+desc = "Leave fullscreen"
+
+[[apps.mpv.defaults]]
+chord = "q"
+action = "quit"
+desc = "Quit"
+
+[[apps.mpv.defaults]]
+chord = "Q"
+action = "quit-watch-later"
+desc = "Quit and remember the position"
+
+[[apps.mpv.defaults]]
+chord = "LEFT"
+action = "seek -5"
+desc = "Seek back 5 seconds"
+
+[[apps.mpv.defaults]]
+chord = "RIGHT"
+action = "seek  5"
+desc = "Seek forward 5 seconds"
+
+[[apps.mpv.defaults]]
+chord = "UP"
+action = "seek  60"
+desc = "Seek forward 1 minute"
+
+[[apps.mpv.defaults]]
+chord = "DOWN"
+action = "seek -60"
+desc = "Seek back 1 minute"
+
+[[apps.mpv.defaults]]
+chord = "Shift+LEFT"
+action = "no-osd seek -1 exact"
+desc = "Seek back 1 second exactly"
+
+[[apps.mpv.defaults]]
+chord = "Shift+RIGHT"
+action = "no-osd seek  1 exact"
+desc = "Seek forward 1 second exactly"
+
+[[apps.mpv.defaults]]
+chord = "9"
+action = "add volume -2"
+desc = "Volume down"
+
+[[apps.mpv.defaults]]
+chord = "0"
+action = "add volume 2"
+desc = "Volume up"
+
+[[apps.mpv.defaults]]
+chord = "m"
+action = "cycle mute"
+desc = "Mute or unmute"
+
+[[apps.mpv.defaults]]
+chord = "["
+action = "multiply speed 1/1.1"
+desc = "Decrease playback speed"
+
+[[apps.mpv.defaults]]
+chord = "]"
+action = "multiply speed 1.1"
+desc = "Increase playback speed"
+
+[[apps.mpv.defaults]]
+chord = "BS"
+action = "set speed 1.0"
+desc = "Reset playback speed"
+
+[[apps.mpv.defaults]]
+chord = ","
+action = "frame-back-step"
+desc = "Step back one frame"
+
+[[apps.mpv.defaults]]
+chord = "."
+action = "frame-step"
+desc = "Step forward one frame"
+
+[[apps.mpv.defaults]]
+chord = "j"
+action = "cycle sub"
+desc = "Next subtitle track"
+
+[[apps.mpv.defaults]]
+chord = "SHARP"
+action = "cycle audio"
+desc = "Next audio track"
+
+[[apps.mpv.defaults]]
+chord = "v"
+action = "cycle sub-visibility"
+desc = "Toggle subtitles"
+
+[[apps.mpv.defaults]]
+chord = "s"
+action = "screenshot"
+desc = "Screenshot"
+
+[[apps.mpv.defaults]]
+chord = "l"
+action = "ab-loop"
+desc = "Set or clear the A-B loop"
+
+[[apps.mpv.defaults]]
+chord = "L"
+action = 'cycle-values loop-file "inf" "no"'
+desc = "Loop the file"
+
+[[apps.mpv.defaults]]
+chord = "i"
+action = "script-binding stats/display-stats"
+desc = "Show playback statistics"
+
+[[apps.mpv.defaults]]
+chord = "`"
+action = "script-binding commands/open"
+desc = "Open the console"
+
+[[apps.mpv.defaults]]
+chord = ">"
+action = "playlist-next"
+desc = "Next file in the playlist"
+
+[[apps.mpv.defaults]]
+chord = "<"
+action = "playlist-prev"
+desc = "Previous file in the playlist"
+
+[[apps.mpv.defaults]]
+chord = "Ctrl+h"
+action = 'cycle-values hwdec "no" "auto"'
+desc = "Toggle hardware decoding"
+
+[[apps.mpv.defaults]]
+chord = "MBTN_RIGHT"
+action = "script-binding uosc/menu"
+desc = "uosc menu"
+
+[[apps.mpv.defaults]]
+chord = "MENU"
+action = "script-binding uosc/menu"
+desc = "uosc menu"
+
+[[apps.mpv.defaults]]
+chord = "TAB"
+action = "script-binding uosc/toggle-ui"
+desc = "Show or hide the uosc UI"
+
+[[apps.mpv.defaults]]
+chord = "Alt+m"
+action = "script-binding uosc/menu"
+desc = "uosc menu"
+
+[[apps.mpv.defaults]]
+chord = "Alt+t"
+action = "script-binding uosc/subtitles"
+desc = "Subtitles menu (uosc)"
+
+[[apps.mpv.defaults]]
+chord = "Alt+a"
+action = "script-binding uosc/audio"
+desc = "Audio tracks menu (uosc)"
+
+[[apps.mpv.defaults]]
+chord = "Alt+p"
+action = "script-binding uosc/items"
+desc = "Playlist menu (uosc)"
+
+[[apps.mpv.defaults]]
+chord = "Alt+c"
+action = "script-binding uosc/chapters"
+desc = "Chapters menu (uosc)"
+
+[[apps.mpv.defaults]]
+chord = "Alt+o"
+action = "script-binding uosc/open-file"
+desc = "Open file menu (uosc)"
+
+[[apps.mpv.defaults]]
+chord = "Alt+i"
+action = "script-binding uosc/keybinds"
+desc = "Key bindings menu (uosc)"
+
 # source: Vicinae 0.31.2 `extra/config.jsonc` (keybinds) and `src/server/src/services/keybinding/keybinding-service.hpp` (the "default" scheme is vim-style on Linux)
 [apps.vicinae]
 name = "Vicinae"

@@ -154,7 +154,9 @@ the initramfs is built: IBM Plex Sans on this image.
 | `Containerfile`, `Justfile`, `.github/workflows/`, `disk_config/disk.toml`, `image-template.env` | build, sign, and disk-image scaffolding | Universal Blue `image-template`, commit `43906e4` |
 | `build_files/build.sh` | every package and service change | ours |
 | `theme/dark-modern-hc.toml`, `build_files/gen-theme.py`, `build_files/gen-wallpaper.sh` | single palette source of truth, stdlib theme generator (`--check` in `build.sh`), and ImageMagick wallpaper script | ours (palette shared with dotfiles) |
-| `build_files/keys.toml`, `build_files/gen-keys.py`, `build_files/mango-keys.conf` | single source of truth for keys and the curated app defaults under `In app › …`; generates `mango-keys.conf`, `wlr-which-key/config.yaml`, and `keys.tsv` (app keys come from the shipped Ghostty, Zed, herdr and yazi configs where they exist; `--check` and `--verify-ghostty` in `build.sh`) | ours |
+| `build_files/keys.toml`, `build_files/gen-keys.py`, `build_files/mango-keys.conf` | single source of truth for keys and the curated app defaults under `In app › …`; generates `mango-keys.conf`, `wlr-which-key/config.yaml`, and `keys.tsv` (app keys come from the shipped Ghostty, Zed, herdr, yazi and mpv configs where they exist; `--check`, `--verify-ghostty` and `--verify-mpv` in `build.sh`) | ours |
+| `system_files/etc/mpv/` | mpv's system defaults: `mpv.conf`, `input.conf`, `script-opts/uosc.conf`; `/etc/mpv/scripts/uosc` and `/etc/mpv/fonts` are linked to the uosc stage at build time | ours |
+| uosc 5.13.0 (Containerfile `uosc-fetch` stage) | `/usr/share/case-os/mpv/uosc/`: scripts and fonts, `ziggy-linux` kept, the "Update uosc" menu entry patched out (LGPL-2.1, `LICENSE.LGPL` kept) | tomasklaen/uosc 5.13.0 |
 | `system_files/usr/libexec/case-os/power-profile`, `system_files/usr/libexec/case-os/battery-limit-toggle`, `system_files/usr/libexec/case-os/selinux-report`, `system_files/usr/libexec/case-os/hold` | `power-profile` sets or prints the system D-Bus `org.freedesktop.UPower.PowerProfiles` active profile and notifies; `battery-limit-toggle` checks `case-os battery-limit available`, toggles it with `case-os battery-limit toggle`, notifies the result and signals Waybar (`RTMIN+10`); `selinux-report` prints the latest 200 setroubleshoot alerts or this boot's AVC denials; `hold` runs a command in a Ghostty popup and waits for Enter so its output stays readable | ours |
 | `build_files/gen-plymouth.py`, `system_files/usr/lib/bootc/kargs.d/10-case-os-splash.toml` | the Plymouth theme generator (run in the Containerfile's `plymouth-theme` stage; `--preview DIR` renders a review GIF/APNG and the prompt) and the kernel arguments that turn the splash on | ours |
 | `system_files/usr/libexec/case-os/stream-output` | creates `HEADLESS-1` and fits it to the client's resolution and refresh rate for Sunshine | ours (after Bazzite's `sunshine-start-vmon`) |
@@ -213,7 +215,7 @@ Animations stay on but short, so motion shows where a window went without making
 | `Super+v`, `Print`, `Super+Print`, `Super+Ctrl+Print`, `Super+Shift+Print`, `Super+Shift+c` | clipboard history, region screenshot to clipboard, region/window/full-screen to swappy, colour picker |
 | `Super+Escape` | lock |
 | `Super+d` | leader popup (`wlr-which-key`) |
-| `Super+/` | searchable list of every binding, including the keys inside Ghostty, Zed, herdr, yazi, Zen and Vicinae under `In app › …` (generated from `keys.toml` and the shipped app configs where they exist; Enter runs the choice, while Enter on an app row only closes the picker) |
+| `Super+/` | searchable list of every binding, including the keys inside Ghostty, Zed, herdr, yazi, Zen, mpv and Vicinae under `In app › …` (generated from `keys.toml` and the shipped app configs where they exist; Enter runs the choice, while Enter on an app row only closes the picker) |
 
 `Super+x` opens the notification centre. The bar's icons are clickable: Bluetooth, network and
 volume open their tool, the bell toggles the notification centre (right click: do not disturb),
@@ -236,7 +238,7 @@ the right, opens the power menu.
 | `?` | searchable list of every binding |
 
 `?` inside the leader and `Super+/` both open the searchable list of every direct and leader binding
-generated from `build_files/keys.toml`, plus the keys inside Ghostty, Zed, herdr, yazi, Zen and
+generated from `build_files/keys.toml`, plus the keys inside Ghostty, Zed, herdr, yazi, Zen, mpv and
 Vicinae under `In app › …`, generated from the shipped configs where they exist and curated in
 `keys.toml` otherwise (`keys-picker` reading `/usr/share/case-os/keys.tsv`). Type to filter by
 group, chord or description; `Enter` runs the chosen binding, spawning its command or sending its
@@ -386,6 +388,64 @@ another app lands in Little Zen. To save annotations use pdf.js's Save button (C
 while an annotation tool had focus), which opens the Save As dialog on the same file name and
 overwrites the original after confirming. Local files never go through the link chooser: `open-url`
 hands a `file:` URL straight to Zen.
+
+## Media player
+
+Fedora's `mpv` 0.41.0 plays video and audio. `yazi`'s default `play` opener is `xdg-open`, which
+reads `/etc/xdg/mimeapps.list`; that file makes `mpv.desktop` the default for every `video/*` and
+`audio/*` MIME type in Fedora mpv 0.41.0's `MimeType=` list, while images stay on `imv`, which the
+base image ships.
+
+It is the RPM, not Flathub's `io.mpv.Mpv`: the Flatpak keeps its config in
+`~/.var/app/io.mpv.Mpv/config/mpv`, so a system `/etc/mpv` (uosc, `mpv.conf`, `input.conf`) is
+invisible to it and every account would need a seeding step. The RPM reads `/etc/mpv` for every
+account with no per-user action, and links RPM Fusion's `ffmpeg-libs` (the full codecs already in
+the image for Sunshine and yazi previews) rather than Fedora's `ffmpeg-free`. The codec table is
+equal to the Flatpak's only because the image already carries RPM Fusion's FFmpeg; the probe
+compared decoders and files in a container of this image with the RPM installed after the swap.
+
+uosc 5.13.0 (LGPL-2.1, licence at `/usr/share/case-os/mpv/uosc/LICENSE.LGPL`) is the interface,
+from the Containerfile's `uosc-fetch` stage at `/usr/share/case-os/mpv/uosc/`. Only Linux's static
+`ziggy` helper is kept (the Darwin and Windows binaries are deleted). Its default menu's "Update
+uosc" entry is patched out at build time: uosc's updater runs `curl | bash` from upstream into
+`~/.config/mpv`, which would put a second uosc beside the image's and fight the image's updates.
+mpv loads scripts from every config directory, so a user who installs uosc into
+`~/.config/mpv` themselves gets two copies loaded.
+
+| File | Fedora's stock `ffmpeg-free` | case-os (RPM Fusion `ffmpeg-libs`) | Flathub `io.mpv.Mpv` |
+| --- | --- | --- | --- |
+| H.264/AAC `.mp4` | decoders: h264 via libopenh264, aac via libfdk_aac | decodes (h264, aac) | not tested yet |
+| HEVC/AAC `.mkv` | no HEVC decoder | decodes (hevc, aac) | not tested yet |
+| AV1/Opus `.mkv` | decoders: av1 via libdav1d/libaom, opus via libopus | decodes (libdav1d, opus) | not tested yet |
+| VP9/Opus `.webm` | decoders: vp9 via libvpx-vp9, opus via libopus | decodes (vp9, opus) | not tested yet |
+| AAC `.m4a` | decoder: aac via libfdk_aac | decodes (aac) | not tested yet |
+| Opus | decoder: opus via libopus | decodes (opus) | not tested yet |
+
+<!-- mpv-vm: filled after the VM run -->
+
+The files and which user file overrides which:
+
+- `/etc/mpv/mpv.conf` holds the image defaults: `osc=no`, `osd-bar=no` and `border=no` (uosc
+  replaces mpv's OSC and draws its own timeline, volume and window controls), `hwdec=auto-safe`,
+  `vo=gpu-next` and `keep-open=yes`. `save-position-on-quit` stays at mpv's default (off). A
+  user's `~/.config/mpv/mpv.conf` is read after this file and wins per option.
+- `/etc/mpv/input.conf` binds uosc's commands: `MBTN_RIGHT`, `MENU` and `Alt+m` open uosc's menu,
+  `TAB` shows or hides the UI, and `Alt+t`, `Alt+a`, `Alt+p`, `Alt+c`, `Alt+o` and `Alt+i` open
+  subtitles, audio, playlist, chapters, open-file and keybindings (`Alt+s` is mpv's own
+  screenshot-each-frame, so subtitles is `Alt+t`). No `#!` comments are in the file, so uosc
+  builds its default menu. A user's `~/.config/mpv/input.conf` replaces this file: mpv reads only
+  the highest-priority `input.conf`.
+- `/etc/mpv/script-opts/uosc.conf` carries only the colour overrides; every other option keeps
+  uosc's default. `foreground=9bdcf8` and `background_text=d3e6f5` are the wallpaper wordmark's
+  lower and upper halves, `match=45abe8` and `heatmap=45abe8` its hyphen, `background=101c27`,
+  `foreground_text=101c27` and `window_border=101c27` the wallpaper's navy, `curtain=0c141c` the
+  boot splash background, and `success=37a74a`/`error=ff5553` the palette's green and red. A
+  user's `~/.config/mpv/script-opts/uosc.conf` replaces this file.
+- `/usr/share/case-os/mpv/uosc/` is linked into `/etc/mpv/scripts/uosc` and `/etc/mpv/fonts`, the
+  system config directory mpv reads for every account.
+- The keys inside mpv and uosc are in `keys.tsv` under `In app › mpv` (curated built-in bindings
+  in `keys.toml`, the shipped `input.conf` bindings matched against them), searchable from
+  `Super+/`. `case-os doctor`'s Media section reports `mpv <version> with uosc <version>`.
 
 ## Bar
 
@@ -830,7 +890,8 @@ gh release view vX.Y.Z -R zed-industries/zed --json assets --jq '.assets[] | sel
 change the URL and the sha256 in the `zed-fetch` stage, rebuild; the build's `zed --version` check
 catches a wrong tag. Dependabot and Renovate cannot see a URL in a `RUN` line, so nothing bumps it
 automatically. The same procedure applies to the other pinned stages (starship, yazi, calinator,
-bluetui, wlr-which-key, lswt) with their own repos.
+bluetui, wlr-which-key, lswt, uosc — its zip and `LICENSE.LGPL` are separate SHA-256 checks) with
+their own repos.
 
 ## Installer ISO
 
@@ -958,7 +1019,7 @@ get-updates --json`; NVMe health from udisks2 over D-Bus (and `smartctl -H -j` a
 installed); disk space on `/sysroot`, `/var`, `/var/home`, `/boot` and `/boot/efi`; the TPM seal
 (Secure Boot, the `/etc/case-os/no-tpm-unlock` marker, `case-os-tpm-enroll.service` and root-only
 LUKS token inspection); CPU microcode; the app-update stamps for Flatpak, Homebrew and mise;
-portals; and the remote-host checks when `/etc/case-os/remote-host` exists.
+portals; mpv and uosc versions; and the remote-host checks when `/etc/case-os/remote-host` exists.
 
 Lines start `OK:`, `INFO:`, `WARN:` (a problem), `SKIP:` or `ERROR:` (a check could not run). A
 check that needs root prints `SKIP: ... (needs root: sudo case-os doctor)` and does not change the
@@ -994,7 +1055,7 @@ case-os tpm             # read-only LUKS + TPM seal state
 case-os battery-limit on|off|toggle|status  # battery charge limit at about 80% (off by default)
 case-os tailscale-operator  # let your user run tailscale without sudo (per tailscale account)
 case-os remote-host enable <user> | disable | status   # make this machine a Sunshine host (off by default)
-case-os doctor          # read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, apps, portals
+case-os doctor          # read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, apps, portals, media
 case-os webapp [list|fix|remove <name-or-id>]  # list, repair or remove Zen's taskbar-tab web apps
 ```
 `case-os-stage-updates.timer` stages updates daily with `bootc upgrade --quiet` without ever

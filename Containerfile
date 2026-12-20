@@ -68,6 +68,29 @@ RUN curl -fsSL -o /tmp/yazi.zip \
     && unzip -j /tmp/yazi.zip '*/yazi' '*/ya' -d /out \
     && chmod 0755 /out/yazi /out/ya
 
+# uosc 5.13.0 (not packaged in Fedora 45): pinned upstream release zip and LGPL-2.1 licence verified
+# by SHA-256. The zip carries Linux, Darwin and Windows ziggy helpers; only Linux's static binary
+# is kept. The default menu's "Update uosc" entry is patched out: uosc's updater runs `curl | bash`
+# from upstream into ~/.config/mpv, which would put a second copy beside this image's (mpv loads
+# scripts from every config directory) and fight the image's updates.
+FROM quay.io/fedora/fedora:45 AS uosc-fetch
+RUN mkdir -p /etc/dnf/libdnf5.conf.d && printf '[main]\nminrate=200k\ntimeout=20\nmax_parallel_downloads=10\n' > /etc/dnf/libdnf5.conf.d/90-case-os-mirrors.conf
+# Shared libdnf5 cache, as in yazi-fetch; no `dnf5 clean all` so it persists.
+RUN --mount=type=cache,id=case-os-dnf,dst=/var/cache/libdnf5,sharing=locked \
+    dnf5 install -y --setopt=install_weak_deps=False curl unzip
+RUN curl -fsSL -o /tmp/uosc.zip \
+        https://github.com/tomasklaen/uosc/releases/download/5.13.0/uosc.zip \
+    && echo "4be9da3289285300fa374496c3f1bfd7bb20ac08e890d25bd5a06b28eebe4882  /tmp/uosc.zip" | sha256sum -c - \
+    && curl -fsSL -o /tmp/LICENSE.LGPL \
+        https://raw.githubusercontent.com/tomasklaen/uosc/5.13.0/LICENSE.LGPL \
+    && echo "dc626520dcd53a22f727af3ee42c770e56c97a64fe3adb063799d8ab032fe551  /tmp/LICENSE.LGPL" | sha256sum -c - \
+    && mkdir -p /out/uosc && unzip -q /tmp/uosc.zip -d /out/uosc \
+    && cp /tmp/LICENSE.LGPL /out/uosc/LICENSE.LGPL \
+    && rm -f /out/uosc/scripts/uosc/bin/ziggy-darwin /out/uosc/scripts/uosc/bin/ziggy-windows.exe \
+    && chmod 0755 /out/uosc/scripts/uosc/bin/ziggy-linux \
+    && sed -i -e "/{title = t('Update uosc'), value = 'script-binding uosc\/update'},/d" /out/uosc/scripts/uosc/main.lua \
+    && { grep -qF "uosc_version = '5.13.0'" /out/uosc/scripts/uosc/main.lua && ! grep -qF "{title = t('Update uosc'), value = 'script-binding uosc/update'}," /out/uosc/scripts/uosc/main.lua || { echo 'uosc: the Update uosc menu patch did not apply or the version changed' >&2; exit 1; }; }
+
 # Zed 1.33.0: pinned upstream release tarball, not the Flathub build because its sandbox hides the
 # per-user mise language servers on PATH; /usr is read-only, so its self-updater is off (auto_update
 # false in the seeded settings, batch 4.2).
@@ -166,6 +189,7 @@ COPY --from=calinator-fetch /out/calinator /usr/bin/calinator
 COPY --from=calinator-fetch /out/calinator.svg /usr/share/icons/hicolor/scalable/apps/calinator.svg
 COPY --from=yazi-fetch /out/yazi /usr/bin/yazi
 COPY --from=yazi-fetch /out/ya /usr/bin/ya
+COPY --from=uosc-fetch /out/uosc/ /usr/share/case-os/mpv/uosc/
 COPY --from=zed-fetch /out/zed.app /usr/lib/zed.app
 COPY --from=gtklock-modules-builder /out/usr/lib64/gtklock/ /usr/lib64/gtklock/
 COPY --from=starship-fetch /starship /usr/bin/starship

@@ -3,6 +3,7 @@
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -358,6 +359,205 @@ class GenKeysTests(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             self.assertIn("gen-keys: ", result.stderr)
             self.assertIn("missing file", result.stderr)
+
+    def test_mpv_input_conf_parser(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "input.conf"
+            path.write_text(
+                "# header comment\n\n"
+                "MBTN_RIGHT script-binding uosc/menu\n"
+                "Alt+t     script-binding uosc/subtitles   # trailing comment\n"
+                'SPACE cycle pause\n',
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                GEN_KEYS.parse_mpv_input_conf(path),
+                [
+                    {
+                        "chord": "MBTN_RIGHT",
+                        "action": "script-binding uosc/menu",
+                        "line": 3,
+                    },
+                    {
+                        "chord": "Alt+t",
+                        "action": "script-binding uosc/subtitles",
+                        "line": 4,
+                    },
+                    {"chord": "SPACE", "action": "cycle pause", "line": 5},
+                ],
+            )
+            path.write_text(
+                "Alt+s script-binding uosc/subtitles #! Subtitles\n", encoding="utf-8"
+            )
+            with self.assertRaises(GEN_KEYS.GenKeysError) as caught:
+                GEN_KEYS.parse_mpv_input_conf(path)
+            self.assertIn("#!", caught.exception.reason)
+            self.assertIn("line 1", caught.exception.reason)
+
+    def test_mpv_merge_and_missing_desc(self):
+        defaults = [
+            {"chord": "SPACE", "action": "cycle pause", "desc": "Play or pause"},
+            {
+                "chord": "Alt+t",
+                "action": "script-binding uosc/subtitles",
+                "desc": "Subtitles menu (uosc)",
+            },
+        ]
+        shipped = [
+            {"chord": "Alt+t", "action": "script-binding uosc/subtitles", "line": 2}
+        ]
+        self.assertEqual(
+            GEN_KEYS.build_mpv_rows(defaults, shipped, Path("input.conf")),
+            [("SPACE", "Play or pause"), ("Alt+t", "Subtitles menu (uosc)")],
+        )
+        with self.assertRaises(GEN_KEYS.GenKeysError) as caught:
+            GEN_KEYS.build_mpv_rows(
+                defaults,
+                [{"chord": "Alt+t", "action": "script-binding uosc/audio", "line": 4}],
+                Path("input.conf"),
+            )
+        self.assertIn("line 4", caught.exception.reason)
+        with self.assertRaises(GEN_KEYS.GenKeysError) as caught:
+            GEN_KEYS.build_mpv_rows(
+                defaults,
+                [{"chord": "Alt+a", "action": "script-binding uosc/audio", "line": 7}],
+                Path("input.conf"),
+            )
+        self.assertIn("line 7", caught.exception.reason)
+
+        cfg = {
+            "apps": {
+                "mpv": {
+                    "name": "mpv",
+                    "source": "test",
+                    "defaults": [{"chord": "SPACE", "action": "cycle pause"}],
+                }
+            }
+        }
+        with self.assertRaises(GEN_KEYS.GenKeysError) as caught:
+            GEN_KEYS.get_app_table(cfg, "mpv", Path("keys.toml"))
+        self.assertIn("missing desc", caught.exception.reason)
+
+    def _run_verify_mpv(
+        self, tmp: Path, keys_toml: str, input_conf: str, bindings, main_lua: str
+    ):
+        root = tmp / "root"
+        (root / "build_files").mkdir(parents=True)
+        (root / "system_files" / "etc" / "mpv").mkdir(parents=True)
+        (root / "build_files" / "keys.toml").write_text(keys_toml, encoding="utf-8")
+        (root / "system_files" / "etc" / "mpv" / "input.conf").write_text(
+            input_conf, encoding="utf-8"
+        )
+        uosc_main = tmp / "main.lua"
+        uosc_main.write_text(main_lua, encoding="utf-8")
+        bindir = tmp / "bin"
+        bindir.mkdir()
+        fake_mpv = bindir / "mpv"
+        payload = json.dumps(bindings)
+        fake_mpv.write_text(
+            f"#!/bin/sh\ncat <<'JSON'\n{payload}\nJSON\n", encoding="utf-8"
+        )
+        fake_mpv.chmod(0o755)
+        env = os.environ.copy()
+        env["PATH"] = f"{bindir}:{env['PATH']}"
+        return subprocess.run(
+            [
+                sys.executable,
+                str(MODULE_PATH),
+                "--verify-mpv",
+                "--root",
+                str(root),
+                "--uosc-main",
+                str(uosc_main),
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            env=env,
+        )
+
+    def test_verify_mpv_against_fake_mpv(self):
+        keys_toml = """
+[apps.mpv]
+name = "mpv"
+source = "test"
+
+[[apps.mpv.defaults]]
+chord = "SPACE"
+action = "cycle pause"
+desc = "Play or pause"
+
+[[apps.mpv.defaults]]
+chord = "MBTN_RIGHT"
+action = "script-binding uosc/menu"
+desc = "uosc menu"
+"""
+        input_conf = "MBTN_RIGHT script-binding uosc/menu\n"
+        bindings = [
+            {"key": "SPACE", "cmd": "cycle pause", "section": "default"},
+            {"key": "MBTN_RIGHT", "cmd": "cycle pause", "section": "default"},
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run_verify_mpv(
+                Path(tmp),
+                keys_toml,
+                input_conf,
+                bindings,
+                "bind_command('menu', function() end)\n",
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run_verify_mpv(
+                Path(tmp),
+                keys_toml,
+                input_conf,
+                [{"key": "SPACE", "cmd": "quit", "section": "default"}],
+                "bind_command('menu', function() end)\n",
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(
+                "SPACE: expected cycle pause, got quit", result.stderr
+            )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run_verify_mpv(
+                Path(tmp), keys_toml, input_conf, [], "bind_command('menu', function() end)\n"
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("SPACE: expected cycle pause, got missing", result.stderr)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run_verify_mpv(
+                Path(tmp), keys_toml, input_conf, bindings, "local x = 1\n"
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("menu", result.stderr)
+
+        shadow_keys = keys_toml + """
+[[apps.mpv.defaults]]
+chord = "Alt+s"
+action = "script-binding uosc/subtitles"
+desc = "Subtitles menu (uosc)"
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            result = self._run_verify_mpv(
+                Path(tmp),
+                shadow_keys,
+                input_conf + "Alt+s script-binding uosc/subtitles\n",
+                bindings
+                + [
+                    {
+                        "key": "Alt+s",
+                        "cmd": "screenshot each-frame",
+                        "section": "default",
+                    }
+                ],
+                "bind_command('menu', function() end)\n"
+                "bind_command('subtitles', function() end)\n",
+            )
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Alt+s shadows a built-in binding", result.stderr)
 
     @unittest.skipUnless(shutil.which("ghostty"), "ghostty not on PATH")
     def test_verify_ghostty_cli(self):

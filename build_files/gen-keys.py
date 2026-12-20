@@ -11,10 +11,12 @@ Needs only the Python 3.11+ standard library (tomllib).
 import argparse
 import html
 import json
+import os
 import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
@@ -27,6 +29,7 @@ APP_ORDER = (
     ("herdr", "herdr"),
     ("yazi", "yazi"),
     ("zen", "Zen"),
+    ("mpv", "mpv"),
     ("vicinae", "Vicinae"),
 )
 
@@ -35,6 +38,7 @@ SHIPPED_CONFIGS = {
     "zed": "system_files/usr/share/case-os/zed/keymap.json",
     "herdr": "system_files/usr/share/case-os/herdr/config.toml",
     "yazi": "system_files/usr/share/case-os/yazi/keymap.toml",
+    "mpv": "system_files/etc/mpv/input.conf",
 }
 
 
@@ -426,7 +430,7 @@ def get_app_table(cfg: dict, app_key: str, keys_file: Path):
         action = item.get("action")
         if action is not None and not isinstance(action, str):
             raise GenKeysError(keys_file, f"{where} has invalid action")
-        if app_key in ("ghostty", "herdr"):
+        if app_key in ("ghostty", "herdr", "mpv"):
             if action is None or action == "":
                 if app_key == "ghostty" and ".." in chord and action is None:
                     pass
@@ -617,6 +621,81 @@ def build_herdr_rows(defaults: list, shipped: list):
     return rows
 
 
+def parse_mpv_input_conf(path: Path):
+    text = read_text_file(path)
+    bindings = []
+    for lineno, raw in enumerate(text.splitlines(), 1):
+        line = raw.strip()
+        if not line:
+            continue
+        if "#!" in line:
+            raise GenKeysError(
+                path, f"line {lineno}: uosc #! menu comments are not used in the shipped input.conf"
+            )
+        if line.startswith("#"):
+            continue
+        # Strip a trailing comment outside quotes.
+        out = []
+        quote = None
+        escaped = False
+        for ch in line:
+            if quote is not None:
+                out.append(ch)
+                if escaped:
+                    escaped = False
+                elif ch == "\\":
+                    escaped = True
+                elif ch == quote:
+                    quote = None
+            elif ch in ('"', "'"):
+                quote = ch
+                out.append(ch)
+            elif ch == "#":
+                break
+            else:
+                out.append(ch)
+        line = "".join(out).strip()
+        if not line:
+            continue
+        parts = line.split(None, 1)
+        if len(parts) != 2:
+            raise GenKeysError(path, f"line {lineno}: expected '<key> <command>'")
+        chord, action = parts[0], parts[1].strip()
+        if not action:
+            raise GenKeysError(path, f"line {lineno}: missing command for {chord}")
+        bindings.append({"chord": chord, "action": action, "line": lineno})
+    return bindings
+
+
+def build_mpv_rows(defaults: list, shipped: list, path: Path):
+    curated = [
+        {"chord": d["chord"], "desc": d["desc"], "action": d["action"]}
+        for d in defaults
+    ]
+    for binding in shipped:
+        chord = binding["chord"]
+        action = binding["action"]
+        match = None
+        for entry in curated:
+            if entry["chord"] == chord:
+                if entry["action"] == action:
+                    match = entry
+                    break
+                if match is None:
+                    match = entry
+        if match is None:
+            raise GenKeysError(
+                path,
+                f"line {binding['line']}: {chord} {action} has no curated [apps.mpv.defaults] row with the same chord",
+            )
+        if match["action"] != action:
+            raise GenKeysError(
+                path,
+                f"line {binding['line']}: {chord} {action} does not match curated action {match['action']!r}",
+            )
+    return [(entry["chord"], entry["desc"]) for entry in curated]
+
+
 def parse_yazi_keymap(path: Path):
     data = load_toml_file(path)
     mgr = data.get("mgr")
@@ -708,6 +787,9 @@ def build_app_rows(cfg: dict, root: Path, keys_file: Path):
         elif key == "yazi":
             shipped = parse_yazi_keymap(root / SHIPPED_CONFIGS[key])
             app_rows = build_zed_or_yazi_rows(defaults, shipped, keep_curated_desc=False)
+        elif key == "mpv":
+            shipped = parse_mpv_input_conf(root / SHIPPED_CONFIGS[key])
+            app_rows = build_mpv_rows(defaults, shipped, root / SHIPPED_CONFIGS[key])
         else:
             app_rows = [(d["chord"], d["desc"]) for d in defaults]
 
@@ -830,6 +912,149 @@ def verify_ghostty(cfg: dict, keys_file: Path) -> int:
     return 0
 
 
+MPV_BINDINGS_LUA = r"""
+local function esc(s)
+  return '"' .. s:gsub('\\', '\\\\'):gsub('"', '\\"'):gsub('\n', '\\n'):gsub('\r', '\\r'):gsub('\t', '\\t') .. '"'
+end
+local b = mp.get_property_native('input-bindings')
+local parts = {}
+for _, x in ipairs(b) do
+  local fields = {}
+  local keys = {}
+  for k in pairs(x) do keys[#keys+1] = k end
+  table.sort(keys)
+  for _, k in ipairs(keys) do
+    local v = x[k]
+    local enc
+    if type(v) == 'string' then enc = esc(v)
+    elseif type(v) == 'boolean' then enc = v and 'true' or 'false'
+    elseif type(v) == 'number' then enc = tostring(v)
+    else enc = 'null' end
+    fields[#fields+1] = esc(k) .. ':' .. enc
+  end
+  parts[#parts+1] = '{' .. table.concat(fields, ',') .. '}'
+end
+io.stdout:write('[' .. table.concat(parts, ',') .. ']\n')
+io.stdout:flush()
+mp.commandv('quit')
+"""
+
+
+def mpv_bindings():
+    mpv = shutil.which("mpv")
+    if not mpv:
+        print("gen-keys: mpv: not found on PATH", file=sys.stderr)
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        script = Path(tmp) / "verify.lua"
+        script.write_text(MPV_BINDINGS_LUA, encoding="utf-8")
+        env = os.environ.copy()
+        env["HOME"] = tmp
+        try:
+            result = subprocess.run(
+                [
+                    mpv,
+                    "--no-config",
+                    "--idle=once",
+                    "--vo=null",
+                    "--ao=null",
+                    f"--script={script}",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+                timeout=15,
+                env=env,
+            )
+        except subprocess.TimeoutExpired:
+            print("gen-keys: mpv: input-bindings dump timed out", file=sys.stderr)
+            return None
+        except OSError as exc:
+            print(f"gen-keys: mpv: cannot run: {exc}", file=sys.stderr)
+            return None
+    if result.returncode != 0:
+        detail = (
+            result.stderr.strip()
+            or result.stdout.strip()
+            or f"exit {result.returncode}"
+        )
+        print(f"gen-keys: mpv: input-bindings dump failed: {detail}", file=sys.stderr)
+        return None
+    for line in result.stdout.splitlines():
+        line = line.strip()
+        if not line.startswith("["):
+            continue
+        try:
+            data = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if isinstance(data, list):
+            return data
+    print("gen-keys: mpv: input-bindings output is not JSON", file=sys.stderr)
+    return None
+
+
+def verify_mpv(cfg: dict, keys_file: Path, root: Path, uosc_main: Path) -> int:
+    _name, _source, defaults = get_app_table(cfg, "mpv", keys_file)
+    config_path = root / SHIPPED_CONFIGS["mpv"]
+    shipped = parse_mpv_input_conf(config_path)
+    build_mpv_rows(defaults, shipped, config_path)
+    bindings = mpv_bindings()
+    if bindings is None:
+        return 1
+    built_in = {}
+    for entry in bindings:
+        if not isinstance(entry, dict):
+            continue
+        key = entry.get("key")
+        cmd = entry.get("cmd")
+        if isinstance(key, str) and isinstance(cmd, str):
+            built_in.setdefault(key, set()).add(cmd)
+    shipped_chords = {b["chord"] for b in shipped}
+    mismatches = []
+    for default in defaults:
+        chord = default["chord"]
+        action = default["action"]
+        if chord in shipped_chords:
+            continue
+        found = built_in.get(chord)
+        if not found or action not in found:
+            got = ", ".join(sorted(found)) if found else "missing"
+            mismatches.append(f"{chord}: expected {action}, got {got}")
+    if mismatches:
+        print("gen-keys: mpv keybind mismatch:", file=sys.stderr)
+        for mismatch in mismatches:
+            print(f"gen-keys: {mismatch}", file=sys.stderr)
+        return 1
+    main_text = read_text_file(uosc_main)
+    uosc_names = []
+    for b in shipped:
+        for name in re.findall(
+            r"\bscript-binding\s+uosc/([A-Za-z0-9_-]+)", b["action"]
+        ):
+            if name not in uosc_names:
+                uosc_names.append(name)
+    missing_uosc = [
+        name for name in uosc_names if f"bind_command('{name}'" not in main_text
+    ]
+    if missing_uosc:
+        print(
+            "gen-keys: uosc main.lua lacks bind_command for: "
+            + ", ".join(missing_uosc),
+            file=sys.stderr,
+        )
+        return 1
+    allowed_shadow = {"MBTN_RIGHT", "MENU"}
+    for b in shipped:
+        if b["chord"] in built_in and b["chord"] not in allowed_shadow:
+            print(
+                f"gen-keys: mpv input.conf line {b['line']}: {b['chord']} shadows a built-in binding",
+                file=sys.stderr,
+            )
+            return 1
+    return 0
+
+
 def main():
     ap = argparse.ArgumentParser(description="Generate MangoWC keys, wlr-which-key YAML, and keys.tsv")
     ap.add_argument("--check", action="store_true", help="verify generated files without writing")
@@ -837,6 +1062,17 @@ def main():
         "--verify-ghostty",
         action="store_true",
         help="verify curated Ghostty defaults against `ghostty +list-keybinds --default`",
+    )
+    ap.add_argument(
+        "--verify-mpv",
+        action="store_true",
+        help="verify curated mpv defaults against the installed mpv's input-bindings and uosc",
+    )
+    ap.add_argument(
+        "--uosc-main",
+        type=Path,
+        default=Path("/etc/mpv/scripts/uosc/main.lua"),
+        help="uosc main.lua used by --verify-mpv (default: /etc/mpv/scripts/uosc/main.lua)",
     )
     ap.add_argument("--root", type=Path, default=Path(__file__).resolve().parent.parent)
     args = ap.parse_args()
@@ -853,6 +1089,8 @@ def main():
         cfg = load_toml_file(keys_file)
         if args.verify_ghostty:
             sys.exit(verify_ghostty(cfg, keys_file))
+        if args.verify_mpv:
+            sys.exit(verify_mpv(cfg, keys_file, args.root, args.uosc_main))
         pal_file = args.root / "theme" / "dark-modern-hc.toml"
         pal = load_toml_file(pal_file)
         outputs = {

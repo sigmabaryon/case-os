@@ -850,6 +850,34 @@ else
     info "run inside the graphical session to inspect user portal services"
 fi
 
+### Media
+section "Media"
+uosc_main=/etc/mpv/scripts/uosc/main.lua
+mpv_rc=0
+mpv_first=""
+if [[ -x /usr/bin/mpv ]]; then
+    mpv_out=$(timeout 5 /usr/bin/mpv --version 2>&1) || mpv_rc=$?
+    mpv_first=${mpv_out%%$'\n'*}
+fi
+uosc_version=""
+if [[ -r $uosc_main ]]; then
+    uosc_version=$(sed -n "s/^local uosc_version = '\([^']*\)'.*/\1/p" "$uosc_main")
+fi
+if [[ ! -x /usr/bin/mpv ]]; then
+    warn "mpv is missing (/usr/bin/mpv)"
+elif (( mpv_rc != 0 )) || [[ -z $mpv_first ]]; then
+    warn "mpv --version failed: ${mpv_out:-exit $mpv_rc}"
+elif [[ ! -e $uosc_main ]]; then
+    warn "uosc is missing ($uosc_main)"
+elif [[ -z $uosc_version ]]; then
+    warn "uosc version is missing from $uosc_main"
+else
+    mpv_version=${mpv_first#mpv }
+    mpv_version=${mpv_version%% *}
+    mpv_version=${mpv_version#v}
+    ok "mpv $mpv_version with uosc $uosc_version"
+fi
+
 ### Remote host (only when enabled)
 if [[ -e /etc/case-os/remote-host ]]; then
     section "Remote host"

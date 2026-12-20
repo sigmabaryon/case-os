@@ -440,6 +440,47 @@ Ctrl+-	Zoom out	In app › Zen	info
 Ctrl+0	Reset zoom	In app › Zen	info	
 F11	Full screen	In app › Zen	info	
 Ctrl+U	Page source	In app › Zen	info	
+SPACE	Play or pause	In app › mpv	info	
+p	Play or pause	In app › mpv	info	
+f	Toggle fullscreen	In app › mpv	info	
+ESC	Leave fullscreen	In app › mpv	info	
+q	Quit	In app › mpv	info	
+Q	Quit and remember the position	In app › mpv	info	
+LEFT	Seek back 5 seconds	In app › mpv	info	
+RIGHT	Seek forward 5 seconds	In app › mpv	info	
+UP	Seek forward 1 minute	In app › mpv	info	
+DOWN	Seek back 1 minute	In app › mpv	info	
+Shift+LEFT	Seek back 1 second exactly	In app › mpv	info	
+Shift+RIGHT	Seek forward 1 second exactly	In app › mpv	info	
+9	Volume down	In app › mpv	info	
+0	Volume up	In app › mpv	info	
+m	Mute or unmute	In app › mpv	info	
+[	Decrease playback speed	In app › mpv	info	
+]	Increase playback speed	In app › mpv	info	
+BS	Reset playback speed	In app › mpv	info	
+,	Step back one frame	In app › mpv	info	
+.	Step forward one frame	In app › mpv	info	
+j	Next subtitle track	In app › mpv	info	
+SHARP	Next audio track	In app › mpv	info	
+v	Toggle subtitles	In app › mpv	info	
+s	Screenshot	In app › mpv	info	
+l	Set or clear the A-B loop	In app › mpv	info	
+L	Loop the file	In app › mpv	info	
+i	Show playback statistics	In app › mpv	info	
+`	Open the console	In app › mpv	info	
+>	Next file in the playlist	In app › mpv	info	
+<	Previous file in the playlist	In app › mpv	info	
+Ctrl+h	Toggle hardware decoding	In app › mpv	info	
+MBTN_RIGHT	uosc menu	In app › mpv	info	
+MENU	uosc menu	In app › mpv	info	
+TAB	Show or hide the uosc UI	In app › mpv	info	
+Alt+m	uosc menu	In app › mpv	info	
+Alt+t	Subtitles menu (uosc)	In app › mpv	info	
+Alt+a	Audio tracks menu (uosc)	In app › mpv	info	
+Alt+p	Playlist menu (uosc)	In app › mpv	info	
+Alt+c	Chapters menu (uosc)	In app › mpv	info	
+Alt+o	Open file menu (uosc)	In app › mpv	info	
+Alt+i	Key bindings menu (uosc)	In app › mpv	info	
 Ctrl+B	Open the actions panel	In app › Vicinae	info	
 Ctrl+P	Open the search filter	In app › Vicinae	info	
 Ctrl+,	Open settings	In app › Vicinae	info	

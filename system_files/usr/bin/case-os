@@ -5,7 +5,7 @@
 #   case-os status             image, kernel, Secure Boot, SELinux, failed units, update timer
 #   case-os keys [filter]      print generated keybindings (respects /etc/mango/local.conf)
 #   case-os tpm                read-only LUKS + TPM seal state
-#   case-os doctor [--quiet]   read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, app updates, portals
+#   case-os doctor [--quiet]   read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, app updates, portals, media
 #   case-os tailscale-operator [user]  let a user run tailscale without sudo (per tailscale account)
 #   case-os remote-host enable <user>|disable|status  Sunshine remote-desktop host (off by default)
 #   case-os battery-limit on|off|toggle|status  battery charge limit at about 80% (off by default)
@@ -24,7 +24,7 @@ Commands:
   status             Show booted/staged image, kernel, Secure Boot, SELinux, timer
   keys [filter]      Print generated keybindings (optionally filtered)
   tpm                Inspect LUKS + TPM seal state (read-only)
-  doctor [--quiet]   Read-only health check (failed units, SELinux, image, firmware, NVMe, disks, TPM, microcode, app updates, portals)
+  doctor [--quiet]   Read-only health check (failed units, SELinux, image, firmware, NVMe, disks, TPM, microcode, app updates, portals, media)
   tailscale-operator [user]  Let a user (default: you) run tailscale without sudo, on the selected account
   remote-host enable <user>|disable|status   Make this machine a Sunshine remote-desktop host (off by default)
   battery-limit on|off|toggle|status  Battery charge limit at about 80% (off by default)

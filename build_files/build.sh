@@ -2,8 +2,8 @@
 # Everything this image changes relative to Fedora Sway Atomic. Every package below comes from
 # Fedora's own repositories except Ghostty, SwayOSD, Vicinae and Sunshine, which come from
 # COPRs, intel-media-driver and ffmpeg, which come from RPM Fusion, and mise, starship, yazi,
-# bluetui, calinator, zed, wlr-which-key and the gtklock modules, which are pinned releases in
-# Containerfile stages.
+# bluetui, calinator, zed, wlr-which-key, uosc and the gtklock modules, which are pinned releases
+# in Containerfile stages.
 set -ouex pipefail
 
 ### Drop slow mirrors during the build: abort a transfer below minrate after timeout seconds and
@@ -73,6 +73,32 @@ if grep -rlis rpmfusion /etc/yum.repos.d/; then echo "an RPM Fusion repository i
 decoders=$(ffmpeg -hide_banner -decoders)
 grep -qE '^ V\S* h264 ' <<<"$decoders" || { echo "ffmpeg: no h264 decoder" >&2; exit 1; }
 grep -qE '^ V\S* hevc ' <<<"$decoders" || { echo "ffmpeg: no hevc decoder" >&2; exit 1; }
+
+### mpv, Fedora's package (0.41.0), installed after the RPM Fusion swap so it links ffmpeg-libs'
+# full libavcodec instead of ffmpeg-free's. Weak dependencies are off; uosc comes from the
+# Containerfile's uosc-fetch stage and its config/system links from system_files and below.
+dnf5 install -y --setopt=install_weak_deps=False mpv
+rpm -q mpv || { echo "mpv: rpm -q mpv failed" >&2; exit 1; }
+if rpm -q libavcodec-free ffmpeg-free; then echo "mpv: Fedora's -free codec packages are installed" >&2; exit 1; fi
+# The libavcodec.so.* mpv resolves must be ffmpeg-libs' (the RPM Fusion build).
+mpv_libavcodec=$(ldd /usr/bin/mpv | awk '/libavcodec\.so/{print $3}')
+[[ -n $mpv_libavcodec ]] || { echo "mpv: ldd found no libavcodec.so" >&2; exit 1; }
+mpv_libavcodec=$(readlink -f "$mpv_libavcodec")
+mpv_libavcodec_rpm=$(rpm -qf "$mpv_libavcodec") || { echo "mpv: rpm -qf $mpv_libavcodec failed" >&2; exit 1; }
+[[ $mpv_libavcodec_rpm == ffmpeg-libs-* ]] ||
+    { echo "mpv: libavcodec is owned by $mpv_libavcodec_rpm, not ffmpeg-libs" >&2; exit 1; }
+# The decoder listings are captured first: grep -q stops reading at its match, and pipefail
+# would then count mpv's SIGPIPE as a failure.
+mpv_vd=$(mpv --no-config --vd=help)
+for dec in h264 hevc av1 vp9; do
+    grep -qE "^[[:space:]]+($dec|[^ ]+ \($dec\)) - " <<<"$mpv_vd" ||
+        { echo "mpv: --vd=help has no $dec decoder" >&2; exit 1; }
+done
+mpv_ad=$(mpv --no-config --ad=help)
+for dec in aac opus; do
+    grep -qE "^[[:space:]]+($dec|[^ ]+ \($dec\)) - " <<<"$mpv_ad" ||
+        { echo "mpv: --ad=help has no $dec decoder" >&2; exit 1; }
+done
 
 ### Ghostty, from the COPR the Ghostty documentation points Fedora users to. The repository is
 # switched off again so nothing else can ever be pulled from it.
@@ -171,6 +197,62 @@ python3 /ctx/gen-keys.py --verify-ghostty --root /ctx
 ### Files from system_files/. Copied after the packages, so a config file of ours replaces the
 # packaged one instead of the package writing an .rpmnew beside it.
 cp -avf /ctx/system_files/. /
+
+### mpv and uosc: the uosc-fetch stage's files live in /usr/share/case-os/mpv/uosc; mpv's system
+# config dir is /etc/mpv, so link uosc's script and fonts there (mpv-mpris links its script into
+# /etc/mpv/scripts the same way).
+mkdir -p /etc/mpv/scripts
+ln -sfn /usr/share/case-os/mpv/uosc/scripts/uosc /etc/mpv/scripts/uosc
+ln -sfn /usr/share/case-os/mpv/uosc/fonts /etc/mpv/fonts
+for f in /etc/mpv/scripts/uosc/main.lua /etc/mpv/fonts/uosc_icons.otf; do
+    [[ -f $f ]] || { echo "missing: $f" >&2; exit 1; }
+done
+# mpv must see the system config as a fresh account would: with a throwaway HOME and no
+# XDG_CONFIG_HOME, `~~/fonts` and find_config_file must resolve under /etc/mpv. (mpv 0.41 has no
+# script-list property, so the loaded-script list is not checked.)
+mpv_probe_home=$(mktemp -d)
+mpv_probe_dir=$(mktemp -d)
+mpv_probe_lua="$mpv_probe_dir/probe.lua"
+cat > "$mpv_probe_lua" <<'LUA'
+local function out(k, v) print('CASEOS ' .. k .. '=' .. tostring(v)) end
+out('fonts', mp.command_native({'expand-path', '~~/fonts'}))
+out('scripts_uosc', mp.find_config_file('scripts/uosc/main.lua'))
+out('uosc_conf', mp.find_config_file('script-opts/uosc.conf'))
+out('input_conf', mp.find_config_file('input.conf'))
+out('mpv_conf', mp.find_config_file('mpv.conf'))
+mp.commandv('quit')
+LUA
+mpv_probe_out=$(HOME="$mpv_probe_home" XDG_CONFIG_HOME= timeout 20 mpv --idle=once --vo=null --ao=null --script="$mpv_probe_lua" </dev/null 2>&1) ||
+    { echo "mpv: fresh-account probe failed: $mpv_probe_out" >&2; rm -rf "$mpv_probe_home" "$mpv_probe_dir"; exit 1; }
+rm -rf "$mpv_probe_home" "$mpv_probe_dir"
+for pair in fonts:/etc/mpv/fonts \
+            scripts_uosc:/etc/mpv/scripts/uosc/main.lua \
+            uosc_conf:/etc/mpv/script-opts/uosc.conf \
+            input_conf:/etc/mpv/input.conf \
+            mpv_conf:/etc/mpv/mpv.conf; do
+    key=${pair%%:*}
+    want=${pair#*:}
+    got=$(sed -n "s/.*CASEOS $key=//p" <<<"$mpv_probe_out")
+    [[ $got == "$want" ]] ||
+        { echo "mpv: fresh-account $key resolved to '${got:-nothing}', expected $want" >&2; exit 1; }
+done
+# Every video/* and audio/* MIME type in Fedora mpv's desktop entry opens in mpv through the
+# XDG defaults; images stay on imv. xdg-mime confirms the defaults are readable with a fresh HOME.
+mpv_mimes=$(grep '^MimeType=' /usr/share/applications/mpv.desktop | cut -d= -f2- | tr ';' '\n' |
+    grep -E '^(video|audio)/' || true)
+[[ -n $mpv_mimes ]] || { echo "mpv: no video/audio MIME types in mpv.desktop" >&2; exit 1; }
+while IFS= read -r mime; do
+    [[ -n $mime ]] || continue
+    grep -qxF "$mime=mpv.desktop" /etc/xdg/mimeapps.list ||
+        { echo "mimeapps.list: missing $mime=mpv.desktop" >&2; exit 1; }
+done <<<"$mpv_mimes"
+mpv_default=$(XDG_CONFIG_HOME=/nonexistent XDG_DATA_HOME=/nonexistent timeout 10 xdg-mime query default video/x-matroska) ||
+    { echo "mimeapps.list: xdg-mime query default video/x-matroska failed" >&2; exit 1; }
+[[ $mpv_default == mpv.desktop ]] ||
+    { echo "mimeapps.list: video/x-matroska opens in '${mpv_default:-nothing}', expected mpv.desktop" >&2; exit 1; }
+# Re-check the curated mpv keys against the installed mpv's built-in bindings, the shipped
+# input.conf against uosc's bindings and no unexpected shadowing of a built-in.
+python3 /ctx/gen-keys.py --verify-mpv --root /ctx
 
 ### SELinux: dontaudit the harmless loadkeys write probe on tty1 (see the module's comments).
 # The policy store is /etc/selinux on this base, so semodule installs into the image's store.
