@@ -393,16 +393,22 @@ hands a `file:` URL straight to Zen.
 
 Fedora's `mpv` 0.41.0 plays video and audio. `yazi`'s default `play` opener is `xdg-open`, which
 reads `/etc/xdg/mimeapps.list`; that file makes `mpv.desktop` the default for every `video/*` and
-`audio/*` MIME type in Fedora mpv 0.41.0's `MimeType=` list, while images stay on `imv`, which the
-base image ships.
+`audio/*` MIME type in Fedora mpv 0.41.0's `MimeType=` list, and `imv-dir.desktop` the default for
+every `image/*` MIME type in Fedora imv's `MimeType=` list (imv-dir opens the file with its folder,
+so the arrow keys browse its neighbours). Images need the explicit block: Zen's Flatpak export
+also claims image types, and `xdg-mime query default image/png` answered Zen in the live VM.
 
 It is the RPM, not Flathub's `io.mpv.Mpv`: the Flatpak keeps its config in
 `~/.var/app/io.mpv.Mpv/config/mpv`, so a system `/etc/mpv` (uosc, `mpv.conf`, `input.conf`) is
-invisible to it and every account would need a seeding step. The RPM reads `/etc/mpv` for every
-account with no per-user action, and links RPM Fusion's `ffmpeg-libs` (the full codecs already in
-the image for Sunshine and yazi previews) rather than Fedora's `ffmpeg-free`. The codec table is
-equal to the Flatpak's only because the image already carries RPM Fusion's FFmpeg; the probe
-compared decoders and files in a container of this image with the RPM installed after the swap.
+invisible to it and every account would need a seeding step. In the test VM inside `io.mpv.Mpv`
+0.42.0, with `XDG_CONFIG_HOME` at `~/.var/app/io.mpv.Mpv/config`, `mp.find_config_file` found only
+`/app/etc/mpv/mpv.conf` and nothing for `input.conf`, `scripts/uosc/main.lua`,
+`script-opts/uosc.conf` or the fonts — that is the deciding fact, since both play every sample. The
+RPM reads `/etc/mpv` for every account with no per-user action, and links RPM Fusion's
+`ffmpeg-libs` (the full codecs already in the image for Sunshine and yazi previews) rather than
+Fedora's `ffmpeg-free`. The codec table is equal to the Flatpak's only because the image already
+carries RPM Fusion's FFmpeg; the probe compared decoders and files in a container of this image
+with the RPM installed after the swap.
 
 uosc 5.13.0 (LGPL-2.1, licence at `/usr/share/case-os/mpv/uosc/LICENSE.LGPL`) is the interface,
 from the Containerfile's `uosc-fetch` stage at `/usr/share/case-os/mpv/uosc/`. Only Linux's static
@@ -412,23 +418,36 @@ uosc" entry is patched out at build time: uosc's updater runs `curl | bash` from
 mpv loads scripts from every config directory, so a user who installs uosc into
 `~/.config/mpv` themselves gets two copies loaded.
 
-| File | Fedora's stock `ffmpeg-free` | case-os (RPM Fusion `ffmpeg-libs`) | Flathub `io.mpv.Mpv` |
+| File | Fedora's stock `ffmpeg-free` (decoder listings, not playback) | case-os (RPM Fusion `ffmpeg-libs`) | Flathub `io.mpv.Mpv` 0.42.0 |
 | --- | --- | --- | --- |
-| H.264/AAC `.mp4` | decoders: h264 via libopenh264, aac via libfdk_aac | decodes (h264, aac) | not tested yet |
-| HEVC/AAC `.mkv` | no HEVC decoder | decodes (hevc, aac) | not tested yet |
-| AV1/Opus `.mkv` | decoders: av1 via libdav1d/libaom, opus via libopus | decodes (libdav1d, opus) | not tested yet |
-| VP9/Opus `.webm` | decoders: vp9 via libvpx-vp9, opus via libopus | decodes (vp9, opus) | not tested yet |
-| AAC `.m4a` | decoder: aac via libfdk_aac | decodes (aac) | not tested yet |
-| Opus | decoder: opus via libopus | decodes (opus) | not tested yet |
+| H.264/AAC `.mp4` | decoders: h264 only via OpenH264 (Cisco's separately downloaded decoder), aac via libfdk_aac | decodes (h264, aac) | plays (h264, aac; software) |
+| HEVC/AAC `.mkv` | no HEVC decoder | decodes (hevc, aac) | plays (hevc, aac; software) |
+| AV1/Opus `.mkv` | decoders: av1 via libdav1d/libaom, opus via libopus | decodes (libdav1d, opus) | plays (libdav1d, opus; software) |
+| VP9/Opus `.webm` | decoders: vp9 via libvpx-vp9, opus via libopus | decodes (vp9, opus) | plays (vp9, opus; software) |
+| AAC `.m4a` | decoder: aac via libfdk_aac | decodes (aac) | plays (aac; software) |
+| Opus | decoder: opus via libopus | decodes (opus) | plays (opus; software) |
 
-<!-- mpv-vm: filled after the VM run -->
+Seen in the test VM on 2026-12-20: every sample played, both with this image's mpv and with
+Flathub's `io.mpv.Mpv` 0.42.0 (`stable`, on org.freedesktop.Platform 26.08 with `codecs-extra`),
+all software decoding. The VM has no VA-API (virtio-gpu's VA driver fails to initialise) and
+Vulkan hwdec failed, so `hwdec=auto-safe` fell back to software decoding as designed; hardware
+decoding on a real Intel GPU (RPM Fusion's `intel-media-driver`) is not verified yet. The window's
+app_id is `mpv` and no MangoWC window rule is needed: it tiles, `f` (mpv) and `$mod+f` (MangoWC)
+both go fullscreen and back with uosc laid out across the screen; uosc's timeline showed chapter
+marks and its icons rendered from `/etc/mpv/fonts`; right click opened its menu with no "Update
+uosc" entry; TAB keeps the UI shown; `xdg-open` on an `.mkv` and Enter in yazi both started mpv.
+The `gpu-context`/`gpu-sw` lines exist because without them the VM's software renderer fell
+through to X11 and mpv aborted there. uosc's top bar (title and window buttons) appeared in
+fullscreen; in the tiled window it did not appear on hovering the top edge (not investigated).
 
 The files and which user file overrides which:
 
 - `/etc/mpv/mpv.conf` holds the image defaults: `osc=no`, `osd-bar=no` and `border=no` (uosc
   replaces mpv's OSC and draws its own timeline, volume and window controls), `hwdec=auto-safe`,
-  `vo=gpu-next` and `keep-open=yes`. `save-position-on-quit` stays at mpv's default (off). A
-  user's `~/.config/mpv/mpv.conf` is read after this file and wins per option.
+  `vo=gpu-next`, `gpu-context=waylandvk,wayland` and `gpu-sw=yes` (Wayland contexts only, and a
+  software renderer permitted, so a VM renders on llvmpipe instead of falling through to X11 and
+  aborting), and `keep-open=yes`. `save-position-on-quit` stays at mpv's default (off). A user's
+  `~/.config/mpv/mpv.conf` is read after this file and wins per option.
 - `/etc/mpv/input.conf` binds uosc's commands: `MBTN_RIGHT`, `MENU` and `Alt+m` open uosc's menu,
   `TAB` shows or hides the UI, and `Alt+t`, `Alt+a`, `Alt+p`, `Alt+c`, `Alt+o` and `Alt+i` open
   subtitles, audio, playlist, chapters, open-file and keybindings (`Alt+s` is mpv's own

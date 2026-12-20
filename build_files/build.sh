@@ -237,7 +237,8 @@ for pair in fonts:/etc/mpv/fonts \
         { echo "mpv: fresh-account $key resolved to '${got:-nothing}', expected $want" >&2; exit 1; }
 done
 # Every video/* and audio/* MIME type in Fedora mpv's desktop entry opens in mpv through the
-# XDG defaults; images stay on imv. xdg-mime confirms the defaults are readable with a fresh HOME.
+# XDG defaults; images are the next block. xdg-mime confirms the defaults are readable with a
+# fresh HOME.
 mpv_mimes=$(grep '^MimeType=' /usr/share/applications/mpv.desktop | cut -d= -f2- | tr ';' '\n' |
     grep -E '^(video|audio)/' || true)
 [[ -n $mpv_mimes ]] || { echo "mpv: no video/audio MIME types in mpv.desktop" >&2; exit 1; }
@@ -250,6 +251,20 @@ mpv_default=$(XDG_CONFIG_HOME=/nonexistent XDG_DATA_HOME=/nonexistent timeout 10
     { echo "mimeapps.list: xdg-mime query default video/x-matroska failed" >&2; exit 1; }
 [[ $mpv_default == mpv.desktop ]] ||
     { echo "mimeapps.list: video/x-matroska opens in '${mpv_default:-nothing}', expected mpv.desktop" >&2; exit 1; }
+# Every image/* MIME type in Fedora imv-dir's desktop entry opens in imv-dir (the folder opener),
+# overriding Zen's Flatpak export; xdg-mime confirms it with a fresh HOME.
+imv_mimes=$(grep '^MimeType=' /usr/share/applications/imv-dir.desktop | cut -d= -f2- | tr ';' '\n' |
+    grep -E '^image/' || true)
+[[ -n $imv_mimes ]] || { echo "imv-dir: no image MIME types in imv-dir.desktop" >&2; exit 1; }
+while IFS= read -r mime; do
+    [[ -n $mime ]] || continue
+    grep -qxF "$mime=imv-dir.desktop" /etc/xdg/mimeapps.list ||
+        { echo "mimeapps.list: missing $mime=imv-dir.desktop" >&2; exit 1; }
+done <<<"$imv_mimes"
+imv_default=$(XDG_CONFIG_HOME=/nonexistent XDG_DATA_HOME=/nonexistent timeout 10 xdg-mime query default image/png) ||
+    { echo "mimeapps.list: xdg-mime query default image/png failed" >&2; exit 1; }
+[[ $imv_default == imv-dir.desktop ]] ||
+    { echo "mimeapps.list: image/png opens in '${imv_default:-nothing}', expected imv-dir.desktop" >&2; exit 1; }
 # Re-check the curated mpv keys against the installed mpv's built-in bindings, the shipped
 # input.conf against uosc's bindings and no unexpected shadowing of a built-in.
 python3 /ctx/gen-keys.py --verify-mpv --root /ctx
