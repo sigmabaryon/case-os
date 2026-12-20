@@ -24,7 +24,8 @@ case-os-webapp-fix.path user unit runs it whenever the portal writes one, and
 42-webapp-fix runs it at login.
 
 Background web apps use MangoWC's own minimize and focus IPC: minimize puts a
-client in the scratchpad pool (hidden), and focus_by_id brings it back. A user
+client in the scratchpad pool (hidden), and focusid (the IPC name for the C
+focus_by_id function) brings it back. A user
 autostart entry in ~/.config/autostart runs `webapp start --hidden <id>` at
 login. toggle_named_scratchpad without a command argument crashes MangoWC
 0.19.8 when no client matches, so it is never used here.
@@ -1021,8 +1022,9 @@ def mango_ipc_bin():
 
 
 def get_clients():
-    """(ok, clients) from MangoWC's `get all-clients`; ok is False when the
-    IPC socket is missing or the reply is unreadable."""
+    """(ok, clients) from MangoWC's `get all-clients` (`{"clients": [...]}` or
+    a bare list); ok is False when the IPC socket is missing or the reply is
+    unreadable."""
     try:
         result = subprocess.run(
             [mango_ipc_bin(), "get", "all-clients"],
@@ -1042,6 +1044,8 @@ def get_clients():
         data = json.loads(result.stdout or "[]")
     except ValueError:
         return False, []
+    if isinstance(data, dict):
+        data = data.get("clients")
     if not isinstance(data, list):
         return False, []
     return True, [client for client in data if isinstance(client, dict)]
@@ -1065,6 +1069,20 @@ def dispatch(command):
     if result.returncode != 0:
         detail = result.stderr.strip()
         log(f"mango-ipc dispatch {command} failed" + (f": {detail}" if detail else ""))
+        return False
+    stdout = (result.stdout or "").strip()
+    reply = None
+    if stdout:
+        try:
+            reply = json.loads(stdout)
+        except ValueError:
+            pass
+    if isinstance(reply, dict):
+        if "error" in reply:
+            log(f"mango-ipc dispatch {command} failed: {reply['error']}")
+            return False
+    elif '"error"' in stdout:
+        log(f"mango-ipc dispatch {command} failed: {stdout}")
         return False
     return True
 
@@ -1164,7 +1182,7 @@ def start_target(target, hidden, info=None):
         if hidden:
             return 0
         first = existing[0]
-        return 0 if dispatch(f"focus_by_id,client,{first.get('id')}") else 1
+        return 0 if dispatch(f"focusid,client,{first.get('id')}") else 1
     if not spawn_detached(launch_argv(info)):
         return 1
     if not hidden:
@@ -1213,7 +1231,7 @@ def toggle_launch(target, info, app_id, clients):
                 return 1
         return 0
     first = matching[0]
-    return 0 if dispatch(f"focus_by_id,client,{first.get('id')}") else 1
+    return 0 if dispatch(f"focusid,client,{first.get('id')}") else 1
 
 
 def cmd_toggle(query=None):

@@ -865,9 +865,17 @@ import json, pathlib, sys
 log = pathlib.Path({str(self.ipc_log)!r})
 with log.open("a", encoding="utf-8") as f:
     f.write(json.dumps(sys.argv[1:]) + "\\n")
-if sys.argv[1:3] == ["get", "all-clients"]:
+args = sys.argv[1:]
+if args[:2] == ["get", "all-clients"]:
     clients = pathlib.Path({str(self.clients_file)!r})
-    sys.stdout.write(clients.read_text(encoding="utf-8") if clients.exists() else "[]")
+    data = json.loads(clients.read_text(encoding="utf-8")) if clients.exists() else []
+    sys.stdout.write(json.dumps({{"clients": data}}))
+elif args[:1] == ["dispatch"]:
+    name = args[1].split(",", 1)[0] if len(args) > 1 else ""
+    if name in ("minimized", "focusid"):
+        sys.stdout.write(json.dumps({{"success": True}}))
+    else:
+        sys.stdout.write(json.dumps({{"error": "unknown function"}}))
 sys.exit(0)
 """)
         self.flatpak_stub = self.write_stub("flatpak", f"""
@@ -1402,7 +1410,7 @@ if "-taskbar-tab" in args:
         result = self.run_webapp("toggle", UUID_A, extra=extra)
         self.assertEqual(result.returncode, 0, result.stderr)
         ipc = self.log_lines(self.ipc_log)
-        self.assertIn(["dispatch", "focus_by_id,client,200"], ipc)
+        self.assertIn(["dispatch", "focusid,client,200"], ipc)
         self.assertFalse(self.flatpak_log.exists())
 
     def test_toggle_picker_picks_second_row(self):
@@ -1428,7 +1436,27 @@ print("1")
         self.assertEqual(menu_record["argv"], ["--index", "Web apps"])
         self.assertEqual(menu_record["stdin"], "First App — shown\nSecond App — hidden\n")
         ipc = self.log_lines(self.ipc_log)
-        self.assertIn(["dispatch", "focus_by_id,client,22"], ipc)
+        self.assertIn(["dispatch", "focusid,client,22"], ipc)
+        self.assertFalse(self.flatpak_log.exists())
+
+    def test_toggle_dispatch_error_exits_one(self):
+        self.write_tabs([(UUID_A, "Shopping App")])
+        self.write_launcher(UUID_A, "Shopping App")
+        extra = self.setup_webapp_tools()
+        failing = self.write_stub("mango-ipc-fail", f"""
+import json, sys
+args = sys.argv[1:]
+if args[:2] == ["get", "all-clients"]:
+    client = {{"id": "300", "appid": {self.appid(UUID_A)!r}, "is_visible": False}}
+    sys.stdout.write(json.dumps({{"clients": [client]}}))
+elif args[:1] == ["dispatch"]:
+    sys.stdout.write(json.dumps({{"error": "unknown function"}}))
+sys.exit(0)
+""")
+        extra["CASE_OS_MANGO_IPC"] = str(failing)
+        result = self.run_webapp("toggle", "Shopping App", extra=extra)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("unknown function", result.stderr)
         self.assertFalse(self.flatpak_log.exists())
 
 

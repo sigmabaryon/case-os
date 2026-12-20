@@ -409,7 +409,7 @@ soon as its window appears.
 
 Hiding is MangoWC's own minimize through `/usr/libexec/case-os/mango-ipc`: `mango-ipc dispatch
 minimized,client,<id>` puts the client in the scratchpad pool (hidden), and `mango-ipc dispatch
-focus_by_id,client,<id>` shows it on the current tag and focuses it. `toggle_named_scratchpad`
+focusid,client,<id>` shows it on the current tag and focuses it. `toggle_named_scratchpad`
 without a command argument is not used: MangoWC 0.19.8 dereferences NULL when no client matches
 and no command is given, which crashes the compositor. The window maps for a moment at login
 before it is hidden, so a hidden web app can flash on screen once. The autostart entry lives in
