@@ -27,7 +27,10 @@ Background web apps use MangoWC's own minimize and focus IPC: minimize puts a
 client in the scratchpad pool (hidden), and focusid (the IPC name for the C
 focus_by_id function) brings it back. A user
 autostart entry in ~/.config/autostart runs `webapp start --hidden <id>` at
-login. toggle_named_scratchpad without a command argument crashes MangoWC
+login. `start --hidden` keeps the window hidden for 20 s after it first appears
+(re-hiding it if Zen maps or activates it again, which happened at login in the
+test VM), so showing it in those first seconds from the picker can be undone
+once. toggle_named_scratchpad without a command argument crashes MangoWC
 0.19.8 when no client matches, so it is never used here.
 """
 
@@ -61,6 +64,7 @@ HOWTO_FIRST_LINE = (
 MENU_TIMEOUT = 120
 IPC_TIMEOUT = 5
 WEBAPP_WAIT = 120.0
+WEBAPP_SETTLE = 20.0
 POLL_INTERVAL = 0.5
 
 
@@ -1162,6 +1166,17 @@ def webapp_wait():
     return max(0.0, value)
 
 
+def webapp_settle():
+    raw = os.environ.get("CASE_OS_WEBAPP_SETTLE")
+    if raw is None or not raw.strip():
+        return WEBAPP_SETTLE
+    try:
+        value = float(raw)
+    except ValueError:
+        return WEBAPP_SETTLE
+    return max(0.0, value)
+
+
 def start_target(target, hidden, info=None):
     if info is None:
         info = parse_launch(target)
@@ -1195,13 +1210,36 @@ def start_target(target, hidden, info=None):
             found = app_clients(clients, app_id)
             if found:
                 cid = found[0].get("id")
-                return 0 if dispatch(f"minimized,client,{cid}") else 1
+                if not dispatch(f"minimized,client,{cid}"):
+                    return 1
+                break
         now = time.monotonic()
         if now >= deadline:
-            break
+            log(f"{target['name']} did not appear within {wait:g} s; it may still be opening")
+            return 1
         time.sleep(min(POLL_INTERVAL, deadline - now))
-    log(f"{target['name']} did not appear within {wait:g} s; it may still be opening")
-    return 1
+    settle = webapp_settle()
+    if settle <= 0:
+        return 0
+    settle_deadline = time.monotonic() + settle
+    rehidden = 0
+    while True:
+        ok, clients = get_clients()
+        if ok:
+            found = app_clients(clients, app_id)
+            if not found:
+                break
+            for client in found:
+                if client.get("is_visible"):
+                    if dispatch(f"minimized,client,{client.get('id')}"):
+                        rehidden += 1
+        now = time.monotonic()
+        if now >= settle_deadline:
+            break
+        time.sleep(min(POLL_INTERVAL, settle_deadline - now))
+    if rehidden:
+        log(f"{target['name']}: hidden again {rehidden} time(s) after it reappeared")
+    return 0
 
 
 def cmd_start(query, hidden):

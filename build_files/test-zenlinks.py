@@ -854,11 +854,12 @@ class WebappTests(unittest.TestCase):
             })
         write_text(self.taskbar_json, json.dumps({"taskbarTabs": entries}))
 
-    def setup_webapp_tools(self, clients=None):
+    def setup_webapp_tools(self, clients=None, after_minimize=None):
         self.clients_file = self.root / "clients.json"
         write_text(self.clients_file, json.dumps(clients or []))
         self.ipc_log = self.root / "ipc.log"
         self.flatpak_log = self.root / "flatpak.log"
+        self.after_minimize_counter = self.root / "after-minimize.count"
         self.ipc_stub = self.write_stub("mango-ipc", f"""
 import json, pathlib, sys
 
@@ -866,13 +867,33 @@ log = pathlib.Path({str(self.ipc_log)!r})
 with log.open("a", encoding="utf-8") as f:
     f.write(json.dumps(sys.argv[1:]) + "\\n")
 args = sys.argv[1:]
+mode = {after_minimize!r}
+counter = pathlib.Path({str(self.after_minimize_counter)!r})
+clients = pathlib.Path({str(self.clients_file)!r})
 if args[:2] == ["get", "all-clients"]:
-    clients = pathlib.Path({str(self.clients_file)!r})
+    if mode and counter.exists() and counter.read_text(encoding="utf-8").strip() == "0":
+        if mode == "reshow":
+            data = json.loads(clients.read_text(encoding="utf-8")) if clients.exists() else []
+            for client in data:
+                client["is_visible"] = True
+            clients.write_text(json.dumps(data), encoding="utf-8")
+        elif mode == "vanish":
+            clients.write_text("[]", encoding="utf-8")
+        counter.write_text("1", encoding="utf-8")
     data = json.loads(clients.read_text(encoding="utf-8")) if clients.exists() else []
     sys.stdout.write(json.dumps({{"clients": data}}))
 elif args[:1] == ["dispatch"]:
-    name = args[1].split(",", 1)[0] if len(args) > 1 else ""
+    parts = args[1].split(",") if len(args) > 1 else []
+    name = parts[0] if parts else ""
     if name in ("minimized", "focusid"):
+        if len(parts) >= 3 and clients.exists():
+            data = json.loads(clients.read_text(encoding="utf-8"))
+            for client in data:
+                if str(client.get("id")) == parts[2]:
+                    client["is_visible"] = (name == "focusid")
+            clients.write_text(json.dumps(data), encoding="utf-8")
+        if mode and name == "minimized" and not counter.exists():
+            counter.write_text("0", encoding="utf-8")
         sys.stdout.write(json.dumps({{"success": True}}))
     else:
         sys.stdout.write(json.dumps({{"error": "unknown function"}}))
@@ -900,6 +921,7 @@ if "-taskbar-tab" in args:
             "CASE_OS_MANGO_IPC": str(self.ipc_stub),
             "CASE_OS_FLATPAK": str(self.flatpak_stub),
             "CASE_OS_WEBAPP_WAIT": "5",
+            "CASE_OS_WEBAPP_SETTLE": "0.6",
         }
 
     def log_lines(self, path):
@@ -1374,6 +1396,36 @@ if "-taskbar-tab" in args:
         self.assertFalse(self.flatpak_log.exists())
         ipc = self.log_lines(self.ipc_log)
         self.assertEqual(ipc, [["get", "all-clients"]])
+
+    def test_start_hidden_rehides_client_that_reappears(self):
+        self.write_tabs([(UUID_A, "Shopping App")])
+        self.write_launcher(UUID_A, "Shopping App")
+        extra = self.setup_webapp_tools([], after_minimize="reshow")
+        settle = 0.6
+        extra["CASE_OS_WEBAPP_SETTLE"] = str(settle)
+        started = time.monotonic()
+        result = self.run_webapp("start", "--hidden", "Shopping App", extra=extra)
+        elapsed = time.monotonic() - started
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ipc = self.log_lines(self.ipc_log)
+        minimizes = [
+            line for line in ipc
+            if line == ["dispatch", "minimized,client,9001"]
+        ]
+        self.assertEqual(len(minimizes), 2)
+        self.assertIn("hidden again 1 time(s) after it reappeared", result.stderr)
+        self.assertLessEqual(elapsed, settle + 2.0)
+
+    def test_start_hidden_stops_when_client_vanishes_during_settle(self):
+        self.write_tabs([(UUID_A, "Shopping App")])
+        self.write_launcher(UUID_A, "Shopping App")
+        extra = self.setup_webapp_tools([], after_minimize="vanish")
+        extra["CASE_OS_WEBAPP_SETTLE"] = "10"
+        started = time.monotonic()
+        result = self.run_webapp("start", "--hidden", "Shopping App", extra=extra)
+        elapsed = time.monotonic() - started
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertLess(elapsed, 5.0)
 
     def test_toggle_name_for_three_states(self):
         self.write_tabs([(UUID_A, "Shopping App")])

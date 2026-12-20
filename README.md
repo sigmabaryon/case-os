@@ -426,7 +426,9 @@ picker of web apps that have a launcher, autostarted ones first, each row `<name
 that is not running starts visibly, visible clients are minimized, and a hidden one is focused.
 `case-os webapp start [--hidden] <name-or-id>` starts a web app or focuses an existing window;
 with `--hidden` an existing client is left alone, otherwise it launches the app and hides it as
-soon as its window appears.
+soon as its window appears. `start --hidden` keeps the window hidden for 20 s after it first
+appears (re-hiding it if Zen maps or activates it again, which happened at login in the test VM),
+so showing it in those first seconds from the picker can be undone once.
 
 Hiding is MangoWC's own minimize through `/usr/libexec/case-os/mango-ipc`: `mango-ipc dispatch
 minimized,client,<id>` puts the client in the scratchpad pool (hidden), and `mango-ipc dispatch
@@ -452,7 +454,9 @@ honours that only for a token from a focused surface, so the window was only fla
 `window_rule=activation_bypass:1` for web app ids (now in `/etc/mango/config.conf`) the click
 showed it. The first build read MangoWC's `get all-clients` reply as a bare list (it is
 `{"clients": [...]}`) and dispatched `focus_by_id` (the IPC name is `focusid`), so hiding fell back
-to a visible launch; both are fixed and the fix has not been run in the VM yet.
+to a visible launch; both are fixed, and the fixed reply parsing and `focusid` were run in the test
+VM on 2026-12-20 (picker, `toggle`, notification click all worked; the login race described above
+was found then).
 
 ### PDFs
 
