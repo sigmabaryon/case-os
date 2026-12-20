@@ -257,6 +257,10 @@ window_rule=is_floating:1,app_id:^(lxqt-policykit-agent|org\\.lxqt\\.lxqt-policy
 window_rule=is_floating:1,width:0.6,height:0.7,app_id:^app\\.zen_browser\\.zen$,title:Little Zen$
 # Kooha's main window is a small control panel; tiling it would take half the screen.
 window_rule=is_floating:1,app_id:^io\\.github\\.seadve\\.Kooha$
+# A web app's notification asks to activate its window when clicked; MangoWC only honours that
+# from a focused surface, so a hidden web app stayed hidden. Seen in the test VM: with this rule a
+# click brought the hidden window forward. Zen only asks on a click or a user-initiated focus().
+window_rule=activation_bypass:1,app_id:^app\\.zen_browser\\.zen\\.webapp-
 
 # The modifier every window-manager key below uses. One machine can change it without touching
 # this file by redefining it in /etc/mango/local.conf, which is read here if it exists.

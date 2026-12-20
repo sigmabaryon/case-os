@@ -317,6 +317,16 @@ the request there with response 1. Seen in the test VM on 2026-12-20: a screen a
 window both streamed through PipeWire, a monitors-only request listed only the screen, Esc left xdpw
 running, and fuzzel took over with the same rows while Vicinae's server was stopped.
 
+A video call in Zen, checked in the test VM on 2026-12-20 with a local WebRTC page (no accounts):
+one click asked for the microphone and the screen at once, Zen showed its own permission prompts
+(for the screen: "Allow 127.0.0.1:8765 to see your screen?" with "Use operating system settings"),
+the share picker listed the screen and the open windows, and a loopback `RTCPeerConnection`
+carried the shared screen (1280x800) or a single window (1498x980) and the microphone (a virtual
+PipeWire source in the VM). The VM has no camera, so the camera is untested. The same page as a
+Zen web app was not tested. A first attempt failed with `getDisplayMedia: NotFoundError` only
+because that Zen had been started from a serial console with `XDG_SESSION_TYPE=tty`; MangoWC
+imports `XDG_SESSION_TYPE=wayland` into the session, so apps started there are not affected.
+
 ### Screen recording
 
 Kooha (`io.github.seadve.Kooha`, from Flathub) records the screen through the ScreenCast portal,
@@ -327,7 +337,13 @@ cannot record a single window; it records a whole screen or an area of one. Reco
 `~/Videos/Kooha/Kooha-<date>-<time>.webm` (VP8 + Opus by default; `saving-location` empty means
 the XDG videos directory).
 
-Seen in the test VM: (to be filled in)
+Seen in the test VM on 2026-12-20 (Kooha 2.3.2): `$mod+d s v` opened it floating; a full-screen
+recording with the microphone and desktop audio on (virtual PipeWire sources standing in for a
+sound card) gave a 1280x800 VP8/Opus WebM in `~/Videos/Kooha/` in which both test tones were
+present, and it played back. The share picker showed the one Screen row. **Known issue:** in
+area mode the selector opened as a small floating window stuck at "Loading..." after the screen
+was chosen, so no area could be drawn; not diagnosed (the VM renders in software, so it may not
+happen on real hardware). Not verified on the laptop.
 
 ## Links and web apps
 
@@ -415,9 +431,23 @@ and no command is given, which crashes the compositor. The window maps for a mom
 before it is hidden, so a hidden web app can flash on screen once. The autostart entry lives in
 `~/.config/autostart` and is run by the session's XDG autostart, like 1Password.
 
-Memory: (to be measured)
+Memory, measured in the test VM as PSS summed over every process of Zen's sandbox, each after 90 s
+idle: Zen with its main window and one new tab used 492 MiB; adding the hidden Notify Test web app
+(a local test page sending a notification every 20 s) made it 566 MiB, 75 MiB more, of which the
+web app's own content process (`http://localhost` in `about:processes`) was 30 MiB, three
+preallocated content processes about 43 MiB and the parent the rest. With the main window closed
+and only the hidden web app left, Zen used 491 MiB, the same as a plain Zen. A real site such as
+Slack adds its own page weight on top of the 30 MiB.
 
-Seen in the test VM: (to be filled in)
+Seen in the test VM on 2026-12-20 (Zen 1.27.1b): the autostart entry was run by the session at
+login (`app-case\x2dos\x2dwebapp\x2d<id>@autostart.service`); notifications from the web app reached
+swaync and the notification capture store while it was hidden and while Zen's main window was
+closed. Clicking one did not bring the hidden window forward: Zen asks to activate it, and MangoWC
+honours that only for a token from a focused surface, so the window was only flagged urgent. With
+`window_rule=activation_bypass:1` for web app ids (now in `/etc/mango/config.conf`) the click
+showed it. The first build read MangoWC's `get all-clients` reply as a bare list (it is
+`{"clients": [...]}`) and dispatched `focus_by_id` (the IPC name is `focusid`), so hiding fell back
+to a visible launch; both are fixed and the fix has not been run in the VM yet.
 
 ### PDFs
 
@@ -440,7 +470,7 @@ of `text/plain`, so without their own entries they would fall through to `text/p
 `yazi` opens plain text with Text Editor through its `open` opener (`xdg-open`) and source files in
 `$EDITOR`; Thunar follows `mimeapps.list` through GIO. A user's own `~/.config/mimeapps.list` wins.
 
-Seen in the test VM: (to be filled in)
+Not yet run in the test VM.
 
 ## Media player
 
@@ -546,7 +576,13 @@ That writes `/etc/firewalld/policies/case-os-localsend.xml`, which then wins ove
 policy allows the service (as root it queries firewalld and warns if firewalld is not running; as
 a user it checks that the policy file exists and points to `sudo case-os doctor`).
 
-Seen in the test VM: (to be filled in)
+Seen in the test VM on 2026-12-20 (LocalSend 1.19.1): `$mod+d a s` opened it on its Receive
+screen with its device name, listening on 53317 over TCP and UDP. Its API answered only with a
+client certificate (LocalSend 2.x uses mutual TLS), returning the same alias as the window. A
+first build edited the public zone and the upgraded VM never got the port, because its own
+`/etc/firewalld/zones/public.xml` won the `/etc` merge; that is why the policy exists, and the
+policy itself has not been run in the VM yet. Discovery by a second device was not tested: QEMU's
+user-mode network carries no multicast.
 
 ## Bar
 
@@ -687,7 +723,12 @@ status` prints the state (`status --json` is the bar's module) and `case-os nigh
 prints the effective values and any warnings. `case-os doctor` checks the unit, `wlsunset` and the
 config warnings.
 
-Seen in the test VM: (to be filled in)
+Seen in the test VM on 2026-12-20: the bar's click and `$mod+d h d n` turned it on and off,
+`wlsunset -T 6500 -t 5000 -S 07:00 -s 19:00` ran with no location, an override file changed the
+arguments and a bad line was reported, and the state held across logout and login both ways. The
+VM's virtio GPU has no gamma control (`gamma control of output Virtual-1 failed`), so no colour
+change could be seen there. The moon did not draw in that build because `status --json` printed
+several lines and Waybar's json module reads one; it now prints one line, not yet seen in the VM.
 
 ## Per-user setup
 
