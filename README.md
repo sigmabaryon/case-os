@@ -164,7 +164,7 @@ the initramfs is built: IBM Plex Sans on this image.
 | `system_files/etc/xdg/autostart/com.onepassword.OnePassword.desktop` | 1Password's autostart entry (`NoDisplay`, starts `1password --silent` with the session) | ours |
 | `system_files/usr/share/case-os/sunshine/` | Sunshine's seed config and apps, copied to `~/.config/sunshine/` only when missing | ours |
 | `system_files/usr/lib/systemd/user/app-dev.lizardbyte.app.Sunshine.service.d/10-case-os.conf` | Sunshine's user-unit drop-in: it runs only with `/etc/case-os/remote-host`, and the RPM's `sleep 5` becomes `stream-output seed` and `ensure` | ours |
-| `system_files/usr/lib/firewalld/{zones/tailscale.xml,services/sunshine.xml,services/localsend.xml}` | the `tailscale` zone (interface `tailscale0`, with ssh), the Sunshine service ports and LocalSend's 53317/tcp+udp service | ours |
+| `system_files/usr/lib/firewalld/{zones/tailscale.xml,services/sunshine.xml,services/localsend.xml,policies/case-os-localsend.xml}` | the `tailscale` zone (interface `tailscale0`, with ssh), the Sunshine service ports, LocalSend's 53317/tcp+udp service and its policy for the public, home and work zones | ours |
 | `system_files/usr/libexec/case-os/nightlight`, `system_files/usr/lib/systemd/user/case-os-nightlight.service` | wlsunset night light on fixed times, off by default, toggled from the bar or `$mod+d h d n`, with its optional config in `~/.config/case-os/nightlight.conf` | ours |
 | `system_files/usr/libexec/case-os/moonlight` | launches Moonlight, or streams a host from `CASE_OS_REMOTE,<host tailnet IP>` in `/etc/mango/local.conf` | ours |
 | `system_files/usr/lib/systemd/user/vicinae.service.d/10-case-os.conf`, `system_files/usr/share/case-os/vicinae/`, `system_files/usr/libexec/case-os/launcher`, `system_files/usr/libexec/case-os/menu` | Vicinae's unit drop-in, the `settings.json` it seeds and the defaults that imports, and `$mod+Space`'s Vicinae-or-fuzzel wrapper and its clipboard/windows deeplinks, and the pickers' dmenu helper | ours |
@@ -320,8 +320,12 @@ running, and fuzzel took over with the same rows while Vicinae's server was stop
 ### Screen recording
 
 Kooha (`io.github.seadve.Kooha`, from Flathub) records the screen through the ScreenCast portal,
-so the share picker chooses the screen or window. `$mod+d s v` opens it, and its small control
-panel floats (`window_rule` in `/etc/mango/config.conf`).
+so the share picker chooses the screen. `$mod+d s v` opens it, and its small control
+panel floats (`window_rule` in `/etc/mango/config.conf`). Kooha 2.3.2 asks the ScreenCast portal
+for monitors only (`SelectSources` types=1), so the share picker shows only Screen rows and Kooha
+cannot record a single window; it records a whole screen or an area of one. Recordings land in
+`~/Videos/Kooha/Kooha-<date>-<time>.webm` (VP8 + Opus by default; `saving-location` empty means
+the XDG videos directory).
 
 Seen in the test VM: (to be filled in)
 
@@ -510,18 +514,24 @@ The files and which user file overrides which:
 LocalSend (`org.localsend.localsend_app`, from Flathub) sends files and messages to other
 LocalSend devices on the local network. It uses port 53317 for discovery (multicast UDP) and
 transfer (HTTPS over TCP). The image ships the firewalld service `localsend`
-(`/usr/lib/firewalld/services/localsend.xml`) and adds it to the `public` zone at build time, so
-the firewall port is always open in the public zone, but nothing answers on it unless LocalSend
-is running. It is one port, not a range, because LocalSend
-uses 53317 for both protocols.
+(`/usr/lib/firewalld/services/localsend.xml`) and the policy `case-os-localsend`
+(`/usr/lib/firewalld/policies/case-os-localsend.xml`), which allows the `localsend` service
+(53317/tcp+udp) from the `public`, `home` and `work` zones to `HOST`. Nothing answers on the port
+unless LocalSend is running. It is one port, not a range, because LocalSend uses 53317 for both
+protocols.
 
-The zone entry lands in `/etc/firewalld/zones/public.xml`; bootc's `/etc` merge carries it to
-installed machines unless an admin already changed that zone. To close it again:
+The policy lives in `/usr/lib` rather than editing the `public` zone because zones live in
+`/etc/firewalld/zones/public.xml` on an installed machine, and bootc's `/etc` merge keeps the
+installer's copy, so a zone edit in the image never reached upgraded machines. `/usr/lib` updates
+with the image, and no `/etc` file overrides the policy unless an admin writes one of the same
+name. To close it again:
 
-    sudo firewall-cmd --permanent --zone=public --remove-service=localsend && sudo firewall-cmd --reload
+    sudo firewall-cmd --permanent --policy=case-os-localsend --remove-service=localsend && sudo firewall-cmd --reload
 
-`$mod+d a s` opens LocalSend. `case-os doctor` reports whether the service is in the public
-zone (as root it reads the zone file; as a user it asks firewalld).
+That writes `/etc/firewalld/policies/case-os-localsend.xml`, which then wins over the image's copy.
+`$mod+d a s` opens LocalSend. `case-os doctor` reports whether firewalld's `case-os-localsend`
+policy allows the service (as root it queries firewalld and warns if firewalld is not running; as
+a user it checks that the policy file exists and points to `sudo case-os doctor`).
 
 Seen in the test VM: (to be filled in)
 

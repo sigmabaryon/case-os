@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A policy rather than an edit of the public zone: zones live in /etc on an installed machine
+     and bootc's /etc merge keeps the installer's copy, while /usr/lib updates with the image. -->
+<policy target="CONTINUE" priority="-100">
+  <short>LocalSend</short>
+  <description>LocalSend's port 53317 (tcp and udp) from the public, home and work zones to this machine. Nothing answers on it unless LocalSend is running.</description>
+  <ingress-zone name="public"/>
+  <ingress-zone name="home"/>
+  <ingress-zone name="work"/>
+  <egress-zone name="HOST"/>
+  <service name="localsend"/>
+</policy>

@@ -381,7 +381,7 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /usr/share/icons/Adwaita/symbolic/status/sink-volume-high-symbolic.svg \
          /usr/share/icons/Adwaita/symbolic/status/source-volume-high-symbolic.svg \
          /usr/lib/firewalld/zones/tailscale.xml /usr/lib/firewalld/services/sunshine.xml \
-         /usr/lib/firewalld/services/localsend.xml \
+         /usr/lib/firewalld/services/localsend.xml /usr/lib/firewalld/policies/case-os-localsend.xml \
          /usr/share/case-os/sunshine/sunshine.conf /usr/share/case-os/sunshine/apps.json \
          /usr/share/vicinae/themes/dark-modern-hc.toml /usr/share/case-os/vicinae/settings.json /usr/share/case-os/vicinae/case-os.jsonc /usr/bin/node \
          /usr/share/case-os/ghostty/config /usr/share/case-os/ghostty/stub.ghostty /etc/skel/.config/ghostty/config.ghostty /usr/libexec/case-os/ghostty-config-migrate \
@@ -608,15 +608,14 @@ read -r cache_header < "$shell_home/.cache/case-os/bash/starship.sh"
 [[ $cache_header == *"$stamp" ]] ||
     { echo "interactive shell: starship cache header has no stamp: $cache_header" >&2; exit 1; }
 rm -rf "$shell_home"
-# The tailscale0 zone and the Sunshine and LocalSend services (system_files/usr/lib/firewalld) must load.
+# The tailscale0 zone, the LocalSend policy and the Sunshine and LocalSend services
+# (system_files/usr/lib/firewalld) must load.
 firewall-offline-cmd --check-config
 [[ $(firewall-offline-cmd --get-zone-of-interface=tailscale0) == tailscale ]] || { echo "firewalld: tailscale0 is not in the tailscale zone" >&2; exit 1; }
-# Add LocalSend to the default public zone. This writes /etc/firewalld/zones/public.xml, which
-# bootc's /etc merge carries to installed machines unless the admin already changed that zone; the
-# ports only answer while LocalSend runs.
-[[ $(firewall-offline-cmd --get-default-zone) == public ]] || { echo "firewalld: default zone is not public" >&2; exit 1; }
-firewall-offline-cmd --zone=public --add-service=localsend
-firewall-offline-cmd --zone=public --query-service=localsend || { echo "firewalld: localsend is not in the public zone" >&2; exit 1; }
+# The LocalSend policy ships in /usr/lib/firewalld/policies: zones live in /etc on an installed
+# machine and bootc's /etc merge keeps the installer's copy, while /usr/lib updates with the image.
+firewall-offline-cmd --policy=case-os-localsend --query-service=localsend || { echo "firewalld: localsend is not in the case-os-localsend policy" >&2; exit 1; }
+[[ ! -e /etc/firewalld/zones/public.xml ]] || { echo "firewalld: image must not ship /etc/firewalld/zones/public.xml" >&2; exit 1; }
 
 ### Night light: wlsunset on fixed times, off by default; the bar's moon toggles it.
 [[ -e /usr/libexec/case-os/nightlight && -e /usr/lib/systemd/user/case-os-nightlight.service ]] ||

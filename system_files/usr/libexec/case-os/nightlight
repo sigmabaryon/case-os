@@ -221,7 +221,7 @@ cmd_status() {
         human="Night light is enabled but not running: check journalctl --user -u case-os-nightlight"
     fi
     if (( json )); then
-        jq -n --arg text "$MOON" --arg class "$state" --arg tooltip "$tooltip" \
+        jq -cn --arg text "$MOON" --arg class "$state" --arg tooltip "$tooltip" \
             '{text: $text, class: $class, tooltip: $tooltip}'
     else
         printf '%s\n' "$human"

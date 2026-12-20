@@ -878,29 +878,24 @@ else
     ok "mpv $mpv_version with uosc $uosc_version"
 ### Firewall
 section "Firewall"
-if [[ -r /etc/firewalld/zones/public.xml ]]; then
-    if grep -q '<service name="localsend"/>' /etc/firewalld/zones/public.xml; then
-        ok "LocalSend's port 53317 is open in the public zone"
+if (( EUID == 0 )); then
+    fw_state=$(timeout 5 firewall-cmd --state 2>/dev/null || true)
+    fw_state=$(trim "$fw_state")
+    if [[ $fw_state != running ]]; then
+        warn "firewalld is not running"
     else
-        warn "LocalSend's port 53317 is closed in the public zone (firewall-cmd --permanent --zone=public --add-service=localsend)"
+        fw_localsend=$(timeout 5 firewall-cmd --policy=case-os-localsend --query-service=localsend 2>/dev/null || true)
+        fw_localsend=$(trim "$fw_localsend")
+        if [[ $fw_localsend == yes ]]; then
+            ok "LocalSend's port 53317 is open (firewalld policy case-os-localsend)"
+        else
+            warn "LocalSend's port 53317 is not open: the case-os-localsend firewalld policy is missing or changed (firewall-cmd --info-policy=case-os-localsend)"
+        fi
     fi
-elif command -v firewall-cmd >/dev/null 2>&1; then
-    rc=0
-    fw_localsend=$(timeout 5 firewall-cmd --zone=public --query-service=localsend 2>/dev/null) || rc=$?
-    fw_localsend=$(trim "$fw_localsend")
-    case $fw_localsend in
-        yes)
-            ok "LocalSend's port 53317 is open in the public zone"
-            ;;
-        no)
-            warn "LocalSend's port 53317 is closed in the public zone (firewall-cmd --permanent --zone=public --add-service=localsend)"
-            ;;
-        *)
-            info "run as root to check LocalSend's firewall port (sudo case-os doctor)"
-            ;;
-    esac
+elif [[ -e /usr/lib/firewalld/policies/case-os-localsend.xml ]]; then
+    info "LocalSend's port 53317 is allowed by the case-os-localsend policy (sudo case-os doctor checks firewalld has it)"
 else
-    info "run as root to check LocalSend's firewall port (sudo case-os doctor)"
+    warn "the case-os-localsend firewalld policy is missing"
 fi
 
 ### Night light
