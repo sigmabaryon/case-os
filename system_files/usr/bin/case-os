@@ -5,13 +5,14 @@
 #   case-os status             image, kernel, Secure Boot, SELinux, failed units, update timer
 #   case-os keys [filter]      print generated keybindings (respects /etc/mango/local.conf)
 #   case-os tpm                read-only LUKS + TPM seal state
-#   case-os doctor [--quiet]   read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, app updates, portals, media
+#   case-os doctor [--quiet]   read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, app updates, portals, media, night light, firewall
 #   case-os tailscale-operator [user]  let a user run tailscale without sudo (per tailscale account)
 #   case-os remote-host enable <user>|disable|status  Sunshine remote-desktop host (off by default)
 #   case-os battery-limit on|off|toggle|status  battery charge limit at about 80% (off by default)
+#   case-os nightlight on|off|toggle|status|config  night light (wlsunset on fixed times, off by default)
 #   case-os backup setup|now|status|browse   USB restic backup of your home directory
 #   case-os notify-summary     Summarize recent notifications in one notification (on demand only)
-#   case-os webapp [list|fix|remove <name-or-id>]  Zen taskbar-tab web apps (see `list`, `fix`, `remove`)
+#   case-os webapp [list|fix|remove|autostart|start|toggle]  Zen taskbar-tab web apps (see `case-os webapp`)
 set -euo pipefail
 
 usage() {
@@ -24,13 +25,14 @@ Commands:
   status             Show booted/staged image, kernel, Secure Boot, SELinux, timer
   keys [filter]      Print generated keybindings (optionally filtered)
   tpm                Inspect LUKS + TPM seal state (read-only)
-  doctor [--quiet]   Read-only health check (failed units, SELinux, image, firmware, NVMe, disks, TPM, microcode, app updates, portals, media)
+  doctor [--quiet]   Read-only health check (failed units, SELinux, image, firmware, NVMe, disks, TPM, microcode, app updates, portals, media, night light, firewall)
   tailscale-operator [user]  Let a user (default: you) run tailscale without sudo, on the selected account
   remote-host enable <user>|disable|status   Make this machine a Sunshine remote-desktop host (off by default)
   battery-limit on|off|toggle|status  Battery charge limit at about 80% (off by default)
+  nightlight on|off|toggle|status|config  Night light (wlsunset on fixed times, off by default)
   backup setup|now|status|browse   USB restic backup of your home directory
   notify-summary     Summarize recent notifications in one notification (on demand only)
-  webapp [list|fix|remove <name-or-id>]  Manage Zen's taskbar-tab web apps
+  webapp [list|fix|remove|autostart|start|toggle]  Manage Zen's taskbar-tab web apps
 EOF
 }
 
@@ -311,6 +313,7 @@ case "${1:-}" in
     battery-limit) shift; cmd_battery_limit "$@" ;;
     backup) shift; exec /usr/libexec/case-os/backup "$@" ;;
     notify-summary) shift; exec /usr/libexec/case-os/notify-summary "$@" ;;
+    nightlight) shift; exec /usr/libexec/case-os/nightlight "$@" ;;
     webapp) shift; exec /usr/libexec/case-os/webapp "$@" ;;
     doctor)   shift; cmd_doctor "$@" ;;
     -h|--help|"") usage ;;

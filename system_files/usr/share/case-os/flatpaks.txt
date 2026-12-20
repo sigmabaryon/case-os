@@ -1,3 +1,5 @@
 # Flathub apps installed system-wide on first boot, one id per line.
 app.zen_browser.zen
 com.moonlight_stream.Moonlight
+io.github.seadve.Kooha
+org.localsend.localsend_app

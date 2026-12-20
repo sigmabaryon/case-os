@@ -5,6 +5,10 @@
     case-os webapp fix                     repair portal desktop entries
     case-os webapp list                    list web apps and launcher state
     case-os webapp remove <name-or-id>     remove a web app
+    case-os webapp autostart <name-or-id>  start a web app hidden at login
+    case-os webapp autostart --off <name-or-id>  stop starting it hidden at login
+    case-os webapp start [--hidden] <name-or-id>  start or focus a web app
+    case-os webapp toggle [<name-or-id>]   show or hide a web app (picker without a name)
 
 Web apps are created only by Zen's "Add tab to taskbar" button at the end of
 the URL bar, never by hand: Zen re-creates an unknown id under a new uuid and
@@ -18,6 +22,12 @@ to the working `flatpak run app.zen_browser.zen -taskbar-tab <id> -new-window
 <url> -container <n>` and sets StartupWMClass to the desktop file name. The
 case-os-webapp-fix.path user unit runs it whenever the portal writes one, and
 42-webapp-fix runs it at login.
+
+Background web apps use MangoWC's own minimize and focus IPC: minimize puts a
+client in the scratchpad pool (hidden), and focus_by_id brings it back. A user
+autostart entry in ~/.config/autostart runs `webapp start --hidden <id>` at
+login. toggle_named_scratchpad without a command argument crashes MangoWC
+0.19.8 when no client matches, so it is never used here.
 """
 
 import json
@@ -27,6 +37,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -38,6 +49,18 @@ import zenlib  # noqa: E402
 
 PORTAL_PREFIX = f"{zenlib.ZEN_APP}.webapp-"
 RESERVED_EXEC_CHARS = set(" \t\r\n\"'\\><~|&;$*?#()`")
+DEFAULT_MANGO_IPC = "/usr/libexec/case-os/mango-ipc"
+DEFAULT_MENU = "/usr/libexec/case-os/menu"
+AUTOSTART_PREFIX = "case-os-webapp-"
+AUTOSTART_EXEC = "/usr/libexec/case-os/webapp start --hidden"
+HOWTO_FIRST_LINE = (
+    'To add a web app, open the site in Zen and click "Add tab to taskbar" '
+    "at the end of the URL bar."
+)
+MENU_TIMEOUT = 120
+IPC_TIMEOUT = 5
+WEBAPP_WAIT = 120.0
+POLL_INTERVAL = 0.5
 
 
 class WebappError(Exception):
@@ -62,6 +85,41 @@ def applications_dir():
 
 def icons_dir():
     return home_dir() / ".local/share/xdg-desktop-portal/icons"
+
+
+def autostart_dir():
+    return home_dir() / ".config/autostart"
+
+
+def autostart_path(ident):
+    return autostart_dir() / f"{AUTOSTART_PREFIX}{ident}.desktop"
+
+
+def autostart_files():
+    """Autostart entries written by `webapp autostart`, keyed by web app id."""
+    directory = autostart_dir()
+    try:
+        entries = sorted(directory.iterdir(), key=lambda p: p.name)
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    except OSError as exc:
+        log(f"{directory}: {exc}")
+        return {}
+    result = {}
+    for path in entries:
+        name = path.name
+        if not (name.startswith(AUTOSTART_PREFIX) and name.endswith(".desktop")):
+            continue
+        ident = name[len(AUTOSTART_PREFIX):-len(".desktop")]
+        if not ident:
+            continue
+        try:
+            st = path.lstat()
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            result[ident] = path
+    return result
 
 
 def taskbar_json_path():
@@ -149,9 +207,12 @@ def read_text_exact(path):
         return f.read()
 
 
-def atomic_write(path, text):
-    st = path.stat()
-    mode = stat.S_IMODE(st.st_mode)
+def atomic_write(path, text, mode=None):
+    if mode is None:
+        try:
+            mode = stat.S_IMODE(path.stat().st_mode)
+        except FileNotFoundError:
+            mode = 0o644
     fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
@@ -413,12 +474,16 @@ def url_host(url):
 
 
 def print_howto():
-    print('To add a web app, open the site in Zen and click "Add tab to taskbar" at the end of the URL bar.')
+    print(HOWTO_FIRST_LINE)
     print("In the portal's dialog, if the name field is empty, type a name, or no launcher is created.")
     print("Zen creates its launcher entry and it appears in the launcher.")
     print("  case-os webapp list                 list web apps and launcher state")
     print("  case-os webapp fix                  repair launcher entries")
     print("  case-os webapp remove <name-or-id>  remove a web app (close Zen first)")
+    print("  case-os webapp autostart <name-or-id>  start a web app hidden at login")
+    print("  case-os webapp autostart --off <name-or-id>  stop starting it hidden")
+    print("  case-os webapp start [--hidden] <name-or-id>  start or focus a web app")
+    print("  case-os webapp toggle [<name-or-id>]  show or hide a web app (picker without a name)")
 
 
 def cmd_fix():
@@ -474,11 +539,178 @@ def load_tabs_for_list():
     return zenlib.parse_taskbar_tabs(data)
 
 
-def cmd_list():
+def load_known_entries():
+    """Taskbar tabs and orphan portal entries, with their desktop files."""
     tabs = load_tabs_for_list()
     files = portal_files()
     by_name = {path.name: path for path in files}
+    entries = []
+    owned_names = set()
+    for tab in tabs:
+        names = tab_desktop_names(tab)
+        owned_names.update(names)
+        path = tab_desktop_path(tab, by_name)
+        entries.append({
+            "kind": "tab",
+            "id": tab["id"],
+            "tab": tab,
+            "desktop": path,
+            "name": tab_display_name(tab, path),
+            "json_name": (tab.get("name") or "").strip(),
+        })
+    for filename in sorted(by_name):
+        if filename in owned_names:
+            continue
+        path = by_name[filename]
+        info = {}
+        try:
+            info = desktop_info(read_text_exact(path)) or {}
+        except (OSError, UnicodeDecodeError):
+            pass
+        appid = desktop_appid(path)
+        ident = id_from_appid(appid)
+        name = (info.get("name") or "").strip() or ident
+        entries.append({
+            "kind": "orphan",
+            "id": ident,
+            "appid": appid,
+            "desktop": path,
+            "name": name,
+            "json_name": "",
+        })
+    return entries
+
+
+def entry_matches(entry, query_cf):
+    names = [
+        entry.get("id", ""),
+        entry.get("name", ""),
+        entry.get("json_name", ""),
+    ]
+    if entry.get("kind") == "tab":
+        names.append(desktop_id_for(entry["id"]))
+        if entry.get("desktop") is not None:
+            names.append(desktop_appid(entry["desktop"]))
+    elif entry.get("appid"):
+        names.append(entry["appid"])
+    return any(name and str(name).casefold() == query_cf for name in names)
+
+
+def resolve_one(query, entries=None):
+    if entries is None:
+        entries = load_known_entries()
+    query_cf = query.casefold()
+    matches = [entry for entry in entries if entry_matches(entry, query_cf)]
+    if not matches:
+        print(f"webapp: no web app matches {query!r}", file=sys.stderr)
+        return None
+    if len(matches) > 1:
+        print(f"webapp: {query!r} is ambiguous ({len(matches)} matches)", file=sys.stderr)
+        return None
+    return matches[0]
+
+
+def autostart_text(name, ident):
+    return (
+        "[Desktop Entry]\n"
+        "Type=Application\n"
+        f"Name={name} (background)\n"
+        f"Comment=Starts the {name} web app hidden at login (case-os webapp autostart)\n"
+        f"Exec={AUTOSTART_EXEC} {ident}\n"
+        "NoDisplay=true\n"
+        f"X-case-os-webapp={ident}\n"
+    )
+
+
+def no_launcher_error(target):
+    print(
+        f"webapp: {target['name']} has no launcher desktop file; add it again from Zen's URL bar",
+        file=sys.stderr,
+    )
+    return 1
+
+
+def cmd_autostart(query):
+    entries = load_known_entries()
+    target = resolve_one(query, entries)
+    if target is None:
+        return 1
+    if target["kind"] == "orphan":
+        print(
+            f"webapp: {target['name']} is an orphan launcher with no taskbar tab; "
+            f"remove it with case-os webapp remove {target['id']}",
+            file=sys.stderr,
+        )
+        return 1
+    if target["desktop"] is None:
+        return no_launcher_error(target)
+    ident = target["id"]
+    name = target["name"]
+    path = autostart_path(ident)
+    text = autostart_text(name, ident)
+    try:
+        if path.exists():
+            try:
+                if read_text_exact(path) == text:
+                    print(f"webapp: {name} starts hidden at login")
+                    return 0
+            except (OSError, UnicodeDecodeError):
+                pass
+        path.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(path, text, mode=0o644)
+    except OSError as exc:
+        log(f"{path}: {exc}")
+        return 1
+    print(f"webapp: {name} starts hidden at login")
+    return 0
+
+
+def cmd_autostart_off(query):
+    query_cf = query.casefold()
+    entries = load_known_entries()
+    auto = autostart_files()
+    known_ids = {entry["id"] for entry in entries}
+    matches = []
+    for entry in entries:
+        if entry_matches(entry, query_cf):
+            ident = entry["id"]
+            matches.append({
+                "id": ident,
+                "name": entry["name"],
+                "path": auto.get(ident) or autostart_path(ident),
+            })
+    for ident, path in auto.items():
+        if ident in known_ids:
+            continue
+        if ident.casefold() == query_cf or desktop_id_for(ident).casefold() == query_cf:
+            matches.append({"id": ident, "name": ident, "path": path})
+    if not matches:
+        print(f"webapp: no web app matches {query!r}", file=sys.stderr)
+        return 1
+    if len(matches) > 1:
+        print(f"webapp: {query!r} is ambiguous ({len(matches)} matches)", file=sys.stderr)
+        return 1
+    target = matches[0]
+    path = target["path"]
+    if not (path.is_file() or path.is_symlink()):
+        print(f"webapp: {target['name']} has no autostart entry", file=sys.stderr)
+        return 1
+    try:
+        path.unlink()
+    except OSError as exc:
+        log(f"{path}: {exc}")
+        return 1
+    print(f"webapp: removed {path}")
+    return 0
+
+
+def cmd_list():
+    tabs = load_tabs_for_list()
+    files = portal_files()
+    autostarts = autostart_files()
+    by_name = {path.name: path for path in files}
     seen = set()
+    known_ids = set()
     rows = []
     for tab in tabs:
         path = tab_desktop_path(tab, by_name)
@@ -492,7 +724,9 @@ def cmd_list():
                 status = desktop_status(text, appid)
             except (OSError, UnicodeDecodeError):
                 status = "needs fix"
-        rows.append((tab_display_name(tab, path), url_host(tab["start_url"]), tab["id"], status))
+        auto = "autostart" if tab["id"] in autostarts else "-"
+        known_ids.add(tab["id"])
+        rows.append((tab_display_name(tab, path), url_host(tab["start_url"]), tab["id"], status, auto))
     for filename in sorted(by_name):
         if filename in seen:
             continue
@@ -504,18 +738,23 @@ def cmd_list():
             pass
         appid = desktop_appid(path)
         ident = id_from_appid(appid)
+        known_ids.add(ident)
         name = (info.get("name") or "").strip() or ident
         url = None
         if info.get("exec"):
             tokens = parse_exec_args(info["exec"])
             if tokens is not None:
                 _, url, _ = extract_exec_fields(tokens)
-        rows.append((name, url_host(url), ident, "orphan"))
+        rows.append((name, url_host(url), ident, "orphan", "-"))
+    for ident in sorted(autostarts):
+        if ident in known_ids:
+            continue
+        rows.append((ident, "", ident, "missing", "autostart"))
     if not rows:
         print_howto()
         return 0
-    for name, host, ident, status in rows:
-        print(f"{name}\t{host}\t{ident}\t{status}")
+    for name, host, ident, status, auto in rows:
+        print(f"{name}\t{host}\t{ident}\t{status}\t{auto}")
     return 0
 
 
@@ -773,6 +1012,310 @@ def cmd_remove(query):
     return 0
 
 
+def flatpak_bin():
+    return os.environ.get("CASE_OS_FLATPAK") or zenlib.FLATPAK
+
+
+def mango_ipc_bin():
+    return os.environ.get("CASE_OS_MANGO_IPC") or DEFAULT_MANGO_IPC
+
+
+def get_clients():
+    """(ok, clients) from MangoWC's `get all-clients`; ok is False when the
+    IPC socket is missing or the reply is unreadable."""
+    try:
+        result = subprocess.run(
+            [mango_ipc_bin(), "get", "all-clients"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            timeout=IPC_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False, []
+    if result.returncode != 0:
+        return False, []
+    try:
+        data = json.loads(result.stdout or "[]")
+    except ValueError:
+        return False, []
+    if not isinstance(data, list):
+        return False, []
+    return True, [client for client in data if isinstance(client, dict)]
+
+
+def dispatch(command):
+    try:
+        result = subprocess.run(
+            [mango_ipc_bin(), "dispatch", command],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            timeout=IPC_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        log(f"mango-ipc dispatch {command}: {exc}")
+        return False
+    if result.returncode != 0:
+        detail = result.stderr.strip()
+        log(f"mango-ipc dispatch {command} failed" + (f": {detail}" if detail else ""))
+        return False
+    return True
+
+
+def app_clients(clients, app_id):
+    return [client for client in clients if client.get("appid") == app_id]
+
+
+def parse_launch(target):
+    path = target.get("desktop")
+    if path is None:
+        return None
+    try:
+        text = read_text_exact(path)
+    except (OSError, UnicodeDecodeError) as exc:
+        log(f"{path}: {exc}")
+        return None
+    appid = desktop_appid(path)
+    fixed = fix_desktop_text(text, appid)
+    if fixed is None:
+        log(f"{path}: cannot parse the Exec= line")
+        return None
+    info = desktop_info(fixed) or {}
+    raw = info.get("exec")
+    if raw is None:
+        log(f"{path}: no Exec= line")
+        return None
+    tokens = parse_exec_args(raw)
+    if tokens is None:
+        log(f"{path}: cannot parse the Exec= line")
+        return None
+    tab_id, url, container = extract_exec_fields(tokens)
+    if tab_id is None or url is None:
+        log(f"{path}: Exec= has no -taskbar-tab or -new-window")
+        return None
+    return {"tab_id": tab_id, "url": url, "container": container}
+
+
+def launch_argv(info):
+    return [
+        flatpak_bin(),
+        "run",
+        zenlib.ZEN_APP,
+        "-taskbar-tab",
+        info["tab_id"],
+        "-new-window",
+        info["url"],
+        "-container",
+        info["container"],
+    ]
+
+
+def spawn_detached(argv):
+    try:
+        subprocess.Popen(
+            argv,
+            start_new_session=True,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            close_fds=True,
+        )
+    except OSError as exc:
+        log(f"cannot start {argv[0]}: {exc}")
+        return False
+    return True
+
+
+def webapp_wait():
+    raw = os.environ.get("CASE_OS_WEBAPP_WAIT")
+    if raw is None or not raw.strip():
+        return WEBAPP_WAIT
+    try:
+        value = float(raw)
+    except ValueError:
+        return WEBAPP_WAIT
+    return max(0.0, value)
+
+
+def start_target(target, hidden, info=None):
+    if info is None:
+        info = parse_launch(target)
+    if info is None:
+        if target.get("desktop") is None:
+            return no_launcher_error(target)
+        return 1
+    app_id = desktop_id_for(info["tab_id"])
+    ok, clients = get_clients()
+    if not ok:
+        print(
+            f"webapp: MangoWC IPC is not available; starting {target['name']} visibly",
+            file=sys.stderr,
+        )
+        return 0 if spawn_detached(launch_argv(info)) else 1
+    existing = app_clients(clients, app_id)
+    if existing:
+        if hidden:
+            return 0
+        first = existing[0]
+        return 0 if dispatch(f"focus_by_id,client,{first.get('id')}") else 1
+    if not spawn_detached(launch_argv(info)):
+        return 1
+    if not hidden:
+        return 0
+    wait = webapp_wait()
+    deadline = time.monotonic() + wait
+    while True:
+        ok, clients = get_clients()
+        if ok:
+            found = app_clients(clients, app_id)
+            if found:
+                cid = found[0].get("id")
+                return 0 if dispatch(f"minimized,client,{cid}") else 1
+        now = time.monotonic()
+        if now >= deadline:
+            break
+        time.sleep(min(POLL_INTERVAL, deadline - now))
+    log(f"{target['name']} did not appear within {wait:g} s; it may still be opening")
+    return 1
+
+
+def cmd_start(query, hidden):
+    target = resolve_one(query)
+    if target is None:
+        return 1
+    return start_target(target, hidden)
+
+
+def app_state(clients, app_id):
+    matches = app_clients(clients, app_id)
+    if not matches:
+        return "not running"
+    if any(client.get("is_visible") for client in matches):
+        return "shown"
+    return "hidden"
+
+
+def toggle_launch(target, info, app_id, clients):
+    matching = app_clients(clients, app_id)
+    if not matching:
+        return 0 if spawn_detached(launch_argv(info)) else 1
+    visible = [client for client in matching if client.get("is_visible")]
+    if visible:
+        for client in visible:
+            if not dispatch(f"minimized,client,{client.get('id')}"):
+                return 1
+        return 0
+    first = matching[0]
+    return 0 if dispatch(f"focus_by_id,client,{first.get('id')}") else 1
+
+
+def cmd_toggle(query=None):
+    if query is not None:
+        target = resolve_one(query)
+        if target is None:
+            return 1
+        info = parse_launch(target)
+        if info is None:
+            if target.get("desktop") is None:
+                return no_launcher_error(target)
+            return 1
+        app_id = desktop_id_for(info["tab_id"])
+        ok, clients = get_clients()
+        if not ok:
+            print(
+                f"webapp: MangoWC IPC is not available; starting {target['name']} visibly",
+                file=sys.stderr,
+            )
+            return 0 if spawn_detached(launch_argv(info)) else 1
+        return toggle_launch(target, info, app_id, clients)
+
+    entries = [
+        entry for entry in load_known_entries()
+        if entry.get("desktop") is not None
+    ]
+    if not entries:
+        try:
+            subprocess.run(
+                ["notify-send", "-a", "Web apps", "Web apps", HOWTO_FIRST_LINE],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=10,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+        return 0
+
+    ok, clients = get_clients()
+    if not ok:
+        clients = []
+    autostarts = autostart_files()
+    records = []
+    for order, entry in enumerate(entries):
+        app_id = desktop_id_for(entry["id"])
+        state = app_state(clients, app_id)
+        auto_rank = 0 if entry["id"] in autostarts else 1
+        records.append((auto_rank, order, entry, state))
+    records.sort(key=lambda record: (record[0], record[1]))
+    labels = "".join(
+        f"{entry['name']} — {state}\n"
+        for _, _, entry, state in records
+    )
+    menu = os.environ.get("CASE_OS_MENU") or DEFAULT_MENU
+    try:
+        result = subprocess.run(
+            [menu, "--index", "Web apps"],
+            input=labels,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            timeout=MENU_TIMEOUT,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        log("menu: timed out")
+        return 1
+    except (OSError, subprocess.SubprocessError) as exc:
+        log(f"menu: {exc}")
+        return 1
+    if result.returncode == 1:
+        return 0
+    if result.returncode != 0:
+        detail = result.stderr.strip()
+        log(f"menu: exit {result.returncode}" + (f": {detail}" if detail else ""))
+        return 1
+    lines = result.stdout.strip().splitlines()
+    try:
+        index = int(lines[0].strip()) if lines else None
+    except ValueError:
+        index = None
+    if index is None or not 0 <= index < len(records):
+        log("menu: invalid index")
+        return 1
+    target = records[index][2]
+    info = parse_launch(target)
+    if info is None:
+        return 1
+    app_id = desktop_id_for(info["tab_id"])
+    ok, clients = get_clients()
+    if not ok:
+        print(
+            f"webapp: MangoWC IPC is not available; starting {target['name']} visibly",
+            file=sys.stderr,
+        )
+        return 0 if spawn_detached(launch_argv(info)) else 1
+    return toggle_launch(target, info, app_id, clients)
+
+
 def main(argv):
     args = argv[1:]
     if not args:
@@ -797,8 +1340,33 @@ def main(argv):
             print("usage: case-os webapp remove <name-or-id>", file=sys.stderr)
             return 2
         return cmd_remove(args[1])
+    if command == "autostart":
+        rest = args[1:]
+        if len(rest) == 2 and rest[0] == "--off":
+            return cmd_autostart_off(rest[1])
+        if len(rest) == 1 and rest[0] != "--off":
+            return cmd_autostart(rest[0])
+        print("usage: case-os webapp autostart [--off] <name-or-id>", file=sys.stderr)
+        return 2
+    if command == "start":
+        rest = args[1:]
+        hidden = False
+        if rest and rest[0] == "--hidden":
+            hidden = True
+            rest = rest[1:]
+        if len(rest) != 1:
+            print("usage: case-os webapp start [--hidden] <name-or-id>", file=sys.stderr)
+            return 2
+        return cmd_start(rest[0], hidden)
+    if command == "toggle":
+        if len(args) == 1:
+            return cmd_toggle()
+        if len(args) == 2:
+            return cmd_toggle(args[1])
+        print("usage: case-os webapp toggle [<name-or-id>]", file=sys.stderr)
+        return 2
     print(f"webapp: unknown command: {command}", file=sys.stderr)
-    print("usage: case-os webapp [list|fix|remove <name-or-id>]", file=sys.stderr)
+    print("usage: case-os webapp [list|fix|remove|autostart|start|toggle]", file=sys.stderr)
     return 2
 
 

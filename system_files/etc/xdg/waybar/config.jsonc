@@ -34,6 +34,7 @@
       "network",
       "bluetooth",
       "wireplumber",
+      "custom/nightlight",
       "custom/battery-limit",
       "battery"
     ]
@@ -165,6 +166,16 @@
     "tooltip": false,
     "on-scroll-up": "/usr/libexec/case-os/osd brightness up backlight",
     "on-scroll-down": "/usr/libexec/case-os/osd brightness down backlight"
+  },
+  // Night light: the moon dims when off, turns yellow when on and red when enabled but not running.
+  // A click toggles it; the script signals waybar with RTMIN+12.
+  "custom/nightlight": {
+    "exec": "/usr/libexec/case-os/nightlight status --json",
+    "return-type": "json",
+    "interval": 60,
+    "signal": 12,
+    "format": "{}",
+    "on-click": "/usr/libexec/case-os/nightlight toggle"
   },
   // Battery charge limit: exec-if hides the module on machines without a knob; the icon and
   // class come from the live knob, and a click toggles it and refreshes the bar with signal 10.

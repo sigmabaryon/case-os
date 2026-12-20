@@ -1,0 +1,14 @@
+# Night light on fixed times through wlsunset, off by default. Enablement is the remembered state:
+# `nightlight on` enables and starts it, `off` disables and stops it. Never enabled globally.
+[Unit]
+Description=Night light (wlsunset on fixed times)
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+ExecStart=/usr/libexec/case-os/nightlight run
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target

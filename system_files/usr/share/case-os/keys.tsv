@@ -59,7 +59,9 @@ $mod+d a e	Editor (Zed)	Apps	spawn	zed
 $mod+d a f	Files (yazi)	Apps	spawn	ghostty --class=org.case_os.popup --title=Files -e yazi
 $mod+d a F	Files (Thunar)	Apps	spawn	Thunar
 $mod+d a o	1Password	Apps	spawn	1password
-$mod+d a w	Web apps (list)	Apps	spawn	ghostty --class=org.case_os.popup --title=Web-apps -e /usr/libexec/case-os/hold case-os webapp list
+$mod+d a s	Send files (LocalSend)	Apps	spawn	flatpak run org.localsend.localsend_app
+$mod+d a w	Web apps (show or hide)	Apps	spawn	/usr/libexec/case-os/webapp toggle
+$mod+d a W	Web apps (list)	Apps	spawn	ghostty --class=org.case_os.popup --title=Web-apps -e /usr/libexec/case-os/hold case-os webapp list
 $mod+d a r	Remote desktop (Moonlight)	Apps	spawn	/usr/libexec/case-os/moonlight
 $mod+d w w	Window list (Vicinae)	Windows	spawn	/usr/libexec/case-os/launcher windows
 $mod+d w o	Overview of this tag	Windows	spawn	/usr/libexec/case-os/mango-ipc dispatch toggleoverview,1
@@ -71,6 +73,7 @@ $mod+d s a	Region (annotate in swappy)	Screenshot	spawn	/usr/libexec/case-os/scr
 $mod+d s w	Focused window (swappy)	Screenshot	spawn	/usr/libexec/case-os/screenshot window
 $mod+d s f	Full screen (swappy)	Screenshot	spawn	/usr/libexec/case-os/screenshot full
 $mod+d s c	Colour picker	Screenshot	spawn	/usr/libexec/case-os/color-picker
+$mod+d s v	Record screen (Kooha)	Screenshot	spawn	flatpak run io.github.seadve.Kooha
 $mod+d n n	Notification centre	Notifications	spawn	swaync-client -t -sw
 $mod+d n s	Summarize notifications	Notifications	spawn	case-os notify-summary
 $mod+d n d	Do not disturb (toggle)	Notifications	spawn	swaync-client -d -sw
@@ -82,6 +85,7 @@ $mod+d h W	Wi-Fi picker	Hardware	spawn	/usr/libexec/case-os/wifi-picker
 $mod+d h d b	Brightness up (focused monitor)	Hardware › Display	spawn	/usr/libexec/case-os/osd brightness up
 $mod+d h d B	Brightness down (focused monitor)	Hardware › Display	spawn	/usr/libexec/case-os/osd brightness down
 $mod+d h d s	Scale and position	Hardware › Display	spawn	/usr/libexec/case-os/display
+$mod+d h d n	Night light (toggle)	Hardware › Display	spawn	/usr/libexec/case-os/nightlight toggle
 $mod+d h p s	Power saver	Hardware › Power profile	spawn	/usr/libexec/case-os/power-profile power-saver
 $mod+d h p b	Balanced	Hardware › Power profile	spawn	/usr/libexec/case-os/power-profile balanced
 $mod+d h p p	Performance	Hardware › Power profile	spawn	/usr/libexec/case-os/power-profile performance

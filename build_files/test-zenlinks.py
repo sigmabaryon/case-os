@@ -806,9 +806,111 @@ class WebappTests(unittest.TestCase):
         self.icon64 = self.icons / "64x64"
         self.icon128.mkdir(parents=True)
         self.icon64.mkdir(parents=True)
+        self.stubs = self.root / "stubs"
+        self.stubs.mkdir()
 
     def tearDown(self):
         self.tmp.cleanup()
+
+    def write_stub(self, name, body):
+        path = self.stubs / name
+        path.write_text(f"#!{sys.executable}\n{body}", encoding="utf-8")
+        path.chmod(0o755)
+        return path
+
+    def write_launcher(self, ident, name, url="https://example.org/app", container=0, broken=False):
+        if broken:
+            exec_line = (
+                "flatpak run --command=/app/zen/zen 'app.zen_browser.zen' "
+                f"-taskbar-tab {ident} -new-window '{url}' "
+                "-profile '/home/someone/.var/app/app.zen_browser.zen/.zen/test.default' "
+                f"-container {container}"
+            )
+            text = (
+                "[Desktop Entry]\nType=Application\n"
+                f"Name={name}\nExec={exec_line}\n"
+            )
+        else:
+            text = (
+                "[Desktop Entry]\nType=Application\n"
+                f"Name={name}\n"
+                f"Exec=flatpak run app.zen_browser.zen -taskbar-tab {ident} "
+                f"-new-window {url} -container {container}\n"
+                f"StartupWMClass={self.appid(ident)}\n"
+            )
+        return write_text(self.portal_path(ident), text)
+
+    def write_tabs(self, tabs):
+        entries = []
+        for tab in tabs:
+            ident, name = tab[0], tab[1]
+            url = tab[2] if len(tab) > 2 else "https://example.org/app"
+            entries.append({
+                "id": ident,
+                "name": name,
+                "startUrl": url,
+                "scopes": [{"hostname": "example.org"}],
+                "userContextId": 0,
+            })
+        write_text(self.taskbar_json, json.dumps({"taskbarTabs": entries}))
+
+    def setup_webapp_tools(self, clients=None):
+        self.clients_file = self.root / "clients.json"
+        write_text(self.clients_file, json.dumps(clients or []))
+        self.ipc_log = self.root / "ipc.log"
+        self.flatpak_log = self.root / "flatpak.log"
+        self.ipc_stub = self.write_stub("mango-ipc", f"""
+import json, pathlib, sys
+
+log = pathlib.Path({str(self.ipc_log)!r})
+with log.open("a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+if sys.argv[1:3] == ["get", "all-clients"]:
+    clients = pathlib.Path({str(self.clients_file)!r})
+    sys.stdout.write(clients.read_text(encoding="utf-8") if clients.exists() else "[]")
+sys.exit(0)
+""")
+        self.flatpak_stub = self.write_stub("flatpak", f"""
+import json, pathlib, sys
+
+log = pathlib.Path({str(self.flatpak_log)!r})
+with log.open("a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+args = sys.argv[1:]
+if "-taskbar-tab" in args:
+    ident = args[args.index("-taskbar-tab") + 1]
+    clients = pathlib.Path({str(self.clients_file)!r})
+    existing = json.loads(clients.read_text(encoding="utf-8")) if clients.exists() else []
+    existing.append({{
+        "id": "9001",
+        "appid": "app.zen_browser.zen.webapp-" + ident,
+        "is_visible": True,
+    }})
+    clients.write_text(json.dumps(existing), encoding="utf-8")
+""")
+        return {
+            "CASE_OS_MANGO_IPC": str(self.ipc_stub),
+            "CASE_OS_FLATPAK": str(self.flatpak_stub),
+            "CASE_OS_WEBAPP_WAIT": "5",
+        }
+
+    def log_lines(self, path):
+        if not path.exists():
+            return []
+        return [
+            json.loads(line)
+            for line in path.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+
+    def wait_log(self, path, count=1, timeout=4.0):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            lines = self.log_lines(path)
+            if len(lines) >= count:
+                return lines
+            time.sleep(0.02)
+        return self.log_lines(path)
 
     def run_webapp(self, *args, extra=None):
         env = {"HOME": str(self.home), "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
@@ -952,12 +1054,12 @@ class WebappTests(unittest.TestCase):
         by_id = {}
         for line in lines:
             fields = line.split("\t")
-            self.assertEqual(len(fields), 4)
+            self.assertEqual(len(fields), 5)
             by_id[fields[2]] = fields
-        self.assertEqual(by_id[broken_id], ["Personal App", "example.org", broken_id, "needs fix"])
-        self.assertEqual(by_id[ok_id], ["Work App", "example.com", ok_id, "ok"])
-        self.assertEqual(by_id[missing_id], ["Missing App", "example.net", missing_id, "no launcher"])
-        self.assertEqual(by_id[orphan_id], ["Orphan App", "example.com", orphan_id, "orphan"])
+        self.assertEqual(by_id[broken_id], ["Personal App", "example.org", broken_id, "needs fix", "-"])
+        self.assertEqual(by_id[ok_id], ["Work App", "example.com", ok_id, "ok", "-"])
+        self.assertEqual(by_id[missing_id], ["Missing App", "example.net", missing_id, "no launcher", "-"])
+        self.assertEqual(by_id[orphan_id], ["Orphan App", "example.com", orphan_id, "orphan", "-"])
         self.assertNotIn("secret", result.stdout)
 
         # After fix, the broken entry is ok.
@@ -1015,8 +1117,8 @@ class WebappTests(unittest.TestCase):
         result = self.run_webapp("list")
         self.assertEqual(result.returncode, 0, result.stderr)
         by_id = {line.split("\t")[2]: line.split("\t") for line in result.stdout.strip().splitlines()}
-        self.assertEqual(by_id[app_id], ["Example App", "example.org", app_id, "ok"])
-        self.assertEqual(by_id[blank_id], [blank_id, "example.net", blank_id, "no launcher"])
+        self.assertEqual(by_id[app_id], ["Example App", "example.org", app_id, "ok", "-"])
+        self.assertEqual(by_id[blank_id], [blank_id, "example.net", blank_id, "no launcher", "-"])
 
         result = self.run_webapp("remove", "example app", extra={"CASE_OS_ZEN_RUNNING": "0"})
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1158,6 +1260,176 @@ class WebappTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(self.taskbar_json.read_text())
         self.assertEqual([t["id"] for t in data["taskbarTabs"]], [UUID_A])
+
+    def autostart_file(self, ident):
+        return self.home / ".config/autostart" / f"case-os-webapp-{ident}.desktop"
+
+    def test_autostart_writes_exact_file_and_is_idempotent(self):
+        self.write_tabs([(UUID_A, "Shopping App", "https://example.org/app")])
+        self.write_launcher(UUID_A, "Shopping App")
+        result = self.run_webapp("autostart", "shopping app")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("webapp: Shopping App starts hidden at login", result.stdout)
+        path = self.autostart_file(UUID_A)
+        expected = (
+            "[Desktop Entry]\n"
+            "Type=Application\n"
+            "Name=Shopping App (background)\n"
+            "Comment=Starts the Shopping App web app hidden at login (case-os webapp autostart)\n"
+            f"Exec=/usr/libexec/case-os/webapp start --hidden {UUID_A}\n"
+            "NoDisplay=true\n"
+            f"X-case-os-webapp={UUID_A}\n"
+        )
+        self.assertEqual(path.read_text(encoding="utf-8"), expected)
+        self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o644)
+        mtime = path.stat().st_mtime_ns
+        second = self.run_webapp("autostart", UUID_A)
+        self.assertEqual(second.returncode, 0, second.stderr)
+        self.assertEqual(second.stdout.strip(), "webapp: Shopping App starts hidden at login")
+        self.assertEqual(path.read_text(encoding="utf-8"), expected)
+        self.assertEqual(path.stat().st_mtime_ns, mtime)
+
+    def test_autostart_off_removes_entry_and_stale_entry(self):
+        self.write_tabs([(UUID_A, "Shopping App")])
+        self.write_launcher(UUID_A, "Shopping App")
+        self.assertEqual(self.run_webapp("autostart", UUID_A).returncode, 0)
+        path = self.autostart_file(UUID_A)
+        self.assertTrue(path.exists())
+        result = self.run_webapp("autostart", "--off", "Shopping App")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("removed", result.stdout)
+        self.assertFalse(path.exists())
+        again = self.run_webapp("autostart", "--off", "Shopping App")
+        self.assertEqual(again.returncode, 1)
+
+        stale = write_text(self.autostart_file(UUID_D), "stale\n")
+        result = self.run_webapp("autostart", "--off", UUID_D)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("removed", result.stdout)
+        self.assertFalse(stale.exists())
+
+    def test_autostart_refuses_orphan_and_no_launcher(self):
+        self.write_tabs([(UUID_C, "Missing App")])
+        result = self.run_webapp("autostart", "Missing App")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no launcher", result.stderr)
+        self.assertFalse(self.autostart_file(UUID_C).exists())
+
+        self.write_launcher(UUID_D, "Orphan App")
+        result = self.run_webapp("autostart", "Orphan App")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("orphan", result.stderr)
+        self.assertFalse(self.autostart_file(UUID_D).exists())
+
+    def test_list_fifth_column_and_missing_row(self):
+        self.write_tabs([(UUID_A, "With Auto"), (UUID_B, "Without Auto")])
+        self.write_launcher(UUID_A, "With Auto")
+        self.write_launcher(UUID_B, "Without Auto")
+        self.write_launcher(UUID_D, "Orphan App")
+        write_text(self.autostart_file(UUID_A), "x\n")
+        write_text(self.autostart_file(UUID_E), "x\n")
+        result = self.run_webapp("list")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        rows = [line.split("\t") for line in result.stdout.strip().splitlines()]
+        by_id = {row[2]: row for row in rows}
+        self.assertTrue(all(len(row) == 5 for row in rows))
+        self.assertEqual(by_id[UUID_A], ["With Auto", "example.org", UUID_A, "ok", "autostart"])
+        self.assertEqual(by_id[UUID_B], ["Without Auto", "example.org", UUID_B, "ok", "-"])
+        self.assertEqual(by_id[UUID_D], ["Orphan App", "example.org", UUID_D, "orphan", "-"])
+        self.assertEqual(by_id[UUID_E], [UUID_E, "", UUID_E, "missing", "autostart"])
+
+    def test_start_hidden_launches_and_minimizes(self):
+        url = "https://example.org/app?x=1"
+        self.write_tabs([(UUID_A, "Shopping App", url)])
+        self.write_launcher(UUID_A, "Shopping App", url=url, container=2, broken=True)
+        extra = self.setup_webapp_tools([])
+        result = self.run_webapp("start", "--hidden", "Shopping App", extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        flatpak = self.log_lines(self.flatpak_log)
+        self.assertEqual(len(flatpak), 1)
+        self.assertEqual(
+            flatpak[0],
+            ["run", "app.zen_browser.zen", "-taskbar-tab", UUID_A, "-new-window", url, "-container", "2"],
+        )
+        ipc = self.log_lines(self.ipc_log)
+        self.assertIn(["dispatch", "minimized,client,9001"], ipc)
+        self.assertGreaterEqual(sum(1 for line in ipc if line == ["get", "all-clients"]), 2)
+
+    def test_start_hidden_existing_client_does_not_launch(self):
+        self.write_tabs([(UUID_A, "Shopping App")])
+        self.write_launcher(UUID_A, "Shopping App")
+        extra = self.setup_webapp_tools([
+            {"id": "77", "appid": self.appid(UUID_A), "is_visible": False},
+        ])
+        result = self.run_webapp("start", "--hidden", UUID_A, extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.flatpak_log.exists())
+        ipc = self.log_lines(self.ipc_log)
+        self.assertEqual(ipc, [["get", "all-clients"]])
+
+    def test_toggle_name_for_three_states(self):
+        self.write_tabs([(UUID_A, "Shopping App")])
+        self.write_launcher(UUID_A, "Shopping App")
+        extra = self.setup_webapp_tools([])
+        appid = self.appid(UUID_A)
+
+        result = self.run_webapp("toggle", "Shopping App", extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        flatpak = self.wait_log(self.flatpak_log, 1)
+        self.assertEqual(
+            flatpak,
+            [["run", "app.zen_browser.zen", "-taskbar-tab", UUID_A,
+              "-new-window", "https://example.org/app", "-container", "0"]],
+        )
+
+        self.flatpak_log.unlink()
+        self.ipc_log.unlink()
+        write_text(self.clients_file, json.dumps([
+            {"id": "100", "appid": appid, "is_visible": True},
+            {"id": "101", "appid": appid, "is_visible": False},
+        ]))
+        result = self.run_webapp("toggle", "Shopping App", extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ipc = self.log_lines(self.ipc_log)
+        dispatches = [line for line in ipc if line and line[0] == "dispatch"]
+        self.assertEqual(dispatches, [["dispatch", "minimized,client,100"]])
+        self.assertFalse(self.flatpak_log.exists())
+
+        self.ipc_log.unlink()
+        write_text(self.clients_file, json.dumps([
+            {"id": "200", "appid": appid, "is_visible": False},
+        ]))
+        result = self.run_webapp("toggle", UUID_A, extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        ipc = self.log_lines(self.ipc_log)
+        self.assertIn(["dispatch", "focus_by_id,client,200"], ipc)
+        self.assertFalse(self.flatpak_log.exists())
+
+    def test_toggle_picker_picks_second_row(self):
+        self.write_tabs([(UUID_A, "First App"), (UUID_B, "Second App")])
+        self.write_launcher(UUID_A, "First App")
+        self.write_launcher(UUID_B, "Second App")
+        extra = self.setup_webapp_tools([
+            {"id": "11", "appid": self.appid(UUID_A), "is_visible": True},
+            {"id": "22", "appid": self.appid(UUID_B), "is_visible": False},
+        ])
+        record = self.root / "menu.json"
+        menu = self.write_stub("menu", f"""
+import json, pathlib, sys
+
+rec = pathlib.Path({str(record)!r})
+rec.write_text(json.dumps({{"argv": sys.argv[1:], "stdin": sys.stdin.read()}}), encoding="utf-8")
+print("1")
+""")
+        extra["CASE_OS_MENU"] = str(menu)
+        result = self.run_webapp("toggle", extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        menu_record = json.loads(record.read_text(encoding="utf-8"))
+        self.assertEqual(menu_record["argv"], ["--index", "Web apps"])
+        self.assertEqual(menu_record["stdin"], "First App — shown\nSecond App — hidden\n")
+        ipc = self.log_lines(self.ipc_log)
+        self.assertIn(["dispatch", "focus_by_id,client,22"], ipc)
+        self.assertFalse(self.flatpak_log.exists())
 
 
 if __name__ == "__main__":

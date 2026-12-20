@@ -876,6 +876,72 @@ else
     mpv_version=${mpv_version%% *}
     mpv_version=${mpv_version#v}
     ok "mpv $mpv_version with uosc $uosc_version"
+### Firewall
+section "Firewall"
+if [[ -r /etc/firewalld/zones/public.xml ]] && grep -q '<service name="localsend"/>' /etc/firewalld/zones/public.xml; then
+    ok "LocalSend's port 53317 is open in the public zone"
+else
+    warn "LocalSend's port 53317 is closed in the public zone (firewall-cmd --permanent --zone=public --add-service=localsend)"
+fi
+
+### Night light
+section "Night light"
+nl_user_ok=0
+if (( EUID != 0 )) && health_user_manager_reachable; then
+    rc=0
+    nl_running=$(timeout 2 systemctl --user is-system-running 2>/dev/null) || rc=$?
+    nl_running=$(one_line "$nl_running")
+    case $nl_running in
+        running|degraded|starting|initializing|maintenance|stopping)
+            nl_user_ok=1
+            ;;
+    esac
+fi
+if (( nl_user_ok == 0 )); then
+    info "run inside the graphical session to check the night light"
+else
+    nl_enabled=0
+    rc=0
+    nl_state=$(timeout 2 systemctl --user is-enabled case-os-nightlight.service 2>/dev/null) || rc=$?
+    nl_state=$(one_line "$nl_state")
+    case $nl_state in
+        enabled|enabled-runtime) nl_enabled=1 ;;
+    esac
+    nl_active=0
+    rc=0
+    nl_active_state=$(timeout 2 systemctl --user is-active case-os-nightlight.service 2>/dev/null) || rc=$?
+    nl_active_state=$(one_line "$nl_active_state")
+    [[ $nl_active_state == active ]] && nl_active=1
+
+    if ! command -v wlsunset >/dev/null 2>&1; then
+        warn "wlsunset is not installed"
+    fi
+
+    nl_err=$(mktemp 2>/dev/null || true)
+    nl_out=$(timeout 2 /usr/libexec/case-os/nightlight config 2>"${nl_err:-/dev/null}") || nl_out=""
+    if [[ -n $nl_err && -s $nl_err ]]; then
+        while IFS= read -r line; do
+            [[ -n $line ]] && warn "$line"
+        done < "$nl_err"
+    fi
+    [[ -n $nl_err ]] && rm -f "$nl_err"
+    nl_day= nl_night= nl_sunrise= nl_sunset=
+    while IFS= read -r line; do
+        case $line in
+            day_temp=*) nl_day=${line#*=} ;;
+            night_temp=*) nl_night=${line#*=} ;;
+            sunrise=*) nl_sunrise=${line#*=} ;;
+            sunset=*) nl_sunset=${line#*=} ;;
+        esac
+    done <<<"$nl_out"
+
+    if (( nl_enabled == 0 )); then
+        info "off (toggle: \$mod+d h d n or the bar's moon)"
+    elif (( nl_active == 1 )); then
+        ok "on: ${nl_day:-?} K day, ${nl_night:-?} K night, ${nl_sunrise:-?}/${nl_sunset:-?}"
+    else
+        warn "enabled but not running (journalctl --user -u case-os-nightlight)"
+    fi
 fi
 
 ### Remote host (only when enabled)

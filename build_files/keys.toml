@@ -569,7 +569,17 @@ desc = "Apps"
   cmd = "1password"
 
   [[leader.submenu]]
+  key = "s"
+  desc = "Send files (LocalSend)"
+  cmd = "flatpak run org.localsend.localsend_app"
+
+  [[leader.submenu]]
   key = "w"
+  desc = "Web apps (show or hide)"
+  cmd = "/usr/libexec/case-os/webapp toggle"
+
+  [[leader.submenu]]
+  key = "W"
   desc = "Web apps (list)"
   cmd = "ghostty --class=org.case_os.popup --title=Web-apps -e /usr/libexec/case-os/hold case-os webapp list"
 
@@ -633,6 +643,11 @@ desc = "Screenshot"
   key = "c"
   desc = "Colour picker"
   cmd = "/usr/libexec/case-os/color-picker"
+
+  [[leader.submenu]]
+  key = "v"
+  desc = "Record screen (Kooha)"
+  cmd = "flatpak run io.github.seadve.Kooha"
 
 [[leader]]
 key = "n"
@@ -699,6 +714,11 @@ desc = "Hardware"
     key = "s"
     desc = "Scale and position"
     cmd = "/usr/libexec/case-os/display"
+
+    [[leader.submenu.submenu]]
+    key = "n"
+    desc = "Night light (toggle)"
+    cmd = "/usr/libexec/case-os/nightlight toggle"
 
   [[leader.submenu]]
   key = "p"

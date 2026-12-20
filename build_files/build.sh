@@ -290,6 +290,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
     /usr/libexec/case-os/runtime-pm /usr/libexec/case-os/zed-config /usr/libexec/case-os/zen-prefs /usr/libexec/case-os/brotab-mediator \
     /usr/libexec/case-os/open-url /usr/libexec/case-os/webapp \
+    /usr/libexec/case-os/nightlight \
     /usr/libexec/case-os/backup /usr/libexec/case-os/hold /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
 chmod 0644 /usr/libexec/case-os/zenlib.py \
@@ -380,6 +381,7 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /usr/share/icons/Adwaita/symbolic/status/sink-volume-high-symbolic.svg \
          /usr/share/icons/Adwaita/symbolic/status/source-volume-high-symbolic.svg \
          /usr/lib/firewalld/zones/tailscale.xml /usr/lib/firewalld/services/sunshine.xml \
+         /usr/lib/firewalld/services/localsend.xml \
          /usr/share/case-os/sunshine/sunshine.conf /usr/share/case-os/sunshine/apps.json \
          /usr/share/vicinae/themes/dark-modern-hc.toml /usr/share/case-os/vicinae/settings.json /usr/share/case-os/vicinae/case-os.jsonc /usr/bin/node \
          /usr/share/case-os/ghostty/config /usr/share/case-os/ghostty/stub.ghostty /etc/skel/.config/ghostty/config.ghostty /usr/libexec/case-os/ghostty-config-migrate \
@@ -606,9 +608,25 @@ read -r cache_header < "$shell_home/.cache/case-os/bash/starship.sh"
 [[ $cache_header == *"$stamp" ]] ||
     { echo "interactive shell: starship cache header has no stamp: $cache_header" >&2; exit 1; }
 rm -rf "$shell_home"
-# The tailscale0 zone and the Sunshine service (system_files/usr/lib/firewalld) must load.
+# The tailscale0 zone and the Sunshine and LocalSend services (system_files/usr/lib/firewalld) must load.
 firewall-offline-cmd --check-config
 [[ $(firewall-offline-cmd --get-zone-of-interface=tailscale0) == tailscale ]] || { echo "firewalld: tailscale0 is not in the tailscale zone" >&2; exit 1; }
+# Add LocalSend to the default public zone. This writes /etc/firewalld/zones/public.xml, which
+# bootc's /etc merge carries to installed machines unless the admin already changed that zone; the
+# ports only answer while LocalSend runs.
+[[ $(firewall-offline-cmd --get-default-zone) == public ]] || { echo "firewalld: default zone is not public" >&2; exit 1; }
+firewall-offline-cmd --zone=public --add-service=localsend
+firewall-offline-cmd --zone=public --query-service=localsend || { echo "firewalld: localsend is not in the public zone" >&2; exit 1; }
+
+### Night light: wlsunset on fixed times, off by default; the bar's moon toggles it.
+[[ -e /usr/libexec/case-os/nightlight && -e /usr/lib/systemd/user/case-os-nightlight.service ]] ||
+    { echo "nightlight: script or user unit missing" >&2; exit 1; }
+bash -n /usr/libexec/case-os/nightlight
+nl_home=$(mktemp -d)
+nl_defaults=$(env -u XDG_CONFIG_HOME HOME="$nl_home" /usr/libexec/case-os/nightlight config)
+rm -rf "$nl_home"
+[[ $nl_defaults == $'day_temp=6500\nnight_temp=5000\nsunrise=07:00\nsunset=19:00' ]] ||
+    { echo "nightlight: unexpected defaults: $nl_defaults" >&2; exit 1; }
 
 ### SELinux alerts, disk health and ModemManager
 # The listeners, units and configs added above exist and parse; sealert comes from

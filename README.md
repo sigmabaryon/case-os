@@ -164,7 +164,8 @@ the initramfs is built: IBM Plex Sans on this image.
 | `system_files/etc/xdg/autostart/com.onepassword.OnePassword.desktop` | 1Password's autostart entry (`NoDisplay`, starts `1password --silent` with the session) | ours |
 | `system_files/usr/share/case-os/sunshine/` | Sunshine's seed config and apps, copied to `~/.config/sunshine/` only when missing | ours |
 | `system_files/usr/lib/systemd/user/app-dev.lizardbyte.app.Sunshine.service.d/10-case-os.conf` | Sunshine's user-unit drop-in: it runs only with `/etc/case-os/remote-host`, and the RPM's `sleep 5` becomes `stream-output seed` and `ensure` | ours |
-| `system_files/usr/lib/firewalld/{zones/tailscale.xml,services/sunshine.xml}` | the `tailscale` zone (interface `tailscale0`, with ssh) and the Sunshine service ports | ours |
+| `system_files/usr/lib/firewalld/{zones/tailscale.xml,services/sunshine.xml,services/localsend.xml}` | the `tailscale` zone (interface `tailscale0`, with ssh), the Sunshine service ports and LocalSend's 53317/tcp+udp service | ours |
+| `system_files/usr/libexec/case-os/nightlight`, `system_files/usr/lib/systemd/user/case-os-nightlight.service` | wlsunset night light on fixed times, off by default, toggled from the bar or `$mod+d h d n`, with its optional config in `~/.config/case-os/nightlight.conf` | ours |
 | `system_files/usr/libexec/case-os/moonlight` | launches Moonlight, or streams a host from `CASE_OS_REMOTE,<host tailnet IP>` in `/etc/mango/local.conf` | ours |
 | `system_files/usr/lib/systemd/user/vicinae.service.d/10-case-os.conf`, `system_files/usr/share/case-os/vicinae/`, `system_files/usr/libexec/case-os/launcher`, `system_files/usr/libexec/case-os/menu` | Vicinae's unit drop-in, the `settings.json` it seeds and the defaults that imports, and `$mod+Space`'s Vicinae-or-fuzzel wrapper and its clipboard/windows deeplinks, and the pickers' dmenu helper | ours |
 | `system_files/usr/libexec/case-os/share-picker`, `system_files/etc/xdg/xdg-desktop-portal-wlr/config` | the screen-share chooser, turning xdpw's monitor and window candidates into Screen and Window rows for `menu`, and the xdpw config that selects it with `chooser_type=dmenu` | ours |
@@ -227,12 +228,12 @@ the right, opens the power menu.
 | Root key | Opens |
 | --- | --- |
 | `Space` | launcher (Vicinae) |
-| `a` | apps: `t` Ghostty, `b` Zen, `e` Zed, `f` yazi, `F` Thunar, `o` 1Password, `w` web apps, `r` Moonlight |
+| `a` | apps: `t` Ghostty, `b` Zen, `e` Zed, `f` yazi, `F` Thunar, `o` 1Password, `s` LocalSend, `w` web apps (show or hide), `W` web apps (list), `r` Moonlight |
 | `w` | windows: `w` window list (Vicinae), `o` overview of this tag (`toggleoverview,1`), `O` overview of every tag (`toggleoverview`), `j` jump to a window (`togglejump`) |
 | `c` | clipboard history (Vicinae) |
-| `s` | screenshots: `r` region to clipboard, `a` region in swappy, `w` focused window, `f` full screen, `c` colour picker |
+| `s` | screenshots: `r` region to clipboard, `a` region in swappy, `w` focused window, `f` full screen, `c` colour picker, `v` record screen (Kooha) |
 | `n` | notifications: `n` notification centre, `s` summarize, `d` do not disturb, `c` clear all |
-| `h` | hardware: `v` audio (wiremix), `b` Bluetooth (bluetui), `n` network (nmtui), `W` Wi-Fi picker, `d` display (`b`/`B` brightness on the focused monitor, held to repeat; `s` scale and position), `p` power profile (`s` power saver, `b` balanced, `p` performance), `l` battery charge limit |
+| `h` | hardware: `v` audio (wiremix), `b` Bluetooth (bluetui), `n` network (nmtui), `W` Wi-Fi picker, `d` display (`b`/`B` brightness on the focused monitor, held to repeat; `s` scale and position; `n` night light), `p` power profile (`s` power saver, `b` balanced, `p` performance), `l` battery charge limit |
 | `m` | maintenance: `d` doctor, `u` updates (`n` update now, `s` status), `b` backup (`n` back up now, `s` status, `b` browse, `S` set up), `e` SELinux alerts, `r` reload MangoWC config |
 | `p` | session: `l` lock screen, `s` suspend, `r` reboot, `o` power off, `e` log out |
 | `?` | searchable list of every binding |
@@ -316,6 +317,14 @@ the request there with response 1. Seen in the test VM on 2026-12-20: a screen a
 window both streamed through PipeWire, a monitors-only request listed only the screen, Esc left xdpw
 running, and fuzzel took over with the same rows while Vicinae's server was stopped.
 
+### Screen recording
+
+Kooha (`io.github.seadve.Kooha`, from Flathub) records the screen through the ScreenCast portal,
+so the share picker chooses the screen or window. `$mod+d s v` opens it, and its small control
+panel floats (`window_rule` in `/etc/mango/config.conf`).
+
+Seen in the test VM: (to be filled in)
+
 ## Links and web apps
 
 `/usr/share/applications/case-os-links.desktop` makes `/usr/libexec/case-os/open-url` the handler
@@ -363,7 +372,7 @@ Zen 1.27.1b's `Exec=` is broken (`--command=/app/zen/zen app.zen_browser.zen`, `
 and fails while Zen runs. `case-os webapp fix` rewrites it to `flatpak run app.zen_browser.zen
 -taskbar-tab <id> -new-window <url> -container <n>`. `case-os-webapp-fix.path` fixes new entries
 (seen in the test VM on 2026-12-20: about 50 ms after the portal wrote one); `42-webapp-fix` runs
-at login. Use `case-os webapp list` (also `$mod+d a w`) and `case-os webapp remove <name-or-id>`
+at login. Use `case-os webapp list` (also `$mod+d a W`) and `case-os webapp remove <name-or-id>`
 (refused while Zen runs); remove matches the launcher's name or the id.
 
 For a site without a web manifest the DynamicLauncher portal's dialog opens with an empty name
@@ -378,6 +387,33 @@ then); both `05-applications-dir` and a `mkdir -p` in the Vicinae drop-in ensure
 
 Chrome profiles were dropped (no Chrome in the image), and no Chromium either: Zen's web apps give
 a site its own window without a second engine.
+
+#### Background web apps
+
+`case-os webapp autostart <name-or-id>` writes `~/.config/autostart/case-os-webapp-<id>.desktop`
+for a taskbar tab with a launcher (orphans and `no launcher` entries are refused);
+`case-os webapp autostart --off <name-or-id>` removes it, and also clears a stale entry whose web
+app no longer exists. The session's XDG autostart runs that entry at login, like 1Password's.
+`case-os webapp list` (`$mod+d a W`) has a fifth column, `autostart`, and lists an entry whose web
+app no longer exists as `missing`. `$mod+d a w` (or `case-os webapp toggle` with no name) opens a
+picker of web apps that have a launcher, autostarted ones first, each row `<name> — hidden`,
+`shown` or `not running`. `case-os webapp toggle <name-or-id>` acts without the picker: a web app
+that is not running starts visibly, visible clients are minimized, and a hidden one is focused.
+`case-os webapp start [--hidden] <name-or-id>` starts a web app or focuses an existing window;
+with `--hidden` an existing client is left alone, otherwise it launches the app and hides it as
+soon as its window appears.
+
+Hiding is MangoWC's own minimize through `/usr/libexec/case-os/mango-ipc`: `mango-ipc dispatch
+minimized,client,<id>` puts the client in the scratchpad pool (hidden), and `mango-ipc dispatch
+focus_by_id,client,<id>` shows it on the current tag and focuses it. `toggle_named_scratchpad`
+without a command argument is not used: MangoWC 0.19.8 dereferences NULL when no client matches
+and no command is given, which crashes the compositor. The window maps for a moment at login
+before it is hidden, so a hidden web app can flash on screen once. The autostart entry lives in
+`~/.config/autostart` and is run by the session's XDG autostart, like 1Password.
+
+Memory: (to be measured)
+
+Seen in the test VM: (to be filled in)
 
 ### PDFs
 
@@ -468,6 +504,25 @@ The files and which user file overrides which:
 - The keys inside mpv and uosc are in `keys.tsv` under `In app › mpv` (curated built-in bindings
   in `keys.toml`, the shipped `input.conf` bindings matched against them), searchable from
   `Super+/`. `case-os doctor`'s Media section reports `mpv <version> with uosc <version>`.
+
+## LocalSend
+
+LocalSend (`org.localsend.localsend_app`, from Flathub) sends files and messages to other
+LocalSend devices on the local network. It uses port 53317 for discovery (multicast UDP) and
+transfer (HTTPS over TCP). The image ships the firewalld service `localsend`
+(`/usr/lib/firewalld/services/localsend.xml`) and adds it to the `public` zone at build time, so
+the port is open only while LocalSend is running. It is one port, not a range, because LocalSend
+uses 53317 for both protocols.
+
+The zone entry lands in `/etc/firewalld/zones/public.xml`; bootc's `/etc` merge carries it to
+installed machines unless an admin already changed that zone. To close it again:
+
+    sudo firewall-cmd --permanent --zone=public --remove-service=localsend && sudo firewall-cmd --reload
+
+`$mod+d a s` opens LocalSend. `case-os doctor` checks the zone file and reports whether the
+service is present.
+
+Seen in the test VM: (to be filled in)
 
 ## Bar
 
@@ -580,6 +635,35 @@ failed` with a one-line reason and also leave the mark alone.
 `opencode-go/deepseek-v4.1-flash`), `timeout` (60 seconds), `hours` (12, the look-back with no mark
 or an old mark) and `command` (an argv run instead of OpenCode, with the same stdin, cwd and
 timeout).
+
+### Night light
+
+`wlsunset` (in the image) warms the screen on fixed times, never by location: no `-l`/`-L` is
+ever passed. `case-os-nightlight.service` is not enabled globally, so night light is off until
+turned on. The bar's moon toggles it (dim when off, yellow when on, red when enabled but not
+running), as does `$mod+d h d n`; `nightlight on` and `off` enable or disable the user unit, and
+its enablement is the remembered state across logins. The defaults are 6500 K by day and 5000 K
+at night because the owner works under cool-white tube and LED light: a warm screen against cool
+room light looks wrong, so the night shift is mild.
+
+The optional config is `${XDG_CONFIG_HOME:-~/.config}/case-os/nightlight.conf`, one `key = value`
+per line (`#` starts a comment, spaces around `=` are optional):
+
+| Key | Default | Range |
+| --- | --- | --- |
+| `day_temp` | `6500` | integer 1000..10000, above `night_temp` |
+| `night_temp` | `5000` | integer 1000..10000, below `day_temp` |
+| `sunrise` | `07:00` | `HH:MM`, 00:00..23:59 |
+| `sunset` | `19:00` | `HH:MM`, 00:00..23:59 |
+| `duration` | unset | integer 1..86400 seconds; passed as `wlsunset -d` |
+
+An invalid or unknown line is reported on stderr as `nightlight: <file>:<line>: <reason>, using
+<default>` and that key keeps its default; a bad config never stops `run`. `case-os nightlight
+status` prints the state (`status --json` is the bar's module) and `case-os nightlight config`
+prints the effective values and any warnings. `case-os doctor` checks the unit, `wlsunset` and the
+config warnings.
+
+Seen in the test VM: (to be filled in)
 
 ## Per-user setup
 
@@ -1041,7 +1125,8 @@ get-updates --json`; NVMe health from udisks2 over D-Bus (and `smartctl -H -j` a
 installed); disk space on `/sysroot`, `/var`, `/var/home`, `/boot` and `/boot/efi`; the TPM seal
 (Secure Boot, the `/etc/case-os/no-tpm-unlock` marker, `case-os-tpm-enroll.service` and root-only
 LUKS token inspection); CPU microcode; the app-update stamps for Flatpak, Homebrew and mise;
-portals; mpv and uosc versions; and the remote-host checks when `/etc/case-os/remote-host` exists.
+portals; mpv and uosc versions; the firewall zone for LocalSend; the night-light unit and config;
+and the remote-host checks when `/etc/case-os/remote-host` exists.
 
 Lines start `OK:`, `INFO:`, `WARN:` (a problem), `SKIP:` or `ERROR:` (a check could not run). A
 check that needs root prints `SKIP: ... (needs root: sudo case-os doctor)` and does not change the
@@ -1075,10 +1160,11 @@ case-os status          # booted/staged image, kernel, Secure Boot, SELinux, tim
 case-os keys [filter]   # print generated keybindings
 case-os tpm             # read-only LUKS + TPM seal state
 case-os battery-limit on|off|toggle|status  # battery charge limit at about 80% (off by default)
+case-os nightlight on|off|toggle|status|config  # night light (off by default)
 case-os tailscale-operator  # let your user run tailscale without sudo (per tailscale account)
 case-os remote-host enable <user> | disable | status   # make this machine a Sunshine host (off by default)
-case-os doctor          # read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, apps, portals, media
-case-os webapp [list|fix|remove <name-or-id>]  # list, repair or remove Zen's taskbar-tab web apps
+case-os doctor          # read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, apps, portals, media, night light, firewall
+case-os webapp [list|fix|remove|autostart|start|toggle]  # list, repair, manage or show/hide Zen's taskbar-tab web apps
 ```
 `case-os-stage-updates.timer` stages updates daily with `bootc upgrade --quiet` without ever
 rebooting (both `bootc-fetch-apply-updates.timer` and `rpm-ostreed-automatic.timer` stay disabled).

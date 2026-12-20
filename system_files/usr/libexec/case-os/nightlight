@@ -1,0 +1,279 @@
+#!/bin/bash
+# Night light with wlsunset on fixed times, never a location: no -l/-L is ever passed.
+# Off by default; the remembered state across logins is the user unit's enablement.
+set -euo pipefail
+
+DEFAULT_DAY_TEMP=6500
+DEFAULT_NIGHT_TEMP=5000
+DEFAULT_SUNRISE=07:00
+DEFAULT_SUNSET=19:00
+
+# The defaults are mildly warm because the owner works under cool-white tube and LED light:
+# a warm screen against cool room light looks wrong, so the night shift stays mild.
+day_temp=$DEFAULT_DAY_TEMP
+night_temp=$DEFAULT_NIGHT_TEMP
+sunrise=$DEFAULT_SUNRISE
+sunset=$DEFAULT_SUNSET
+duration=
+duration_set=0
+day_temp_line=
+night_temp_line=
+config_file=
+
+# Nerd Font moon.
+MOON=$'\xef\x86\x86'
+
+usage() {
+    cat <<'EOF'
+Usage: nightlight on|off|toggle
+       nightlight status [--json]
+       nightlight config
+       nightlight run
+EOF
+}
+
+config_path() {
+    if [[ -n ${XDG_CONFIG_HOME:-} ]]; then
+        printf '%s/case-os/nightlight.conf\n' "$XDG_CONFIG_HOME"
+    elif [[ -n ${HOME:-} ]]; then
+        printf '%s/.config/case-os/nightlight.conf\n' "$HOME"
+    else
+        printf '/dev/null\n'
+    fi
+}
+
+warn_line() {
+    local line_no=$1 reason=$2 default=$3
+    printf 'nightlight: %s:%s: %s, using %s\n' "$config_file" "$line_no" "$reason" "$default" >&2
+}
+
+trim() {
+    local s=$1
+    s=${s#"${s%%[![:space:]]*}"}
+    s=${s%"${s##*[![:space:]]}"}
+    printf '%s' "$s"
+}
+
+int_in_range() {
+    local value=$1 min=$2 max=$3
+    [[ $value =~ ^[0-9]+$ && ${#value} -le 6 ]] || return 1
+    local n=$((10#$value))
+    (( n >= min && n <= max ))
+}
+
+load_config() {
+    day_temp=$DEFAULT_DAY_TEMP
+    night_temp=$DEFAULT_NIGHT_TEMP
+    sunrise=$DEFAULT_SUNRISE
+    sunset=$DEFAULT_SUNSET
+    duration=
+    duration_set=0
+    day_temp_line=
+    night_temp_line=
+    config_file=$(config_path)
+    [[ -f $config_file && -r $config_file ]] || return 0
+
+    local lineno=0 raw line key value n
+    while IFS= read -r raw || [[ -n $raw ]]; do
+        lineno=$((lineno + 1))
+        raw=${raw%$'\r'}
+        line=${raw%%#*}
+        line=$(trim "$line")
+        [[ -n $line ]] || continue
+        if [[ $line != *=* ]]; then
+            warn_line "$lineno" "expected key = value" default
+            continue
+        fi
+        key=$(trim "${line%%=*}")
+        value=$(trim "${line#*=}")
+        case $key in
+            day_temp)
+                if int_in_range "$value" 1000 10000; then
+                    day_temp=$((10#$value))
+                    day_temp_line=$lineno
+                else
+                    warn_line "$lineno" "day_temp must be an integer 1000..10000 (got '$value')" "$DEFAULT_DAY_TEMP"
+                    day_temp=$DEFAULT_DAY_TEMP
+                    day_temp_line=
+                fi
+                ;;
+            night_temp)
+                if int_in_range "$value" 1000 10000; then
+                    night_temp=$((10#$value))
+                    night_temp_line=$lineno
+                else
+                    warn_line "$lineno" "night_temp must be an integer 1000..10000 (got '$value')" "$DEFAULT_NIGHT_TEMP"
+                    night_temp=$DEFAULT_NIGHT_TEMP
+                    night_temp_line=
+                fi
+                ;;
+            sunrise)
+                if [[ $value =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
+                    sunrise=$value
+                else
+                    warn_line "$lineno" "sunrise must be HH:MM from 00:00 to 23:59 (got '$value')" "$DEFAULT_SUNRISE"
+                    sunrise=$DEFAULT_SUNRISE
+                fi
+                ;;
+            sunset)
+                if [[ $value =~ ^([01][0-9]|2[0-3]):[0-5][0-9]$ ]]; then
+                    sunset=$value
+                else
+                    warn_line "$lineno" "sunset must be HH:MM from 00:00 to 23:59 (got '$value')" "$DEFAULT_SUNSET"
+                    sunset=$DEFAULT_SUNSET
+                fi
+                ;;
+            duration)
+                if int_in_range "$value" 1 86400; then
+                    duration=$((10#$value))
+                    duration_set=1
+                else
+                    warn_line "$lineno" "duration must be an integer 1..86400 (got '$value')" unset
+                    duration=
+                    duration_set=0
+                fi
+                ;;
+            "")
+                warn_line "$lineno" "missing key" default
+                ;;
+            *)
+                warn_line "$lineno" "unknown key '$key'" default
+                ;;
+        esac
+    done < "$config_file"
+
+    # day_temp must stay above night_temp; the overnight value is the one adjusted.
+    if (( day_temp <= night_temp )); then
+        if [[ -n $night_temp_line ]]; then
+            warn_line "$night_temp_line" "night_temp $night_temp is not below day_temp $day_temp" "$DEFAULT_NIGHT_TEMP"
+            night_temp=$DEFAULT_NIGHT_TEMP
+        fi
+        if (( day_temp <= night_temp )); then
+            if [[ -n $day_temp_line ]]; then
+                warn_line "$day_temp_line" "day_temp $day_temp is not above night_temp $night_temp" "$DEFAULT_DAY_TEMP"
+            fi
+            day_temp=$DEFAULT_DAY_TEMP
+        fi
+    fi
+}
+
+cmd_run() {
+    [[ $# -eq 0 ]] || { usage >&2; exit 2; }
+    load_config
+    local args=(-T "$day_temp" -t "$night_temp" -S "$sunrise" -s "$sunset")
+    if (( duration_set )); then
+        args+=(-d "$duration")
+    fi
+    exec wlsunset "${args[@]}"
+}
+
+unit_enabled() {
+    systemctl --user is-enabled case-os-nightlight.service >/dev/null 2>&1
+}
+
+unit_active() {
+    [[ $(systemctl --user is-active case-os-nightlight.service 2>/dev/null || true) == active ]]
+}
+
+cmd_on() {
+    [[ $# -eq 0 ]] || { usage >&2; exit 2; }
+    load_config
+    systemctl --user enable --now case-os-nightlight.service
+    pkill -RTMIN+12 waybar || true
+    notify-send -a "Night light" "Night light on" "${night_temp} K from ${sunset} to ${sunrise}" || true
+}
+
+cmd_off() {
+    [[ $# -eq 0 ]] || { usage >&2; exit 2; }
+    systemctl --user disable --now case-os-nightlight.service
+    pkill -RTMIN+12 waybar || true
+    notify-send -a "Night light" "Night light off" || true
+}
+
+cmd_toggle() {
+    [[ $# -eq 0 ]] || { usage >&2; exit 2; }
+    if unit_enabled; then
+        cmd_off
+    else
+        cmd_on
+    fi
+}
+
+cmd_status() {
+    local json=0 state tooltip human
+    if [[ ${1:-} == --json ]]; then
+        json=1
+        shift
+    fi
+    [[ $# -eq 0 ]] || { usage >&2; exit 2; }
+    if ! unit_enabled; then
+        state=off
+        tooltip="Night light off (click to turn on)"
+        human="Night light off"
+    elif unit_active; then
+        load_config
+        state=on
+        tooltip="Night light on: ${night_temp} K from ${sunset}, ${day_temp} K from ${sunrise} (click to turn off)"
+        human="Night light on: ${night_temp} K from ${sunset}, ${day_temp} K from ${sunrise}"
+    else
+        state=error
+        tooltip="Night light is enabled but not running: check journalctl --user -u case-os-nightlight (click to turn off)"
+        human="Night light is enabled but not running: check journalctl --user -u case-os-nightlight"
+    fi
+    if (( json )); then
+        jq -n --arg text "$MOON" --arg class "$state" --arg tooltip "$tooltip" \
+            '{text: $text, class: $class, tooltip: $tooltip}'
+    else
+        printf '%s\n' "$human"
+    fi
+}
+
+cmd_config() {
+    [[ $# -eq 0 ]] || { usage >&2; exit 2; }
+    load_config
+    printf 'day_temp=%s\n' "$day_temp"
+    printf 'night_temp=%s\n' "$night_temp"
+    printf 'sunrise=%s\n' "$sunrise"
+    printf 'sunset=%s\n' "$sunset"
+    if (( duration_set )); then
+        printf 'duration=%s\n' "$duration"
+    fi
+}
+
+case "${1:-}" in
+    on)
+        shift
+        cmd_on "$@"
+        ;;
+    off)
+        shift
+        cmd_off "$@"
+        ;;
+    toggle)
+        shift
+        cmd_toggle "$@"
+        ;;
+    status)
+        shift
+        cmd_status "$@"
+        ;;
+    config)
+        shift
+        cmd_config "$@"
+        ;;
+    run)
+        shift
+        cmd_run "$@"
+        ;;
+    -h|--help)
+        usage
+        ;;
+    "")
+        usage >&2
+        exit 2
+        ;;
+    *)
+        usage >&2
+        exit 2
+        ;;
+esac
