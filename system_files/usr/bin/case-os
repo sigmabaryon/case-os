@@ -79,7 +79,8 @@ if local.exists():
             val = m.group(1).strip().upper()
             mod = {"ALT": "Alt", "SUPER": "Super", "CTRL": "Ctrl"}.get(val, val.title())
 
-rows = []
+groups = {}
+order = []
 for line in Path("/usr/share/case-os/keys.tsv").read_text(encoding="utf-8").splitlines():
     if not line or line.startswith("#"):
         continue
@@ -87,16 +88,24 @@ for line in Path("/usr/share/case-os/keys.tsv").read_text(encoding="utf-8").spli
     if len(parts) < 3:
         continue
     chord = parts[0].replace("$mod", mod)
-    if filt and filt not in f"{chord} {parts[1]} {parts[2]}".lower():
+    desc = parts[1]
+    group = parts[2]
+    if filt and filt not in f"{chord} {desc} {group}".lower():
         continue
-    rows.append((chord, parts[1], parts[2]))
+    if group not in groups:
+        groups[group] = []
+        order.append(group)
+    groups[group].append((chord, desc))
 
-if not rows:
+if not order:
     sys.exit(0)
-wc = max(len(r[0]) for r in rows)
-wd = max(len(r[1]) for r in rows)
-for c, d, g in rows:
-    print(f"{c:<{wc}}  {d:<{wd}}  [{g}]")
+wc = max(len(c) for g in order for c, _ in groups[g])
+for i, g in enumerate(order):
+    if i:
+        print()
+    print(g)
+    for c, d in groups[g]:
+        print(f"{c:<{wc}}  {d}")
 PY
 }
 

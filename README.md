@@ -154,7 +154,7 @@ the initramfs is built: IBM Plex Sans on this image.
 | `Containerfile`, `Justfile`, `.github/workflows/`, `disk_config/disk.toml`, `image-template.env` | build, sign, and disk-image scaffolding | Universal Blue `image-template`, commit `43906e4` |
 | `build_files/build.sh` | every package and service change | ours |
 | `theme/dark-modern-hc.toml`, `build_files/gen-theme.py`, `build_files/gen-wallpaper.sh` | single palette source of truth, stdlib theme generator (`--check` in `build.sh`), and ImageMagick wallpaper script | ours (palette shared with dotfiles) |
-| `build_files/keys.toml`, `build_files/gen-keys.py`, `build_files/mango-keys.conf` | single source of truth for keys; generates `mango-keys.conf`, `wlr-which-key/config.yaml`, and `keys.tsv` (`--check` in `build.sh`) | ours |
+| `build_files/keys.toml`, `build_files/gen-keys.py`, `build_files/mango-keys.conf` | single source of truth for keys and the curated app defaults under `In app › …`; generates `mango-keys.conf`, `wlr-which-key/config.yaml`, and `keys.tsv` (app keys come from the shipped Ghostty, Zed, herdr and yazi configs where they exist; `--check` and `--verify-ghostty` in `build.sh`) | ours |
 | `system_files/usr/libexec/case-os/power-profile`, `system_files/usr/libexec/case-os/battery-limit-toggle`, `system_files/usr/libexec/case-os/selinux-report`, `system_files/usr/libexec/case-os/hold` | `power-profile` sets or prints the system D-Bus `org.freedesktop.UPower.PowerProfiles` active profile and notifies; `battery-limit-toggle` checks `case-os battery-limit available`, toggles it with `case-os battery-limit toggle`, notifies the result and signals Waybar (`RTMIN+10`); `selinux-report` prints the latest 200 setroubleshoot alerts or this boot's AVC denials; `hold` runs a command in a Ghostty popup and waits for Enter so its output stays readable | ours |
 | `build_files/gen-plymouth.py`, `system_files/usr/lib/bootc/kargs.d/10-case-os-splash.toml` | the Plymouth theme generator (run in the Containerfile's `plymouth-theme` stage; `--preview DIR` renders a review GIF/APNG and the prompt) and the kernel arguments that turn the splash on | ours |
 | `system_files/usr/libexec/case-os/stream-output` | creates `HEADLESS-1` and fits it to the client's resolution and refresh rate for Sunshine | ours (after Bazzite's `sunshine-start-vmon`) |
@@ -213,7 +213,7 @@ Animations stay on but short, so motion shows where a window went without making
 | `Super+v`, `Print`, `Super+Print`, `Super+Ctrl+Print`, `Super+Shift+Print`, `Super+Shift+c` | clipboard history, region screenshot to clipboard, region/window/full-screen to swappy, colour picker |
 | `Super+Escape` | lock |
 | `Super+d` | leader popup (`wlr-which-key`) |
-| `Super+/` | searchable list of every binding (generated from `keys.toml`; Enter runs the choice) |
+| `Super+/` | searchable list of every binding, including the keys inside Ghostty, Zed, herdr, yazi, Zen and Vicinae under `In app › …` (generated from `keys.toml` and the shipped app configs where they exist; Enter runs the choice, while Enter on an app row only closes the picker) |
 
 `Super+x` opens the notification centre. The bar's icons are clickable: Bluetooth, network and
 volume open their tool, the bell toggles the notification centre (right click: do not disturb),
@@ -235,13 +235,15 @@ the right, opens the power menu.
 | `p` | session: `l` lock screen, `s` suspend, `r` reboot, `o` power off, `e` log out |
 | `?` | searchable list of every binding |
 
-`?` inside the leader and `Super+/` both open the searchable list of every direct and leader
-binding generated from `build_files/keys.toml` (`keys-picker` reading `/usr/share/case-os/keys.tsv`).
-Type to filter by group, chord or description; `Enter` runs the chosen binding, spawning its command
-or sending its MangoWC dispatch, and `Escape` cancels. The overview rows use `toggleoverview,1` (this
-tag's windows), `toggleoverview` (every tag's windows) and `togglejump` (jump by label); MangoWC
-0.19.8's `docs/bindings/keys.md` says "Passing `1` only shows the current tagset's windows in the
-overview instead of all tags".
+`?` inside the leader and `Super+/` both open the searchable list of every direct and leader binding
+generated from `build_files/keys.toml`, plus the keys inside Ghostty, Zed, herdr, yazi, Zen and
+Vicinae under `In app › …`, generated from the shipped configs where they exist and curated in
+`keys.toml` otherwise (`keys-picker` reading `/usr/share/case-os/keys.tsv`). Type to filter by
+group, chord or description; `Enter` runs the chosen binding, spawning its command or sending its
+MangoWC dispatch, while Enter on an app row only closes the picker, and `Escape` cancels. The
+overview rows use `toggleoverview,1` (this tag's windows), `toggleoverview` (every tag's windows)
+and `togglejump` (jump by label); MangoWC 0.19.8's `docs/bindings/keys.md` says "Passing `1` only
+shows the current tagset's windows in the overview instead of all tags".
 
 ## Launcher
 

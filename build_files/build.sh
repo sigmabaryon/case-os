@@ -165,6 +165,8 @@ grep -qx "LOGO=$IMAGE_NAME" /usr/lib/os-release || { echo "os-release: LOGO not 
 ### Verify generated theme and key files match their sources before copying anything.
 python3 /ctx/gen-theme.py --check --root /ctx
 python3 /ctx/gen-keys.py --check --root /ctx
+# Re-check the curated Ghostty defaults against the installed binary's own keybind list.
+python3 /ctx/gen-keys.py --verify-ghostty --root /ctx
 
 ### Files from system_files/. Copied after the packages, so a config file of ours replaces the
 # packaged one instead of the package writing an .rpmnew beside it.

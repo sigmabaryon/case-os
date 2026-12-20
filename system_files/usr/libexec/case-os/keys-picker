@@ -67,12 +67,18 @@ def parse_rows(path=None):
             }
         )
 
+    unknown_rank = {}
+    for row in rows:
+        group = row["group"]
+        if group not in _GROUP_RANK and group not in unknown_rank:
+            unknown_rank[group] = len(unknown_rank)
+
     def sort_key(item):
         index, row = item
         group = row["group"]
         if group in _GROUP_RANK:
-            return (_GROUP_RANK[group], "", index)
-        return (len(GROUP_ORDER), group, index)
+            return (0, _GROUP_RANK[group], index)
+        return (1, unknown_rank[group], index)
 
     indexed = list(enumerate(rows))
     indexed.sort(key=sort_key)
@@ -93,6 +99,9 @@ def run_choice(index, rows):
     row = rows[index]
     kind = row["kind"]
     action = row["action"]
+    if kind in ("info", "none"):
+        # App rows are information; there is nothing to run.
+        return 0
     if kind == "spawn":
         subprocess.Popen(
             ["/bin/sh", "-c", action],

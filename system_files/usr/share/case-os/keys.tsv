@@ -109,3 +109,340 @@ XF86MonBrightnessDown	Brightness down	Media	spawn	/usr/libexec/case-os/osd brigh
 XF86AudioPlay	Play / pause media	Media	spawn	playerctl play-pause
 XF86AudioNext	Next track	Media	spawn	playerctl next
 XF86AudioPrev	Previous track	Media	spawn	playerctl previous
+ctrl+shift+c	Copy	In app › Ghostty	info	
+ctrl+shift+v	Paste	In app › Ghostty	info	
+shift+insert	Paste the primary selection	In app › Ghostty	info	
+ctrl+shift+a	Select all	In app › Ghostty	info	
+ctrl+=	Increase font size	In app › Ghostty	info	
+ctrl+-	Decrease font size	In app › Ghostty	info	
+ctrl+0	Reset font size	In app › Ghostty	info	
+ctrl+shift+n	New window	In app › Ghostty	info	
+ctrl+shift+t	New tab	In app › Ghostty	info	
+ctrl+shift+w	Close tab	In app › Ghostty	info	
+ctrl+tab	Next tab	In app › Ghostty	info	
+ctrl+shift+tab	Previous tab	In app › Ghostty	info	
+ctrl+shift+page_down	Move tab right	In app › Ghostty	info	
+ctrl+shift+page_up	Move tab left	In app › Ghostty	info	
+alt+9	Go to the last tab	In app › Ghostty	info	
+ctrl+shift+o	Split right	In app › Ghostty	info	
+ctrl+shift+e	Split down	In app › Ghostty	info	
+ctrl+alt+arrow_left	Focus the split to the left	In app › Ghostty	info	
+ctrl+alt+arrow_down	Focus the split below	In app › Ghostty	info	
+ctrl+alt+arrow_up	Focus the split above	In app › Ghostty	info	
+ctrl+alt+arrow_right	Focus the split to the right	In app › Ghostty	info	
+super+ctrl+[	Focus the previous split	In app › Ghostty	info	
+super+ctrl+]	Focus the next split	In app › Ghostty	info	
+super+ctrl+shift+arrow_left	Resize split left	In app › Ghostty	info	
+super+ctrl+shift+arrow_down	Resize split down	In app › Ghostty	info	
+super+ctrl+shift+arrow_up	Resize split up	In app › Ghostty	info	
+super+ctrl+shift+arrow_right	Resize split right	In app › Ghostty	info	
+ctrl+shift+enter	Zoom the split	In app › Ghostty	info	
+ctrl+shift+f	Search the scrollback	In app › Ghostty	info	
+escape	End search	In app › Ghostty	info	
+ctrl+shift+arrow_up	Jump to the previous prompt	In app › Ghostty	info	
+ctrl+shift+arrow_down	Jump to the next prompt	In app › Ghostty	info	
+shift+page_up	Scroll up a page	In app › Ghostty	info	
+shift+page_down	Scroll down a page	In app › Ghostty	info	
+shift+home	Scroll to the top	In app › Ghostty	info	
+shift+end	Scroll to the bottom	In app › Ghostty	info	
+ctrl+shift+j	Paste the screen contents as a file path	In app › Ghostty	info	
+ctrl+shift+p	Command palette	In app › Ghostty	info	
+ctrl+enter	Toggle full screen	In app › Ghostty	info	
+ctrl+,	Open the config file	In app › Ghostty	info	
+ctrl+shift+,	Reload the config	In app › Ghostty	info	
+ctrl+shift+i	Toggle the inspector	In app › Ghostty	info	
+ctrl+shift+q	Quit	In app › Ghostty	info	
+alt+1..8	Go to tab 1..8	In app › Ghostty	info	
+ctrl-shift-p	Command palette	In app › Zed	info	
+ctrl-p	Find a file	In app › Zed	info	
+ctrl-shift-f	Search the project	In app › Zed	info	
+f12	Go to definition	In app › Zed	info	
+g d	Go to definition (vim)	In app › Zed	info	
+g r r	Find all references (vim)	In app › Zed	info	
+ctrl-shift-o	Symbols in this file	In app › Zed	info	
+ctrl-shift-m	Project diagnostics	In app › Zed	info	
+ctrl-`	Toggle the terminal panel	In app › Zed	info	
+ctrl-shift-e	Focus the project panel	In app › Zed	info	
+ctrl-shift-g	Focus the git panel	In app › Zed	info	
+ctrl-?	Focus the agent panel	In app › Zed	info	
+ctrl-shift-t	Reopen the closed tab	In app › Zed	info	
+ctrl-shift-x	Extensions	In app › Zed	info	
+space space	File finder: toggle	In app › Zed	info	
+space /	Pane: deploy search	In app › Zed	info	
+space :	Command palette: toggle	In app › Zed	info	
+space f f	File finder: toggle	In app › Zed	info	
+space f b	Tab switcher: toggle all	In app › Zed	info	
+space f r	File finder: toggle	In app › Zed	info	
+space f p	Projects: open recent	In app › Zed	info	
+space f R	Projects: open remote	In app › Zed	info	
+space f c	Zed: open settings file	In app › Zed	info	
+space f e	Project panel: toggle focus	In app › Zed	info	
+space f t	Task: spawn "ghostty: file directory"	In app › Zed	info	
+space f T	Workspace: open in terminal	In app › Zed	info	
+space s g	Pane: deploy search	In app › Zed	info	
+space s R	Pane: deploy search (replace enabled)	In app › Zed	info	
+space s w	Pane: deploy search (whole word)	In app › Zed	info	
+space s b	Buffer search: deploy	In app › Zed	info	
+space s s	Outline: toggle	In app › Zed	info	
+space s S	Project symbols: toggle	In app › Zed	info	
+space s o	Outline panel: toggle focus	In app › Zed	info	
+space s c	Command palette: toggle	In app › Zed	info	
+space s k	Zed: open keymap	In app › Zed	info	
+space c a	Editor: toggle code actions	In app › Zed	info	
+space c d	Editor: hover	In app › Zed	info	
+space c r	Editor: rename	In app › Zed	info	
+space c f	Editor: format	In app › Zed	info	
+space c F	Workspace: save without format	In app › Zed	info	
+space c o	Editor: organize imports	In app › Zed	info	
+space c s	Editor: show signature help	In app › Zed	info	
+space c l	Lsp tool: toggle menu	In app › Zed	info	
+space c L	Dev: open language server logs	In app › Zed	info	
+space c R	Editor: restart language server	In app › Zed	info	
+space g g	Task: spawn "lazygit"	In app › Zed	info	
+space g c	Git panel: toggle focus	In app › Zed	info	
+space g C	Git: commit	In app › Zed	info	
+space g d	Git: diff	In app › Zed	info	
+space g f	Git: file history	In app › Zed	info	
+space g L	Git: file history	In app › Zed	info	
+space g l	Git graph: open	In app › Zed	info	
+space g b	Git: blame	In app › Zed	info	
+space g B	Git: branch	In app › Zed	info	
+space g i	Editor: toggle git blame inline	In app › Zed	info	
+space g p	Editor: toggle selected diff hunks	In app › Zed	info	
+space g s	Git: stage and next	In app › Zed	info	
+space g S	Git: stage file	In app › Zed	info	
+space g r	Git: restore	In app › Zed	info	
+space g R	Git: restore file	In app › Zed	info	
+space g P	Git: push	In app › Zed	info	
+space g F	Git: pull	In app › Zed	info	
+space g o	Editor: open permalink to line	In app › Zed	info	
+space g y	Editor: copy permalink to line	In app › Zed	info	
+space d d	Debugger: start	In app › Zed	info	
+space d b	Editor: toggle breakpoint	In app › Zed	info	
+space d B	Editor: edit log breakpoint	In app › Zed	info	
+space d X	Debugger: clear all breakpoints	In app › Zed	info	
+space d c	Debugger: continue	In app › Zed	info	
+space d C	Debugger: run to cursor	In app › Zed	info	
+space d l	Debugger: rerun	In app › Zed	info	
+space d o	Debugger: step over	In app › Zed	info	
+space d i	Debugger: step into	In app › Zed	info	
+space d O	Debugger: step out	In app › Zed	info	
+space d p	Debugger: pause	In app › Zed	info	
+space d r	Debugger: focus console	In app › Zed	info	
+space d R	Debugger: restart	In app › Zed	info	
+space d t	Debugger: stop	In app › Zed	info	
+space d v	Debug panel: toggle focus	In app › Zed	info	
+space x x	Diagnostics: deploy current file	In app › Zed	info	
+space x X	Diagnostics: deploy	In app › Zed	info	
+space x n	Editor: go to diagnostic	In app › Zed	info	
+space x p	Editor: go to previous diagnostic	In app › Zed	info	
+space x e	Editor: go to diagnostic (severity: error)	In app › Zed	info	
+space x w	Diagnostics: toggle warnings	In app › Zed	info	
+space x i	Editor: toggle inline diagnostics	In app › Zed	info	
+space u h	Editor: toggle inlay hints	In app › Zed	info	
+space u w	Editor: toggle soft wrap	In app › Zed	info	
+space u f	Settings profile selector: toggle	In app › Zed	info	
+space u l	Editor: toggle relative line numbers	In app › Zed	info	
+space u L	Editor: toggle line numbers	In app › Zed	info	
+space u d	Editor: toggle diagnostics	In app › Zed	info	
+space u v	Editor: toggle inline diagnostics	In app › Zed	info	
+space u i	Editor: toggle indent guides	In app › Zed	info	
+space u N	Workspace: clear all notifications	In app › Zed	info	
+space u m	Editor: toggle minimap	In app › Zed	info	
+space u e	Editor: toggle edit prediction	In app › Zed	info	
+space u z	Workspace: toggle zoom	In app › Zed	info	
+space u c	Workspace: toggle centered layout	In app › Zed	info	
+space u p	Workspace: toggle left dock	In app › Zed	info	
+space u t	Terminal panel: toggle	In app › Zed	info	
+space u T	Theme selector: toggle	In app › Zed	info	
+space b b	Pane: alternate file	In app › Zed	info	
+space b n	Workspace: new file	In app › Zed	info	
+space b d	Pane: close active item	In app › Zed	info	
+space b o	Pane: close other items	In app › Zed	info	
+space b a	Pane: close all items	In app › Zed	info	
+space b u	Pane: reopen closed item	In app › Zed	info	
+space b P	Pane: toggle pin tab	In app › Zed	info	
+space b r	Pane: reveal in project panel	In app › Zed	info	
+space b s	Workspace: save all	In app › Zed	info	
+space w v	Pane: split right	In app › Zed	info	
+space w s	Pane: split down	In app › Zed	info	
+space w d	Pane: close all items	In app › Zed	info	
+space w h	Workspace: activate pane left	In app › Zed	info	
+space w j	Workspace: activate pane down	In app › Zed	info	
+space w k	Workspace: activate pane up	In app › Zed	info	
+space w l	Workspace: activate pane right	In app › Zed	info	
+space w H	Workspace: swap pane left	In app › Zed	info	
+space w J	Workspace: swap pane down	In app › Zed	info	
+space w K	Workspace: swap pane up	In app › Zed	info	
+space w L	Workspace: swap pane right	In app › Zed	info	
+space w w	Workspace: activate next pane	In app › Zed	info	
+space w o	Workspace: close inactive tabs and panes	In app › Zed	info	
+space w m	Vim: maximize pane	In app › Zed	info	
+space w =	Vim: reset pane sizes	In app › Zed	info	
+space w z	Workspace: toggle zoom	In app › Zed	info	
+space a c	Agent: toggle	In app › Zed	info	
+space a f	Agent: toggle focus	In app › Zed	info	
+space a n	Agent: new external agent thread (agent: claude-acp)	In app › Zed	info	
+space a t	Agent: new terminal thread	In app › Zed	info	
+space a m	Agent: toggle model selector	In app › Zed	info	
+space a s	Agent: add selection to thread	In app › Zed	info	
+space a a	Agent: keep all	In app › Zed	info	
+space a d	Agent: reject all	In app › Zed	info	
+space a D	Agent: open agent diff	In app › Zed	info	
+space a R	Git: review diff	In app › Zed	info	
+space l a	Task: spawn	In app › Zed	info	
+space l R	Task: rerun	In app › Zed	info	
+space l t	Editor: spawn nearest task	In app › Zed	info	
+] h	Editor: go to hunk	In app › Zed	info	
+[ h	Editor: go to previous hunk	In app › Zed	info	
+ctrl-up	Vim: resize pane up	In app › Zed	info	
+ctrl-down	Vim: resize pane down	In app › Zed	info	
+ctrl-left	Vim: resize pane left	In app › Zed	info	
+ctrl-right	Vim: resize pane right	In app › Zed	info	
+-	Pane: reveal in project panel	In app › Zed	info	
+space l f	Task: spawn "pytest: file" in Python files	In app › Zed	info	
+space l T	Task: spawn "pytest: all" in Python files	In app › Zed	info	
+space l r	Task: spawn "uv: run file" in Python files	In app › Zed	info	
+space l s	Toolchain: select in Python files	In app › Zed	info	
+space l u	Task: spawn "uv: sync" in Python files	In app › Zed	info	
+space l f	Task: spawn "go: test package" in Go files	In app › Zed	info	
+space l T	Task: spawn "go: test all" in Go files	In app › Zed	info	
+space l r	Task: spawn "go: run package" in Go files	In app › Zed	info	
+space l v	Task: spawn "go: vet package" in Go files	In app › Zed	info	
+space l m	Task: spawn "go: mod tidy" in Go files	In app › Zed	info	
+space l i	Task: spawn "terraform: init" in Terraform files	In app › Zed	info	
+space l v	Task: spawn "terraform: validate" in Terraform files	In app › Zed	info	
+space l p	Task: spawn "terraform: plan" in Terraform files	In app › Zed	info	
+space l l	Task: spawn "tflint" in Terraform files	In app › Zed	info	
+ctrl+b	Prefix key (prefix+… below)	In app › herdr	info	
+prefix+?	Help	In app › herdr	info	
+prefix+s	Settings	In app › herdr	info	
+prefix+q	Detach	In app › herdr	info	
+prefix+shift+r	Reload the config	In app › herdr	info	
+prefix+w	Workspace picker	In app › herdr	info	
+prefix+g	Go to	In app › herdr	info	
+prefix+shift+n	New workspace	In app › herdr	info	
+prefix+shift+w	Rename workspace	In app › herdr	info	
+prefix+shift+d	Close workspace	In app › herdr	info	
+prefix+c	New tab	In app › herdr	info	
+prefix+shift+t	Rename tab	In app › herdr	info	
+prefix+p	Previous tab	In app › herdr	info	
+prefix+n	Next tab	In app › herdr	info	
+prefix+1..9	Go to tab 1..9	In app › herdr	info	
+prefix+shift+x	Close tab	In app › herdr	info	
+prefix+v	Split vertically	In app › herdr	info	
+prefix+minus	Split horizontally	In app › herdr	info	
+prefix+x	Close pane	In app › herdr	info	
+prefix+z	Zoom the pane	In app › herdr	info	
+prefix+h	Focus the pane to the left	In app › herdr	info	
+ctrl+alt+h	Focus the pane to the left	In app › herdr	info	
+prefix+j	Focus the pane below	In app › herdr	info	
+ctrl+alt+j	Focus the pane below	In app › herdr	info	
+prefix+k	Focus the pane above	In app › herdr	info	
+ctrl+alt+k	Focus the pane above	In app › herdr	info	
+prefix+l	Focus the pane to the right	In app › herdr	info	
+ctrl+alt+l	Focus the pane to the right	In app › herdr	info	
+prefix+tab	Next pane	In app › herdr	info	
+prefix+shift+tab	Previous pane	In app › herdr	info	
+prefix+r	Resize mode	In app › herdr	info	
+prefix+shift+p	Rename pane	In app › herdr	info	
+prefix+e	Edit the scrollback	In app › herdr	info	
+prefix+b	Toggle the sidebar	In app › herdr	info	
+prefix+o	Open the notification's target	In app › herdr	info	
+q	Quit the process	In app › yazi	info	
+k	Previous file	In app › yazi	info	
+j	Next file	In app › yazi	info	
+h	Back to the parent directory	In app › yazi	info	
+l	Enter the child directory, or open the file	In app › yazi	info	
+gg	Go to top	In app › yazi	info	
+G	Go to bottom	In app › yazi	info	
+H	Back to previous directory	In app › yazi	info	
+L	Forward to next directory	In app › yazi	info	
+<Space>	Toggle the current selection state	In app › yazi	info	
+<C-a>	Select all files	In app › yazi	info	
+v	Enter visual mode (selection mode)	In app › yazi	info	
+o	Open selected files	In app › yazi	info	
+<Enter>	Open selected files	In app › yazi	info	
+O	Open selected files interactively	In app › yazi	info	
+y	Yank selected files (copy)	In app › yazi	info	
+x	Yank selected files (cut)	In app › yazi	info	
+p	Paste yanked files	In app › yazi	info	
+P	Paste yanked files (overwrite if the destination exists)	In app › yazi	info	
+Y	Cancel the yank status	In app › yazi	info	
+d	Trash selected files	In app › yazi	info	
+D	Permanently delete selected files	In app › yazi	info	
+a	Create a file (ends with / for directories)	In app › yazi	info	
+r	Rename selected file(s)	In app › yazi	info	
+.	Toggle the visibility of hidden files	In app › yazi	info	
+s	Search files by name via fd	In app › yazi	info	
+S	Search files by content via ripgrep	In app › yazi	info	
+z	Jump to a file/directory via fzf	In app › yazi	info	
+Z	Jump to a directory via zoxide	In app › yazi	info	
+f	Filter files	In app › yazi	info	
+/	Find next file	In app › yazi	info	
+n	Next found	In app › yazi	info	
+;	Run a shell command	In app › yazi	info	
+cc	Copy file path	In app › yazi	info	
+tt	Create a new tab in CWD	In app › yazi	info	
+1..9	Switch to tab 1..9	In app › yazi	info	
+[	Switch to previous tab	In app › yazi	info	
+]	Switch to next tab	In app › yazi	info	
+<C-c>	Close the current tab, or quit if it's last	In app › yazi	info	
+w	Show task manager	In app › yazi	info	
+~	Open help	In app › yazi	info	
+T	Maximize or restore the preview pane	In app › yazi	info	
+M	Mount, unmount or eject a drive	In app › yazi	info	
+cm	Chmod the selected files	In app › yazi	info	
+cu	Copy the selected files to the system clipboard	In app › yazi	info	
+!	Open a shell here	In app › yazi	info	
+gr	Go to the root of this Git repository	In app › yazi	info	
+Ctrl+S	Toggle compact mode	In app › Zen	info	
+Ctrl+Alt+S	Show the sidebar in compact mode	In app › Zen	info	
+Ctrl+Alt+Right	Next space	In app › Zen	info	
+Ctrl+Alt+Left	Previous space	In app › Zen	info	
+Ctrl+Shift+D	Pin or unpin the tab	In app › Zen	info	
+Ctrl+Shift+K	Close all unpinned tabs	In app › Zen	info	
+Ctrl+Alt+V	Split view vertically	In app › Zen	info	
+Ctrl+Alt+H	Split view horizontally	In app › Zen	info	
+Ctrl+Alt+G	Split view as a grid	In app › Zen	info	
+Ctrl+Alt+U	Unsplit	In app › Zen	info	
+Ctrl+O	Expand Glance into a tab	In app › Zen	info	
+Alt+Shift+L	Toggle the library	In app › Zen	info	
+Ctrl+Shift+C	Copy the page URL	In app › Zen	info	
+Ctrl+Alt+Shift+C	Copy the page URL as Markdown	In app › Zen	info	
+Ctrl+Shift+N	New unsynced window	In app › Zen	info	
+Ctrl+T	New tab	In app › Zen	info	
+Ctrl+W	Close tab	In app › Zen	info	
+Ctrl+Shift+T	Reopen the last closed tab	In app › Zen	info	
+Ctrl+Tab	Cycle through tabs	In app › Zen	info	
+Ctrl+Page Down	Next tab	In app › Zen	info	
+Ctrl+Page Up	Previous tab	In app › Zen	info	
+Ctrl+N	New window	In app › Zen	info	
+Ctrl+Shift+P	New private window	In app › Zen	info	
+Ctrl+L	Focus the address bar	In app › Zen	info	
+Alt+D	Focus the address bar	In app › Zen	info	
+Ctrl+F	Find in page	In app › Zen	info	
+Ctrl+G	Find next	In app › Zen	info	
+Ctrl+Shift+G	Find previous	In app › Zen	info	
+Ctrl+R	Reload	In app › Zen	info	
+Ctrl+Shift+R	Reload, bypassing the cache	In app › Zen	info	
+Alt+Left	Back	In app › Zen	info	
+Alt+Right	Forward	In app › Zen	info	
+Ctrl+H	History sidebar	In app › Zen	info	
+Ctrl+Shift+H	Show all history	In app › Zen	info	
+Ctrl+B	Bookmarks sidebar	In app › Zen	info	
+Ctrl+D	Bookmark this page	In app › Zen	info	
+Ctrl+Shift+Y	Downloads	In app › Zen	info	
+Ctrl++	Zoom in	In app › Zen	info	
+Ctrl+-	Zoom out	In app › Zen	info	
+Ctrl+0	Reset zoom	In app › Zen	info	
+F11	Full screen	In app › Zen	info	
+Ctrl+U	Page source	In app › Zen	info	
+Ctrl+B	Open the actions panel	In app › Vicinae	info	
+Ctrl+P	Open the search filter	In app › Vicinae	info	
+Ctrl+,	Open settings	In app › Vicinae	info	
+Escape	Go back one view	In app › Vicinae	info	
+Ctrl+J	Next item	In app › Vicinae	info	
+Ctrl+K	Previous item	In app › Vicinae	info	
+Ctrl+H	Move left in a grid	In app › Vicinae	info	
+Ctrl+L	Move right in a grid	In app › Vicinae	info	
