@@ -1,0 +1,13 @@
+#!/bin/bash
+# Create ~/.local/share/applications when missing. Vicinae only watches application
+# directories that existed when it started, so a web app added later is invisible until it
+# restarts. Prints one line only when it creates the directory.
+set -euo pipefail
+
+[[ $(id -u) -ne 0 ]] || { echo "05-applications-dir: refusing to run as root" >&2; exit 1; }
+
+dir="$HOME/.local/share/applications"
+if [[ ! -d $dir ]]; then
+    mkdir -p "$dir"
+    echo "applications: created $dir"
+fi

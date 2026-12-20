@@ -12,15 +12,14 @@ settings page at every start, which is the point: a pref listed here is the imag
 changing it in Zen's UI lasts until the next restart.
 """
 
-import configparser
 import json
 import os
 import sys
-from pathlib import Path
 
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
 
-ZEN_APP = "app.zen_browser.zen"
+import zenlib  # noqa: E402
 
 PREFS = {
     # Draw the container line on every container tab, the Space's own container included.
@@ -37,62 +36,13 @@ PREFS = {
     # 2026-12-19: with 1 the mediator never launched; with 0 it launched and `bt`'s API listed
     # the open tabs.
     "widget.use-xdg-desktop-portal.native-messaging": 0,
+    # Zen's "Add tab to taskbar" web apps: sites become launcher entries through the
+    # DynamicLauncher portal. See `case-os webapp`.
+    "browser.taskbarTabs.enabled": True,
 }
 
 BEGIN = "// >>> case-os zen-prefs: written by /usr/libexec/case-os/zen-prefs, do not edit"
 END = "// <<< case-os zen-prefs"
-
-
-def zen_root(home=None):
-    """The directory holding Zen's profiles.ini.
-
-    The flatpak keeps it in .zen, the directory it persists by name: that is
-    where 1.23.2b put this machine's profile. The same build run outside the
-    sandbox with no ~/.zen chose $XDG_CONFIG_HOME/zen instead, which in the
-    flatpak would be config/zen, so that is looked at second. The first with
-    a profiles.ini wins.
-    """
-    app = Path(home or Path.home()) / ".var/app" / ZEN_APP
-    roots = [app / ".zen", app / "config/zen"]
-    return next((r for r in roots if (r / "profiles.ini").is_file()), roots[0])
-
-
-def _profile_path(root, section):
-    path = section.get("Path")
-    if not path:
-        return None
-    return root / path if section.get("IsRelative", "1") == "1" else Path(path)
-
-
-def zen_profile(root):
-    """The profile Zen actually uses.
-
-    Like the Firefox it is built on (since 67), it picks the Default of its
-    [Install<hash>] section and only falls back to the [Profile*] marked
-    Default=1 without one, so an Install default wins even when a stale
-    Default=1 profile exists. Returns a Path or None.
-    """
-    root = Path(root)
-    ini = configparser.ConfigParser(interpolation=None, strict=False)
-    ini.optionxform = str
-    try:
-        with open(root / "profiles.ini", encoding="utf-8") as f:
-            ini.read_file(f)
-    except (OSError, configparser.Error, UnicodeDecodeError):
-        return None
-
-    candidates = []
-    for name in ini.sections():
-        if name.startswith("Install") and ini[name].get("Default"):
-            default = ini[name]["Default"]
-            candidates.append(Path(default) if os.path.isabs(default) else root / default)
-    profiles = [ini[n] for n in ini.sections() if n.startswith("Profile")]
-    candidates += [_profile_path(root, p) for p in profiles if p.get("Default") == "1"]
-    candidates += [_profile_path(root, p) for p in profiles]
-    for path in candidates:
-        if path and path.is_dir():
-            return path
-    return None
 
 
 def block():
@@ -112,7 +62,7 @@ def main(argv):
         print("usage: zen-prefs [--check]", file=sys.stderr)
         return 2
     check = argv[1:] == ["--check"]
-    profile = zen_profile(zen_root())
+    profile = zenlib.zen_profile(zenlib.zen_root())
     if profile is None:
         return 0
     path = profile / "user.js"

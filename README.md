@@ -25,8 +25,8 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Terminal | `ghostty` (`scottames/ghostty` COPR, disabled after install), `/usr/share/case-os/ghostty/config`, `case-os-ghostty-config.service` | Image defaults live in `/usr/share/case-os/ghostty/config` so every `bootc upgrade` reaches existing accounts. Because Ghostty loads `config-file` entries *after* the file that declares them, `/etc/skel/.config/ghostty/config.ghostty` (and `case-os-ghostty-config.service`, which migrates unedited pre-existing skel copies by exact SHA-256 and leaves edited files alone) includes `/usr/share/case-os/ghostty/config` followed by `?local.conf` so per-user overrides in `~/.config/ghostty/local.conf` win. Defaults tuned for a keyboard-driven tiling session: `mouse-hide-while-typing`, `window-padding-balance`, `resize-overlay = never`, `confirm-close-surface = false` (no modal nag on `Super+q` for TUI popups or herdr), unfocused command-finish notifications after 15 s (`bell,notify` -> swaync + MangoWC urgent hint for `Super+u`), and a wlroots layer-shell quick-terminal dropdown (`Super+Shift+s`, `ghostty +toggle-quick-terminal`). `copy-on-select` stays at `primary` so selecting text never pollutes Vicinae's clipboard history; `sudo` shell integration stays off because Fedora installs `/usr/share/terminfo/x/xterm-ghostty` system-wide; scrollback (50 MB, compressed), working-directory inheritance and URL/OSC 8 links stay at Ghostty 1.4's defaults. |
 | Command-line tools | `bat`, `btop`, `duf`, `eza`, `fd-find`, `fzf`, `gh`, `jq`, `lazygit`, `ripgrep`, `zoxide` from Fedora; `starship` v1.28.0 as a pinned musl release in a Containerfile stage | The default tool set updates with the image (`duf` gives a clean, readable disk-free table on composefs/btrfs where raw `df -h` is noisy). `/etc/profile.d/zz-case-os-shell.sh` turns them on for an account without the dotfiles: starship's plain two-line prompt from `/usr/share/case-os/starship.toml` (unless `STARSHIP_CONFIG` or `~/.config/starship.toml` exists), a 100000-line timestamped history appended after every command, `zoxide init`, `fzf --bash` with `fd` as the search command and previews (bat for files, `eza --tree` for directories, the whole command for Ctrl-R with Ctrl-Y to copy), `eza` aliases for `ls`/`ll`/`la`/`lt`, the `lg`/`cm` aliases, `y` (yazi that leaves the shell where yazi was), mise activation when the account has mise, `EDITOR=zed --wait` in a graphical session when Zed is installed, and `bat` as `MANPAGER` (only when unset). The text the tools print for `eval` is cached in `~/.cache/case-os/bash/`, keyed on the binary and on a build-time stamp for `/usr` (ostree's mtimes are all 0), so a shell starts without running them. Their configs and colours are image defaults too — bat (theme and a cache built at image build time), eza, lazygit, ripgrep, yazi, readline (`inputrc`) and the shell's colour variables, all generated from the palette except yazi's config and the inputrc. Each is reached through an environment variable set only while the account has no file of its own, re-decided in every shell; lazygit layers the user's `config.yml` over the image's. The interactive part is bash and interactive only, skips its interactive part when `CASE_OS_SHELL=off`, and a user's own `~/.bashrc` wins. The agent CLIs, language toolchains and servers come from `/etc/mise/config.toml` and install per user at login (see [Per-user setup](#per-user-setup)); that file leaves out the tools the image ships. `starship` is not packaged in Fedora and the `atim/starship` COPR has failed every Fedora build since 1.19. `git-delta` was not added because nothing uses it. |
 | Homebrew | `ublue-os/brew`'s OCI image, pinned by digest (`latest.20261213`, Homebrew 5.0.8) | The tarball, `brew-setup.service` unpacking it to `/var/home/linuxbrew` owned by the first user on the first boot, `/etc/profile.d/brew.sh` (which puts brew after the system's directories in PATH, guarded by uid >= 1000 because Homebrew belongs to uid 1000 and SELinux denies the greeter's xdm_t executing it). ublue's `brew-update` and `brew-upgrade` timers are disabled; `case-os-update-user.timer` runs `brew update` and `brew upgrade` on AC and unmetered networks (see [Flatpak, Homebrew and mise](#flatpak-homebrew-and-mise)). The dotfiles' Brewfile needs a Homebrew, and only root can create `/home/linuxbrew` on this system. |
-| Apps | 1Password, Zed, Zen, Moonlight, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zed is a pinned release tarball in a Containerfile stage, installed at `/usr/lib/zed.app` with `/usr/bin/zed` and its desktop entry; it is not the Flatpak, whose sandbox hides mise's language servers on `PATH`. Updates come with image releases, never from Zed's own updater, since `/usr` is read-only. Settings, keymap and tasks are seeded once per user from `/usr/share/case-os/zed/` by `/usr/libexec/case-os/zed-config`, the theme is linked so it stays current, `auto_update` is off, and anything naming hosts (`ssh_connections`) is the user's own to add. Zen and Moonlight are installed from Flathub by `case-os-flatpaks.service`, which runs on the first boot with a network and again whenever an image update changes `/usr/share/case-os/flatpaks.txt` (its stamp is a copy of the list last installed); Zen is the default browser. Zen's prefs that case-os owns — hiding the container indicator (`zen.workspaces.hide-default-container-indicator` off) and keeping native-messaging hosts in the sandbox's own `~/.mozilla` (`widget.use-xdg-desktop-portal.native-messaging` 0) — are pinned in the profile's `user.js` at each login by `/usr/libexec/case-os/zen-prefs`; brotab (`bt`, from mise) drives Zen's tabs through a mediator that `/usr/libexec/case-os/brotab-mediator` vendors into Zen's sandbox, which needs the image's Zen override (`persistent=.mozilla`, linked into `/var/lib/flatpak/overrides` by tmpfiles because Flatpak has no other system-wide override location); install the BroTab extension in Zen and restart Zen once. Firefox is removed. `foot`, Print Settings, Thunar's Bulk Rename and Preferences, Xfce's "Panel", `btop`, Sunshine's three launcher entries and Vicinae's own are hidden from the launcher with `NoDisplay` (`foot` stays as the `$mod+Shift+Return` fallback terminal; `xfce4-panel` stays because Thunar links its library; `case-os remote-host` is the door to Sunshine, and Vicinae's entry would start a second server beside its unit). |
-| Tooling and updates | `/usr/bin/case-os`, `restic`, `case-os-groups.service`, `case-os-stage-updates.timer`, `case-os-update-flatpaks.{service,timer}`, `case-os-update-user.{service,timer}`, `xdg-desktop-portal-{wlr,gtk}`, `lswt` v2.0.0 (GPL-3.0-only, pinned tarball in a Containerfile stage), `10-composefs.conf`, `mango-session.target.d/10-xdg-autostart.conf` | `case-os` CLI (`update`, `update --check`, `update --status`, `rollback`, `status`, `keys`, read-only `tpm`, `remote-host`, `tailscale-operator`, `doctor`, `backup`, `notify-summary`); `restic` for the USB backup of the home directory (see [Backup](#backup)); `case-os-groups.service` adds wheel users to `docker` (adapted from Bluefin's `bluefin-dx-groups`); daily update staging (`bootc upgrade --quiet`, never `--apply`/auto-reboot); daily system Flatpak and per-user Flatpak/Homebrew/mise updates on AC and unmetered networks (see [Flatpak, Homebrew and mise](#flatpak-homebrew-and-mise)); `xdg-desktop-portal-wlr` 0.9.0 with `chooser_type=dmenu` and `/usr/libexec/case-os/share-picker`, offering whole screens and single windows in the Vicinae list (`fuzzel` fallback) for screen sharing in Zen (see [Screen sharing](#screen-sharing)); `systemd-remount-fs.service` drop-in (`ConditionPathIsReadWrite=/`) skipping remount on read-only composefs roots; XDG autostart works through a `mango-session.target` drop-in (mango starts that target itself), which is what starts 1Password `--silent` through `/etc/xdg/autostart/com.onepassword.OnePassword.desktop` (the image ships it with `NoDisplay=true`; a user hides it with their own `~/.config/autostart` copy containing `Hidden=true`). |
+| Apps | 1Password, Zed, Zen, Moonlight, `chezmoi`, Flathub | 1Password is installed with BlueBuild's script, into an `/opt` that is part of the image so updates reach it. Zed is a pinned release tarball in a Containerfile stage, installed at `/usr/lib/zed.app` with `/usr/bin/zed` and its desktop entry; it is not the Flatpak, whose sandbox hides mise's language servers on `PATH`. Updates come with image releases, never from Zed's own updater, since `/usr` is read-only. Settings, keymap and tasks are seeded once per user from `/usr/share/case-os/zed/` by `/usr/libexec/case-os/zed-config`, the theme is linked so it stays current, `auto_update` is off, and anything naming hosts (`ssh_connections`) is the user's own to add. Zen and Moonlight are installed from Flathub by `case-os-flatpaks.service`, which runs on the first boot with a network and again whenever an image update changes `/usr/share/case-os/flatpaks.txt` (its stamp is a copy of the list last installed); Zen opens web links through the link chooser (see [Links and web apps](#links-and-web-apps)) and opens PDFs. Zen's prefs that case-os owns — hiding the container indicator (`zen.workspaces.hide-default-container-indicator` off), turning on web apps (`browser.taskbarTabs.enabled` on) and keeping native-messaging hosts in the sandbox's own `~/.mozilla` (`widget.use-xdg-desktop-portal.native-messaging` 0) — are pinned in the profile's `user.js` at each login by `/usr/libexec/case-os/zen-prefs`; brotab (`bt`, from mise) drives Zen's tabs through a mediator that `/usr/libexec/case-os/brotab-mediator` vendors into Zen's sandbox, which needs the image's Zen override (`persistent=.mozilla`, linked into `/var/lib/flatpak/overrides` by tmpfiles because Flatpak has no other system-wide override location); install the BroTab extension in Zen and restart Zen once. Firefox is removed. `foot`, Print Settings, Thunar's Bulk Rename and Preferences, Xfce's "Panel", `btop`, Sunshine's three launcher entries and Vicinae's own are hidden from the launcher with `NoDisplay` (`foot` stays as the `$mod+Shift+Return` fallback terminal; `xfce4-panel` stays because Thunar links its library; `case-os remote-host` is the door to Sunshine, and Vicinae's entry would start a second server beside its unit). |
+| Tooling and updates | `/usr/bin/case-os`, `restic`, `case-os-groups.service`, `case-os-stage-updates.timer`, `case-os-update-flatpaks.{service,timer}`, `case-os-update-user.{service,timer}`, `xdg-desktop-portal-{wlr,gtk}`, `lswt` v2.0.0 (GPL-3.0-only, pinned tarball in a Containerfile stage), `10-composefs.conf`, `mango-session.target.d/10-xdg-autostart.conf` | `case-os` CLI (`update`, `update --check`, `update --status`, `rollback`, `status`, `keys`, read-only `tpm`, `remote-host`, `tailscale-operator`, `doctor`, `backup`, `notify-summary`, `webapp`); `restic` for the USB backup of the home directory (see [Backup](#backup)); `case-os-groups.service` adds wheel users to `docker` (adapted from Bluefin's `bluefin-dx-groups`); daily update staging (`bootc upgrade --quiet`, never `--apply`/auto-reboot); daily system Flatpak and per-user Flatpak/Homebrew/mise updates on AC and unmetered networks (see [Flatpak, Homebrew and mise](#flatpak-homebrew-and-mise)); `xdg-desktop-portal-wlr` 0.9.0 with `chooser_type=dmenu` and `/usr/libexec/case-os/share-picker`, offering whole screens and single windows in the Vicinae list (`fuzzel` fallback) for screen sharing in Zen (see [Screen sharing](#screen-sharing)); `systemd-remount-fs.service` drop-in (`ConditionPathIsReadWrite=/`) skipping remount on read-only composefs roots; XDG autostart works through a `mango-session.target` drop-in (mango starts that target itself), which is what starts 1Password `--silent` through `/etc/xdg/autostart/com.onepassword.OnePassword.desktop` (the image ships it with `NoDisplay=true`; a user hides it with their own `~/.config/autostart` copy containing `Hidden=true`). |
 | Network and containers | `tailscale`, `moby-engine`, `docker-compose` | All from Fedora's repositories. |
 | Remote desktop | `Sunshine` (LizardByte's `lizardbyte/stable` COPR, disabled after the install), Moonlight (`com.moonlight_stream.Moonlight`, Flathub), the firewalld zone `tailscale`, `/usr/libexec/case-os/stream-output` | Every machine is both a Moonlight client and a possible Sunshine host, with no difference between images. Sunshine stays off until `case-os remote-host enable <user>`. It captures a MangoWC virtual output (`HEADLESS-1`) through wlroots screencopy and encodes with VA-API; input arrives through `/dev/uinput`, which the RPM's udev rule gives the active session (`uaccess`) on every machine. `cap_sys_admin` is stripped from `/usr/bin/sunshine` (only needed for KMS capture), `cap_sys_nice` kept. Rejected: the Sunshine Flatpak (portal-only capture asks a chooser nobody at the host can answer), wayvnc (no audio, no hardware H.264 a tablet can use), RDP (no server works with wlroots), RustDesk (xdg-desktop-portal-wlr has no RemoteDesktop portal, so no input), Fedora's `moonlight-qt` (its `ffmpeg-free` has no H.264/HEVC); Moonlight from Flathub carries its own FFmpeg and gets the Intel VA-API driver from the Flathub runtime. |
 | Media codecs | `intel-media-driver` and `ffmpeg` from RPM Fusion (swapped for Fedora's `libva-intel-media-driver` and `ffmpeg-free`), `libva-utils` | Fedora's Intel VA-API driver is built with H.264 and HEVC compiled out, and Sunshine refuses an encoder without H.264; `ffmpeg-free` cannot decode H.264 or HEVC, which yazi's video previews need. Fedora's `libva` stays. The RPM Fusion release packages are removed again in the same build step, so nothing else comes from RPM Fusion. Packages that linked the `-free` libraries (`gstreamer1-plugin-libav`, `libheif-ffmpeg`, `libchromaprint`) move to `ffmpeg-libs`; Thunar's thumbnailer has no FFmpeg plugin here. No GStreamer freeworld plugins. negativo17 (Universal Blue's source) was declined in favour of RPM Fusion. `vainfo` is for `case-os doctor`. |
@@ -225,7 +225,7 @@ the right, opens the power menu.
 | Root key | Opens |
 | --- | --- |
 | `Space` | launcher (Vicinae) |
-| `a` | apps: `t` Ghostty, `b` Zen, `e` Zed, `f` yazi, `F` Thunar, `o` 1Password, `r` Moonlight |
+| `a` | apps: `t` Ghostty, `b` Zen, `e` Zed, `f` yazi, `F` Thunar, `o` 1Password, `w` web apps, `r` Moonlight |
 | `w` | windows: `w` window list (Vicinae), `o` overview of this tag (`toggleoverview,1`), `O` overview of every tag (`toggleoverview`), `j` jump to a window (`togglejump`) |
 | `c` | clipboard history (Vicinae) |
 | `s` | screenshots: `r` region to clipboard, `a` region in swappy, `w` focused window, `f` full screen, `c` colour picker |
@@ -313,6 +313,79 @@ identifier unquoted, which is not JSON). xdpw runs the chooser during `SelectSou
 the request there with response 1. Seen in the test VM on 2026-12-20: a screen and a single Ghostty
 window both streamed through PipeWire, a monitors-only request listed only the screen, Esc left xdpw
 running, and fuzzel took over with the same rows while Vicinae's server was stopped.
+
+## Links and web apps
+
+`/usr/share/applications/case-os-links.desktop` makes `/usr/libexec/case-os/open-url` the handler
+for web links and pages in `/etc/xdg/mimeapps.list` (`about:` and `unknown:` stay on Zen; the
+user's own `~/.config/mimeapps.list` wins). An http(s) link opens `/usr/libexec/case-os/menu`,
+headed by host and path only, never the query. `Esc` does nothing; when no list can be shown the
+link opens in Zen with a notification. `CASE_OS_OPEN_URL_GUARD=1` skips the chooser on re-entry.
+Local files go straight to Zen.
+
+The rows are the default row, one per Space, and `Copy link`. Seen in the test VM on 2026-12-20
+with Zen 1.27.1b: the default row runs `flatpak run app.zen_browser.zen <url>`, so Zen applies its
+Space Routing. A matching route opens a full-window tab there with that Space's container;
+otherwise `little-window` opens Little Zen with the container of the Space in front (0 if none).
+It is labelled `<Space> (routed by Zen)`, `Little Zen`, or `Zen (Space in front)`.
+
+A Space row's `flatpak run app.zen_browser.zen -space <uuid> <url>` switches the main window to
+that Space and opens the link in Little Zen with its container; `Ctrl+O` ("Open in <Space>") then
+moves it in, keeping the container. Rows are `Little Zen · <Space>` under `little-window` or `Zen
+· <Space>` otherwise, plus ` · <container>` if the Space's container is in `containers.json`. They
+are hidden for a routed link because a Space route matches before `-space` (`-space X <url>`
+routed to Y still lands in Y).
+
+There are no container rows or "open in web app" rows. A plain link to Little Zen takes the
+Space-in-front container; the `-space` row is how to get a given Space's container. A container
+that is no Space's default has no row because `-container` is only read after `-taskbar-tab`, with
+no `-container` flag outside web apps. `-taskbar-tab <id>` opens the web app's start URL
+(`TaskbarTabs.openWindow` uses `aTaskbarTab.startUrl`).
+
+### Little Zen
+
+Zen's "Links from other apps open in Little Zen" setting (Settings › Links) is on by default, so a
+link from another app opens in Little Zen, a small window with only a URL bar; `Ctrl+O` moves the
+page into a full window. A `window_rule` in `/etc/mango/config.conf` floats it, centred at 60% × 70%
+(app id `app.zen_browser.zen`, title ending `Little Zen`). `Alt+L` inside Zen opens an empty one.
+
+### Web apps
+
+Zen's "Add tab to taskbar" web apps use `browser.taskbarTabs.enabled`
+(`/usr/libexec/case-os/zen-prefs`). The URL bar's "Add tab to taskbar" button makes the
+DynamicLauncher portal write the desktop entry, a `~/.local/share/applications` symlink and an
+icon; the site then launches as its own window. Do not create them by hand: Zen re-creates an
+unknown id under a new uuid, leaving the hand-written one an orphan.
+
+Zen 1.27.1b's `Exec=` is broken (`--command=/app/zen/zen app.zen_browser.zen`, `-profile` path)
+and fails while Zen runs. `case-os webapp fix` rewrites it to `flatpak run app.zen_browser.zen
+-taskbar-tab <id> -new-window <url> -container <n>`. `case-os-webapp-fix.path` fixes new entries
+(seen in the test VM on 2026-12-20: about 50 ms after the portal wrote one); `42-webapp-fix` runs
+at login. Use `case-os webapp list` (also `$mod+d a w`) and `case-os webapp remove <name-or-id>`
+(refused while Zen runs); remove matches the launcher's name or the id.
+
+For a site without a web manifest the DynamicLauncher portal's dialog opens with an empty name
+field. Type a name: accepted blank, the portal writes no launcher. A JSON entry without a
+desktop file lists as `no launcher` under its id, and `case-os webapp remove <id>` clears it. The
+launcher's display name is the JSON name when non-empty, else the desktop entry's `Name=`, else the
+id.
+
+`~/.local/share/applications` must exist before Vicinae starts (it only watches directories present
+then); both `05-applications-dir` and a `mkdir -p` in the Vicinae drop-in ensure it
+(case-os-user-setup is `Type=exec` and not ordered before Vicinae).
+
+Chrome profiles were dropped (no Chrome in the image), and no Chromium either: Zen's web apps give
+a site its own window without a second engine.
+
+### PDFs
+
+Zen's pdf.js is the PDF reader: `/etc/xdg/mimeapps.list` maps `application/pdf` to Zen's desktop
+entry, and nothing else in the image claims PDFs. Files reach the Flatpak sandbox through the
+document portal, so any folder works (checked: `~/Documents`, `~/Projects`). A PDF opened from
+another app lands in Little Zen. To save annotations use pdf.js's Save button (Ctrl+S did nothing
+while an annotation tool had focus), which opens the Save As dialog on the same file name and
+overwrites the original after confirming. Local files never go through the link chooser: `open-url`
+hands a `file:` URL straight to Zen.
 
 ## Bar
 
@@ -493,6 +566,7 @@ Zed's seed config, Zen's pinned prefs and brotab's mediator, and a few seeded co
 only adds what is missing: a file or key an account already has is left alone, so the user's
 choice wins and a pre-existing dotfiles setup keeps its own files.
 
+- **`05-applications-dir`** creates `~/.local/share/applications` when missing, printing one line only when it created it. Vicinae only watches application directories that existed when it started, so a web app added later would stay invisible in the launcher until it restarts.
 - **`10-herdr-config`** seeds `~/.config/herdr/config.toml` from `/usr/share/case-os/herdr/config.toml`
   followed by the generated `theme.toml` when the file does not exist (a dangling symlink counts as
   existing). When the file is there and its `[theme]` table still carries the
@@ -538,6 +612,7 @@ choice wins and a pre-existing dotfiles setup keeps its own files.
   the stamp logic just moved the ref.
 - **`40-zen-prefs`** runs `/usr/libexec/case-os/zen-prefs`: pins the Zen prefs case-os owns in the active profile's `user.js`, printing nothing when there is no profile or the prefs are current.
 - **`41-brotab-mediator`** runs `/usr/libexec/case-os/brotab-mediator`: vendors brotab's native-messaging mediator into Zen's Flatpak sandbox, exiting 0 silently when Zen is not installed, printing the missing prerequisite and exiting 75 when the override, mise, mise's `pipx:brotab` or uv is missing, and printing nothing when already current.
+- **`42-webapp-fix`** runs `/usr/libexec/case-os/webapp fix`: repairs Zen web app launcher entries written while `case-os-webapp-fix.path` was not running, where a web app added before an image update would otherwise keep its broken `Exec=`; it prints one line per repaired file and nothing when nothing needs fixing.
 
 ## SELinux alerts and disk health
 
@@ -920,6 +995,7 @@ case-os battery-limit on|off|toggle|status  # battery charge limit at about 80% 
 case-os tailscale-operator  # let your user run tailscale without sudo (per tailscale account)
 case-os remote-host enable <user> | disable | status   # make this machine a Sunshine host (off by default)
 case-os doctor          # read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, apps, portals
+case-os webapp [list|fix|remove <name-or-id>]  # list, repair or remove Zen's taskbar-tab web apps
 ```
 `case-os-stage-updates.timer` stages updates daily with `bootc upgrade --quiet` without ever
 rebooting (both `bootc-fetch-apply-updates.timer` and `rpm-ostreed-automatic.timer` stay disabled).

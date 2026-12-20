@@ -1,6 +1,11 @@
-# Zen (Flathub app.zen_browser.zen, installed by case-os-flatpaks.service) opens links and pages.
+# Web links and HTML pages open the case-os link chooser (/usr/libexec/case-os/open-url);
+# PDFs, XHTML files, about: and unknown: stay on Zen (Flathub app.zen_browser.zen, installed
+# by case-os-flatpaks.service). A user's own ~/.config/mimeapps.list still wins.
 [Default Applications]
-x-scheme-handler/http=app.zen_browser.zen.desktop
-x-scheme-handler/https=app.zen_browser.zen.desktop
-text/html=app.zen_browser.zen.desktop
+x-scheme-handler/http=case-os-links.desktop
+x-scheme-handler/https=case-os-links.desktop
+text/html=case-os-links.desktop
 application/xhtml+xml=app.zen_browser.zen.desktop
+application/pdf=app.zen_browser.zen.desktop
+x-scheme-handler/about=app.zen_browser.zen.desktop
+x-scheme-handler/unknown=app.zen_browser.zen.desktop

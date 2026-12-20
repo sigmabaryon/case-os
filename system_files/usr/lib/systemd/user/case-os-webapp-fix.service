@@ -1,0 +1,8 @@
+# Runs `case-os webapp fix` on the change case-os-webapp-fix.path sees and from
+# 42-webapp-fix at login. See README "Links and web apps".
+[Unit]
+Description=Repair Zen web app launcher entries
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/case-os/webapp fix

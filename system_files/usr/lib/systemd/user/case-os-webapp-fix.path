@@ -1,0 +1,15 @@
+# Runs `case-os webapp fix` whenever the DynamicLauncher portal writes or changes a web app
+# entry, repairing the broken Exec= Zen 1.27.1b generates (see README "Links and web apps").
+# Only PathChanged=: the fix's own rewrite triggers the path once more, the second run changes
+# nothing, so it settles. PathExists=/DirectoryNotEmpty= would re-trigger the oneshot forever.
+[Unit]
+Description=Repair Zen web app launcher entries when the portal writes them
+
+[Path]
+PathChanged=%h/.local/share/xdg-desktop-portal/applications
+MakeDirectory=yes
+DirectoryMode=0700
+Unit=case-os-webapp-fix.service
+
+[Install]
+WantedBy=default.target

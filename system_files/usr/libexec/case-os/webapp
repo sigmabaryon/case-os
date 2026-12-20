@@ -1,0 +1,806 @@
+#!/usr/bin/env python3
+"""Manage Zen's taskbar-tab web apps (the DynamicLauncher portal entries).
+
+    case-os webapp                         explain how to add one
+    case-os webapp fix                     repair portal desktop entries
+    case-os webapp list                    list web apps and launcher state
+    case-os webapp remove <name-or-id>     remove a web app
+
+Web apps are created only by Zen's "Add tab to taskbar" button at the end of
+the URL bar, never by hand: Zen re-creates an unknown id under a new uuid and
+the hand-written entry becomes an orphan.
+
+Zen 1.27.1b's generated Exec= is
+    flatpak run --command=/app/zen/zen 'app.zen_browser.zen' -taskbar-tab <id>
+        -new-window <url> -profile '<path>' -container 0
+which fails while Zen is running and breaks later launches. `fix` rewrites it
+to the working `flatpak run app.zen_browser.zen -taskbar-tab <id> -new-window
+<url> -container <n>` and sets StartupWMClass to the desktop file name. The
+case-os-webapp-fix.path user unit runs it whenever the portal writes one, and
+42-webapp-fix runs it at login.
+"""
+
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+import unicodedata
+from pathlib import Path
+from urllib.parse import urlsplit
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.dont_write_bytecode = True
+
+import zenlib  # noqa: E402
+
+PORTAL_PREFIX = f"{zenlib.ZEN_APP}.webapp-"
+RESERVED_EXEC_CHARS = set(" \t\r\n\"'\\><~|&;$*?#()`")
+
+
+class WebappError(Exception):
+    """A web app store or desktop entry could not be read."""
+
+
+def log(message):
+    print(f"webapp: {message}", file=sys.stderr)
+
+
+def home_dir():
+    return Path(os.environ.get("HOME") or Path.home())
+
+
+def portal_dir():
+    return home_dir() / ".local/share/xdg-desktop-portal/applications"
+
+
+def applications_dir():
+    return home_dir() / ".local/share/applications"
+
+
+def icons_dir():
+    return home_dir() / ".local/share/xdg-desktop-portal/icons"
+
+
+def taskbar_json_path():
+    profile = zenlib.zen_profile(zenlib.zen_root())
+    if profile is None:
+        return None
+    return profile / "taskbartabs" / "taskbartabs.json"
+
+
+def desktop_id_for(tab_id):
+    if tab_id.startswith(PORTAL_PREFIX):
+        return tab_id
+    return f"{PORTAL_PREFIX}{tab_id}"
+
+
+def id_from_appid(appid):
+    return appid[len(PORTAL_PREFIX):] if appid.startswith(PORTAL_PREFIX) else appid
+
+
+def desktop_appid(path):
+    name = path.name
+    return name[:-len(".desktop")] if name.endswith(".desktop") else name
+
+
+def shortcut_name(raw):
+    """A bare desktop file name from shortcutRelativePath, or None."""
+    if not isinstance(raw, str):
+        return None
+    name = raw.strip()
+    if not name or name in (".", "..") or "/" in name or ".." in name or "\0" in name:
+        return None
+    return name
+
+
+def tab_desktop_names(tab):
+    """Desktop file names to try for a tab: its shortcutRelativePath first,
+    then the portal default app.zen_browser.zen.webapp-<id>.desktop."""
+    names = []
+    shortcut = shortcut_name(tab.get("shortcut_relative_path"))
+    if shortcut:
+        names.append(shortcut)
+    default = f"{desktop_id_for(tab['id'])}.desktop"
+    if default not in names:
+        names.append(default)
+    return names
+
+
+def tab_desktop_path(tab, by_name=None):
+    """The existing desktop file for a tab, or None."""
+    for name in tab_desktop_names(tab):
+        if by_name is not None and name in by_name:
+            return by_name[name]
+        path = portal_dir() / name
+        try:
+            st = path.lstat()
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            return path
+    return None
+
+
+def desktop_display_name(path):
+    try:
+        info = desktop_info(read_text_exact(path)) or {}
+    except (OSError, UnicodeDecodeError):
+        return ""
+    return (info.get("name") or "").strip()
+
+
+def tab_display_name(tab, desktop_path=None):
+    """The JSON name when non-empty, else the desktop Name=, else the id."""
+    json_name = (tab.get("name") or "").strip()
+    if json_name:
+        return json_name
+    if desktop_path is not None:
+        name = desktop_display_name(desktop_path)
+        if name:
+            return name
+    return tab["id"]
+
+
+def read_text_exact(path):
+    with open(path, encoding="utf-8", newline="") as f:
+        return f.read()
+
+
+def atomic_write(path, text):
+    st = path.stat()
+    mode = stat.S_IMODE(st.st_mode)
+    fd, tmp = tempfile.mkstemp(prefix=f".{path.name}.", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(text)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def portal_files():
+    directory = portal_dir()
+    try:
+        entries = sorted(directory.iterdir(), key=lambda p: p.name)
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+    except OSError as exc:
+        log(f"{directory}: {exc}")
+        return []
+    result = []
+    for path in entries:
+        name = path.name
+        if not (name.startswith(PORTAL_PREFIX) and name.endswith(".desktop")):
+            continue
+        try:
+            st = path.lstat()
+        except OSError:
+            continue
+        if stat.S_ISREG(st.st_mode):
+            result.append(path)
+    return result
+
+
+# Desktop entry parsing and repair -------------------------------------------
+
+
+def split_ending(line):
+    for ending in ("\r\n", "\n", "\r"):
+        if line.endswith(ending):
+            return line[:-len(ending)], ending
+    return line, ""
+
+
+def section_bounds(lines):
+    start = None
+    for i, line in enumerate(lines):
+        if line.rstrip("\r\n").strip() == "[Desktop Entry]":
+            start = i
+            break
+    if start is None:
+        return None
+    end = len(lines)
+    for j in range(start + 1, len(lines)):
+        if lines[j].lstrip().startswith("["):
+            end = j
+            break
+    return start, end
+
+
+def desktop_info(text):
+    """Name, Exec and StartupWMClass from the [Desktop Entry] section."""
+    lines = text.splitlines(keepends=True)
+    bounds = section_bounds(lines)
+    if bounds is None:
+        return None
+    start, end = bounds
+    info = {"name": None, "exec": None, "startup_wmclass": None}
+    for line in lines[start + 1:end]:
+        body, _ = split_ending(line)
+        match = re.match(r"^[ \t]*Name[ \t]*=(.*)$", body)
+        if match and info["name"] is None:
+            info["name"] = match.group(1).strip()
+            continue
+        match = re.match(r"^[ \t]*Exec[ \t]*=(.*)$", body)
+        if match and info["exec"] is None:
+            info["exec"] = match.group(1)
+            continue
+        match = re.match(r"^[ \t]*StartupWMClass[ \t]*=(.*)$", body)
+        if match and info["startup_wmclass"] is None:
+            info["startup_wmclass"] = match.group(1).strip()
+    return info
+
+
+def parse_exec_args(raw_exec):
+    """Split an Exec= value per Desktop Entry quoting (and the portal's single
+    quotes), with %% unescaped to a literal %."""
+    text = raw_exec.replace("%%", "%")
+    tokens = []
+    current = []
+    token_started = False
+    i = 0
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        if ch in " \t\r\n":
+            if token_started:
+                tokens.append("".join(current))
+                current = []
+                token_started = False
+            i += 1
+        elif ch == '"':
+            token_started = True
+            i += 1
+            closed = False
+            while i < n:
+                c = text[i]
+                if c == "\\" and i + 1 < n and text[i + 1] in '"`$\\':
+                    current.append(text[i + 1])
+                    i += 2
+                    continue
+                if c == '"':
+                    i += 1
+                    closed = True
+                    break
+                current.append(c)
+                i += 1
+            if not closed:
+                return None
+        elif ch == "'":
+            token_started = True
+            i += 1
+            closed = False
+            while i < n:
+                c = text[i]
+                if c == "'":
+                    i += 1
+                    closed = True
+                    break
+                current.append(c)
+                i += 1
+            if not closed:
+                return None
+        elif ch == "\\":
+            token_started = True
+            if i + 1 >= n:
+                return None
+            current.append(text[i + 1])
+            i += 2
+        else:
+            token_started = True
+            current.append(ch)
+            i += 1
+    if token_started:
+        tokens.append("".join(current))
+    return tokens
+
+
+def extract_exec_fields(tokens):
+    tab_id = url = container = None
+    i = 0
+    while i < len(tokens):
+        token = tokens[i]
+        if token == "-taskbar-tab" and i + 1 < len(tokens):
+            tab_id = tokens[i + 1]
+            i += 2
+        elif token == "-new-window" and i + 1 < len(tokens):
+            url = tokens[i + 1]
+            i += 2
+        elif token == "-container" and i + 1 < len(tokens):
+            container = tokens[i + 1]
+            i += 2
+        else:
+            i += 1
+    if container is None:
+        container = "0"
+    return tab_id, url, container
+
+
+def quote_exec_arg(arg):
+    value = arg.replace("%", "%%")
+    if value == "" or any(ch in RESERVED_EXEC_CHARS or ord(ch) < 0x20 or ord(ch) == 0x7F for ch in value):
+        escaped = (
+            value.replace("\\", "\\\\")
+            .replace('"', '\\"')
+            .replace("`", "\\`")
+            .replace("$", "\\$")
+        )
+        return f'"{escaped}"'
+    return value
+
+
+def render_exec(tab_id, url, container):
+    args = [
+        "flatpak", "run", zenlib.ZEN_APP,
+        "-taskbar-tab", tab_id,
+        "-new-window", url,
+        "-container", container,
+    ]
+    return " ".join(quote_exec_arg(arg) for arg in args)
+
+
+def fix_desktop_text(text, appid):
+    """Return the repaired text, or None when the file has no -taskbar-tab
+    (or cannot be parsed)."""
+    lines = text.splitlines(keepends=True)
+    bounds = section_bounds(lines)
+    if bounds is None:
+        return None
+    start, end = bounds
+    exec_index = wm_index = None
+    exec_raw = None
+    for i in range(start + 1, end):
+        body, _ = split_ending(lines[i])
+        match = re.match(r"^[ \t]*Exec[ \t]*=(.*)$", body)
+        if match and exec_index is None:
+            exec_index = i
+            exec_raw = match.group(1)
+        match = re.match(r"^[ \t]*StartupWMClass[ \t]*=(.*)$", body)
+        if match and wm_index is None:
+            wm_index = i
+    if exec_index is None or exec_raw is None:
+        return None
+    tokens = parse_exec_args(exec_raw)
+    if tokens is None:
+        return None
+    tab_id, url, container = extract_exec_fields(tokens)
+    if tab_id is None or url is None:
+        return None
+
+    _, ending = split_ending(lines[exec_index])
+    lines[exec_index] = "Exec=" + render_exec(tab_id, url, container) + ending
+
+    if wm_index is not None:
+        _, wm_ending = split_ending(lines[wm_index])
+        lines[wm_index] = f"StartupWMClass={appid}" + wm_ending
+    else:
+        if end > 0 and not lines[end - 1].endswith(("\n", "\r")):
+            lines[end - 1] += "\n"
+        lines.insert(end, f"StartupWMClass={appid}\n")
+    return "".join(lines)
+
+
+def desktop_status(text, appid):
+    fixed = fix_desktop_text(text, appid)
+    if fixed is None or fixed != text:
+        return "needs fix"
+    return "ok"
+
+
+def url_host(url):
+    if not isinstance(url, str):
+        return ""
+    try:
+        host = urlsplit(url).hostname or ""
+    except ValueError:
+        return ""
+    try:
+        host = host.encode("ascii").decode("idna") if "xn--" in host else host
+    except UnicodeError:
+        pass
+    return "".join(
+        ch for ch in host
+        if not (ord(ch) < 0x20 or 0x7F <= ord(ch) <= 0x9F or unicodedata.category(ch) in ("Cc", "Cf"))
+    )
+
+
+def print_howto():
+    print('To add a web app, open the site in Zen and click "Add tab to taskbar" at the end of the URL bar.')
+    print("In the portal's dialog, if the name field is empty, type a name, or no launcher is created.")
+    print("Zen creates its launcher entry and it appears in the launcher.")
+    print("  case-os webapp list                 list web apps and launcher state")
+    print("  case-os webapp fix                  repair launcher entries")
+    print("  case-os webapp remove <name-or-id>  remove a web app (close Zen first)")
+
+
+def cmd_fix():
+    for path in portal_files():
+        appid = desktop_appid(path)
+        try:
+            old = read_text_exact(path)
+            new = fix_desktop_text(old, appid)
+        except (OSError, UnicodeDecodeError) as exc:
+            log(f"{path}: {exc}")
+            continue
+        if new is None or new == old:
+            continue
+        try:
+            atomic_write(path, new)
+        except OSError as exc:
+            log(f"{path}: {exc}")
+            continue
+        print(f"webapp: fixed {path}")
+    return 0
+
+
+def load_taskbar_raw():
+    path = taskbar_json_path()
+    if path is None:
+        return None, None, None, [], None
+    try:
+        text = read_text_exact(path)
+    except FileNotFoundError:
+        return path, None, None, [], None
+    except OSError as exc:
+        raise WebappError(f"{path}: {exc}") from None
+    try:
+        data = json.loads(text)
+    except ValueError as exc:
+        raise WebappError(f"{path}: invalid JSON: {exc}") from None
+    entries, key = zenlib.taskbar_entries(data)
+    return path, text, data, entries, key
+
+
+def load_tabs_for_list():
+    path = taskbar_json_path()
+    if path is None:
+        return []
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError) as exc:
+        log(f"{path}: {exc}")
+        return []
+    return zenlib.parse_taskbar_tabs(data)
+
+
+def cmd_list():
+    tabs = load_tabs_for_list()
+    files = portal_files()
+    by_name = {path.name: path for path in files}
+    seen = set()
+    rows = []
+    for tab in tabs:
+        path = tab_desktop_path(tab, by_name)
+        if path is None:
+            status = "no launcher"
+        else:
+            seen.add(path.name)
+            appid = desktop_appid(path)
+            try:
+                text = read_text_exact(path)
+                status = desktop_status(text, appid)
+            except (OSError, UnicodeDecodeError):
+                status = "needs fix"
+        rows.append((tab_display_name(tab, path), url_host(tab["start_url"]), tab["id"], status))
+    for filename in sorted(by_name):
+        if filename in seen:
+            continue
+        path = by_name[filename]
+        info = {}
+        try:
+            info = desktop_info(read_text_exact(path)) or {}
+        except (OSError, UnicodeDecodeError):
+            pass
+        appid = desktop_appid(path)
+        ident = id_from_appid(appid)
+        name = (info.get("name") or "").strip() or ident
+        url = None
+        if info.get("exec"):
+            tokens = parse_exec_args(info["exec"])
+            if tokens is not None:
+                _, url, _ = extract_exec_fields(tokens)
+        rows.append((name, url_host(url), ident, "orphan"))
+    if not rows:
+        print_howto()
+        return 0
+    for name, host, ident, status in rows:
+        print(f"{name}\t{host}\t{ident}\t{status}")
+    return 0
+
+
+# Removal -------------------------------------------------------------------
+
+
+def zen_running():
+    override = os.environ.get("CASE_OS_ZEN_RUNNING")
+    if override is not None:
+        return override.strip() == "1"
+    try:
+        result = subprocess.run(
+            [zenlib.FLATPAK, "ps", "--columns=application"],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            timeout=10,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return False
+    if result.returncode != 0:
+        return False
+    return any(line.strip() == zenlib.ZEN_APP for line in result.stdout.splitlines())
+
+
+def _skip_ws(text, i):
+    while i < len(text) and text[i] in " \t\r\n":
+        i += 1
+    return i
+
+
+def _find_list_start(text, key):
+    decoder = json.JSONDecoder()
+    i = _skip_ws(text, 0)
+    if key is None:
+        return i if i < len(text) and text[i] == "[" else None
+    if i >= len(text) or text[i] != "{":
+        return None
+    i += 1
+    while True:
+        i = _skip_ws(text, i)
+        if i >= len(text) or text[i] == "}":
+            return None
+        try:
+            name, end = decoder.raw_decode(text, i)
+        except ValueError:
+            return None
+        if not isinstance(name, str):
+            return None
+        i = _skip_ws(text, end)
+        if i >= len(text) or text[i] != ":":
+            return None
+        i = _skip_ws(text, i + 1)
+        if name == key:
+            return i if i < len(text) and text[i] == "[" else None
+        try:
+            _, end = decoder.raw_decode(text, i)
+        except ValueError:
+            return None
+        i = _skip_ws(text, end)
+        if i < len(text) and text[i] == ",":
+            i += 1
+            continue
+        return None
+
+
+def _array_element_spans(text, start):
+    decoder = json.JSONDecoder()
+    spans = []
+    i = _skip_ws(text, start + 1)
+    if i < len(text) and text[i] == "]":
+        return spans
+    while i < len(text):
+        try:
+            _, end = decoder.raw_decode(text, i)
+        except ValueError:
+            return []
+        spans.append((i, end))
+        i = _skip_ws(text, end)
+        if i < len(text) and text[i] == ",":
+            i = _skip_ws(text, i + 1)
+            continue
+        break
+    return spans
+
+
+def remove_json_entry(text, key, index):
+    start = _find_list_start(text, key)
+    if start is None:
+        return None
+    spans = _array_element_spans(text, start)
+    if not 0 <= index < len(spans):
+        return None
+    if len(spans) == 1:
+        first, last = spans[0]
+        return text[:first] + text[last:]
+    if index == len(spans) - 1:
+        prev_end = spans[index - 1][1]
+        _, last = spans[index]
+        return text[:prev_end] + text[last:]
+    first = spans[index][0]
+    next_start = spans[index + 1][0]
+    return text[:first] + text[next_start:]
+
+
+def find_removal_target(query):
+    path, text, data, entries, key = load_taskbar_raw()
+    by_name = {p.name: p for p in portal_files()}
+    matches = []
+    q = query.casefold()
+    owned_names = set()
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            continue
+        parsed = zenlib.parse_taskbar_tabs([entry])
+        if not parsed:
+            continue
+        tab = parsed[0]
+        names = tab_desktop_names(tab)
+        owned_names.update(names)
+        desktop_path = tab_desktop_path(tab, by_name)
+        display_name = tab_display_name(tab, desktop_path)
+        json_name = (tab.get("name") or "").strip()
+        display_match = bool(display_name) and display_name.casefold() == q
+        json_match = bool(json_name) and json_name.casefold() == q
+        id_match = tab["id"].casefold() == q
+        if display_match or json_match or id_match:
+            matches.append({
+                "kind": "tab",
+                "index": index,
+                "tab": tab,
+                "path": path,
+                "text": text,
+                "key": key,
+                "portal": desktop_path or (portal_dir() / names[0]),
+            })
+    for filename in sorted(by_name):
+        if filename in owned_names:
+            continue
+        portal_path = by_name[filename]
+        appid = desktop_appid(portal_path)
+        ident = id_from_appid(appid)
+        name = desktop_display_name(portal_path) or ident
+        if ident.casefold() == q or (name and name.casefold() == q):
+            matches.append({
+                "kind": "orphan",
+                "appid": appid,
+                "id": ident,
+                "name": name,
+                "portal": portal_path,
+            })
+    return matches
+
+
+def remove_artifacts(portal_path):
+    portal_path = Path(portal_path)
+    appid = desktop_appid(portal_path)
+    removed = []
+    if portal_path.is_file() or portal_path.is_symlink():
+        try:
+            portal_path.unlink()
+            removed.append(portal_path)
+        except OSError as exc:
+            log(f"{portal_path}: {exc}")
+
+    apps = applications_dir()
+    if apps.is_dir():
+        for path in sorted(apps.iterdir(), key=lambda p: p.name):
+            try:
+                if not path.is_symlink():
+                    continue
+            except OSError:
+                continue
+            same_name = path.name == portal_path.name
+            points = False
+            try:
+                raw_target = os.readlink(path)
+                target = (
+                    os.path.normpath(raw_target)
+                    if os.path.isabs(raw_target)
+                    else os.path.normpath(os.path.join(str(apps), raw_target))
+                )
+                if target == os.path.normpath(str(portal_path)):
+                    points = True
+                elif os.path.realpath(str(path)) == os.path.realpath(str(portal_path)):
+                    points = True
+            except OSError:
+                pass
+            if same_name or points:
+                try:
+                    path.unlink()
+                    removed.append(path)
+                except OSError as exc:
+                    log(f"{path}: {exc}")
+
+    icons = icons_dir()
+    if icons.is_dir():
+        for size_dir in sorted(icons.iterdir(), key=lambda p: p.name):
+            try:
+                if not size_dir.is_dir() or size_dir.is_symlink():
+                    continue
+            except OSError:
+                continue
+            for path in sorted(size_dir.iterdir(), key=lambda p: p.name):
+                if not path.name.startswith(appid + "."):
+                    continue
+                try:
+                    if path.is_dir() and not path.is_symlink():
+                        continue
+                    path.unlink()
+                    removed.append(path)
+                except OSError as exc:
+                    log(f"{path}: {exc}")
+    return removed
+
+
+def cmd_remove(query):
+    try:
+        matches = find_removal_target(query)
+    except WebappError as exc:
+        log(str(exc))
+        return 1
+    if not matches:
+        print(f"webapp: no web app matches {query!r}", file=sys.stderr)
+        return 1
+    if len(matches) > 1:
+        print(f"webapp: {query!r} is ambiguous ({len(matches)} matches)", file=sys.stderr)
+        return 1
+    target = matches[0]
+    if zen_running():
+        print(
+            'webapp: Zen is running; close Zen first, or use "Remove from taskbar" '
+            "from the web app's URL bar.",
+            file=sys.stderr,
+        )
+        return 1
+
+    if target["kind"] == "tab":
+        tab = target["tab"]
+        new_text = remove_json_entry(target["text"], target["key"], target["index"])
+        if new_text is None:
+            log("could not locate the entry in taskbartabs.json")
+            return 1
+        try:
+            atomic_write(target["path"], new_text)
+        except OSError as exc:
+            log(f"{target['path']}: {exc}")
+            return 1
+        print(f"webapp: removed taskbar tab {tab['id']} from {target['path']}")
+
+    for path in remove_artifacts(target["portal"]):
+        print(f"webapp: removed {path}")
+    return 0
+
+
+def main(argv):
+    args = argv[1:]
+    if not args:
+        print_howto()
+        return 0
+    command = args[0]
+    if command in ("-h", "--help"):
+        print_howto()
+        return 0
+    if command == "fix":
+        if len(args) != 1:
+            print("usage: case-os webapp fix", file=sys.stderr)
+            return 2
+        return cmd_fix()
+    if command == "list":
+        if len(args) != 1:
+            print("usage: case-os webapp list", file=sys.stderr)
+            return 2
+        return cmd_list()
+    if command == "remove":
+        if len(args) != 2:
+            print("usage: case-os webapp remove <name-or-id>", file=sys.stderr)
+            return 2
+        return cmd_remove(args[1])
+    print(f"webapp: unknown command: {command}", file=sys.stderr)
+    print("usage: case-os webapp [list|fix|remove <name-or-id>]", file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

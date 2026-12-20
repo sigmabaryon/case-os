@@ -192,9 +192,11 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight /usr/libexec/case-os/wallpaper \
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
     /usr/libexec/case-os/runtime-pm /usr/libexec/case-os/zed-config /usr/libexec/case-os/zen-prefs /usr/libexec/case-os/brotab-mediator \
+    /usr/libexec/case-os/open-url /usr/libexec/case-os/webapp \
     /usr/libexec/case-os/backup /usr/libexec/case-os/hold /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
-chmod 0644 /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css \
+chmod 0644 /usr/libexec/case-os/zenlib.py \
+    /etc/greetd/config.toml /etc/greetd/environments /etc/greetd/gtkgreet.css /etc/greetd/colors.css \
     /etc/profile.d/zz-case-os-shell.sh /etc/gitconfig
 
 # greetd sources /etc/profile, and so /etc/profile.d/brew.sh, as its system user (uid 961,
@@ -290,6 +292,9 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /usr/libexec/case-os/greeter /usr/libexec/case-os/wallpaper \
          /usr/libexec/case-os/runtime-pm /usr/lib/systemd/system/case-os-runtime-pm.service \
          /usr/libexec/case-os/zen-prefs /usr/libexec/case-os/brotab-mediator \
+         /usr/libexec/case-os/zenlib.py /usr/libexec/case-os/open-url /usr/libexec/case-os/webapp \
+         /usr/share/applications/case-os-links.desktop /etc/xdg/mimeapps.list \
+         /usr/lib/systemd/user/case-os-webapp-fix.path /usr/lib/systemd/user/case-os-webapp-fix.service \
          /usr/share/case-os/flatpak/overrides/app.zen_browser.zen \
          /usr/lib/tmpfiles.d/case-os-flatpak-overrides.conf \
          /etc/xdg/autostart/com.onepassword.OnePassword.desktop \
@@ -582,6 +587,7 @@ HOME=$T /usr/libexec/case-os/zen-prefs >/dev/null
 grep -q '^// >>> case-os zen-prefs: written by /usr/libexec/case-os/zen-prefs, do not edit$' "$zdir/abc.default/user.js" || { echo "zen-prefs: missing BEGIN marker" >&2; exit 1; }
 grep -qx 'user_pref("zen.workspaces.hide-default-container-indicator", false);' "$zdir/abc.default/user.js" || { echo "zen-prefs: pref not written" >&2; exit 1; }
 grep -qx 'user_pref("widget.use-xdg-desktop-portal.native-messaging", 0);' "$zdir/abc.default/user.js" || { echo "zen-prefs: native-messaging pref not written" >&2; exit 1; }
+grep -qx 'user_pref("browser.taskbarTabs.enabled", true);' "$zdir/abc.default/user.js" || { echo "zen-prefs: taskbar-tabs pref not written" >&2; exit 1; }
 grep -qx 'user_pref("browser.tabs.loadInBackground", true);' "$zdir/abc.default/user.js" || { echo "zen-prefs: unrelated line lost" >&2; exit 1; }
 second=$(HOME=$T /usr/libexec/case-os/zen-prefs)
 [[ -z $second ]] || { echo "zen-prefs: second run printed: $second" >&2; exit 1; }
@@ -591,6 +597,16 @@ silent=$(HOME=$T /usr/libexec/case-os/zen-prefs)
 [[ -z $silent ]] || { echo "zen-prefs: no-profile run printed: $silent" >&2; exit 1; }
 HOME=$T /usr/libexec/case-os/zen-prefs --check
 rm -rf "$T"
+
+# Links and web apps: the chooser desktop entry must validate, the new Python must parse, and
+# the synthetic tests must pass without leaving __pycache__ in /usr/libexec/case-os.
+desktop-file-validate /usr/share/applications/case-os-links.desktop
+for f in /usr/libexec/case-os/zenlib.py /usr/libexec/case-os/open-url /usr/libexec/case-os/webapp; do
+    python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$f"
+done
+[[ -f /ctx/test-zenlinks.py ]] || { echo "missing: /ctx/test-zenlinks.py" >&2; exit 1; }
+python3 -B /ctx/test-zenlinks.py /usr/libexec/case-os
+if find /usr/libexec/case-os -name __pycache__ | grep -q .; then echo "__pycache__ left in /usr/libexec/case-os" >&2; exit 1; fi
 
 ### Theme defaults: compile the dconf system database, register the fonts.
 dconf update
@@ -833,6 +849,7 @@ for f in /usr/libexec/case-os/claude-statusline \
          /usr/share/case-os/herdr/config.toml \
          /usr/share/case-os/opencode/opencode.json \
          /etc/skel/.config/btop/btop.conf \
+         /usr/libexec/case-os/user-setup.d/05-applications-dir \
          /usr/libexec/case-os/user-setup.d/10-herdr-config \
          /usr/libexec/case-os/user-setup.d/11-opencode-config \
          /usr/libexec/case-os/user-setup.d/12-btop-theme \
@@ -843,7 +860,8 @@ for f in /usr/libexec/case-os/claude-statusline \
          /usr/libexec/case-os/user-setup.d/30-herdr-integrations \
          /usr/libexec/case-os/user-setup.d/31-codex-plugin \
          /usr/libexec/case-os/user-setup.d/40-zen-prefs \
-         /usr/libexec/case-os/user-setup.d/41-brotab-mediator; do
+         /usr/libexec/case-os/user-setup.d/41-brotab-mediator \
+         /usr/libexec/case-os/user-setup.d/42-webapp-fix; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
 done
 herdr_config=$(mktemp)
@@ -876,6 +894,8 @@ systemctl --global enable vicinae.service
 systemctl --global enable case-os-ghostty-config.service
 # Hourly check for the USB restic backup; it skips until `case-os backup setup` writes the config.
 systemctl --global enable case-os-backup.timer
+# Repairs the Exec= the DynamicLauncher portal writes for Zen's taskbar-tab web apps.
+systemctl --global enable case-os-webapp-fix.path
 # grub2-tools' user timer marks the boot successful in /boot/grub2/grubenv two minutes into each
 # session. /boot is read-only on an image-based system, so it can only fail, every session.
 systemctl --global mask grub-boot-success.timer

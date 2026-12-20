@@ -1,0 +1,387 @@
+#!/usr/bin/env python3
+"""Default link handler: choose where an http(s) link opens in Zen.
+
+    /usr/libexec/case-os/open-url URL
+
+Local files go straight to Zen with flatpak's file forwarding. Web links show
+a chooser through /usr/libexec/case-os/menu (Vicinae's dmenu, fuzzel while its
+server is down). The header is the host and path only, never the query,
+fragment, userinfo or port.
+
+The rows are the default row, one row per Space when the link is not already
+routed to a Space, and Copy link. The default row hands the link to
+`flatpak run app.zen_browser.zen <url>`, so Zen applies its own Space Routing:
+seen in the test VM on 2026-12-20 with Zen 1.27.1b, a matching Space route
+opens a full-window tab in that Space with that Space's container and
+switches to the Space, while a link with no matching route and the default
+`little-window` opens a Little Zen window in the container of the Space in
+front of the main window (container 0 when there is none). The row is
+labelled with what will happen: `<Space> (routed by Zen)`, `Little Zen`, or
+`Zen (Space in front)` for `most-recent-space` or an unknown Space uuid.
+
+Space rows run `flatpak run app.zen_browser.zen -space <uuid> <url>`: `-space`
+switches the main window to that Space first, and the link then opens in
+Little Zen with that Space's container; Little Zen's "Open in <Space>"
+(Ctrl+O) moves it into the Space and keeps the container. A Space row is
+labelled `Little Zen · <Space>` when the default route is `little-window` and
+`Zen · <Space>` otherwise, with ` · <container name>` appended when the Space
+has a default container that exists in containers.json. A container is only
+reachable from outside as some Space's default container: `-container` is read
+only by the taskbar-tab handler after `-taskbar-tab`, and there is no
+`-container` flag outside web apps, so a container that is not a Space's
+default has no row. Space rows are hidden for a link routed to a Space because
+a Space route matches before `-space`: `-space X <url>` for a link routed to
+Space Y still lands in Y. Copy link runs wl-copy with the full URL on stdin,
+never as an argument.
+
+There are no web-app rows: `-taskbar-tab <id>` always opens the web app's own
+start URL (TaskbarTabs.openWindow sets the URL from aTaskbarTab.startUrl), not
+the link passed here.
+
+Esc cancels without opening anything. When no chooser can be shown (or the
+menu fails), the link opens in Zen and a notification says so. Browsers this
+script starts get CASE_OS_OPEN_URL_GUARD=1; when open-url itself runs with that
+variable set it skips the chooser and hands the link to Zen directly, so a
+browser that delegates back cannot loop.
+
+Everything is started with an argv list, never a shell. For tests only,
+CASE_OS_FLATPAK overrides the flatpak binary.
+"""
+
+import os
+import shutil
+import subprocess
+import sys
+import unicodedata
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+sys.dont_write_bytecode = True
+
+import zenlib  # noqa: E402
+
+APP_NAME = "Links"
+DEFAULT_MENU = "/usr/libexec/case-os/menu"
+GUARD_ENV = "CASE_OS_OPEN_URL_GUARD"
+MENU_TIMEOUT = 120
+MENU_MIN_WIDTH = 24
+MENU_MAX_WIDTH = 100
+MENU_MAX_LINES = 10
+PING_TIMEOUT = 2
+
+
+def log(message):
+    print(f"open-url: {message}", file=sys.stderr)
+
+
+def flatpak_bin():
+    return os.environ.get("CASE_OS_FLATPAK") or zenlib.FLATPAK
+
+
+def default_argv(url):
+    return [flatpak_bin(), "run", zenlib.ZEN_APP, url]
+
+
+def space_argv(uuid, url):
+    return [flatpak_bin(), "run", zenlib.ZEN_APP, "-space", uuid, url]
+
+
+def local_file_argv(url):
+    return [flatpak_bin(), "run", "--file-forwarding", zenlib.ZEN_APP, "@@u", url, "@@"]
+
+
+def notify(summary, body, *, icon=None, urgency=None):
+    argv = ["notify-send", f"--app-name={APP_NAME}"]
+    if icon:
+        argv.append(f"--icon={icon}")
+    if urgency:
+        argv.append(f"--urgency={urgency}")
+    argv += ["--", summary, body]
+    try:
+        subprocess.run(
+            argv,
+            timeout=3,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+    log(f"{summary}: {body}")
+
+
+def _clean(text):
+    chars = []
+    for ch in str(text):
+        if ch in "\t\r\n\v\f":
+            chars.append(" ")
+        elif unicodedata.category(ch) in ("Cc", "Cf"):
+            continue
+        else:
+            chars.append(ch)
+    return " ".join("".join(chars).split())
+
+
+def load_profile_data(home=None):
+    """Read the profile's spaces, routing and containers. A read error costs
+    only that part of the chooser (logged to stderr), never the link."""
+    root = zenlib.zen_root(home)
+    profile = zenlib.zen_profile(root)
+    if profile is None:
+        return {"profile": None, "spaces": [], "routing": None, "containers": []}
+    try:
+        spaces = zenlib.read_spaces(profile)
+    except Exception as exc:
+        log(f"spaces: {exc}")
+        spaces = []
+    try:
+        routing = zenlib.read_routing(profile)
+    except Exception as exc:
+        log(f"routing: {exc}")
+        routing = None
+    try:
+        containers = zenlib.read_containers(profile)
+    except Exception as exc:
+        log(f"containers: {exc}")
+        containers = []
+    return {
+        "profile": str(profile),
+        "spaces": spaces,
+        "routing": routing,
+        "containers": containers,
+    }
+
+
+def rows(url, profile_data):
+    """The chooser rows for url, as [{"label", "argv", ...}].
+
+    The default row is first (what Zen's own Space Routing will do with an
+    external link), then one row per Space in Zen's order unless the link is
+    routed to a Space, then Copy link.
+    """
+    if not isinstance(profile_data, dict):
+        profile_data = {}
+    spaces = profile_data.get("spaces")
+    if not isinstance(spaces, list):
+        spaces = []
+    containers = profile_data.get("containers")
+    if not isinstance(containers, list):
+        containers = []
+    routing = profile_data.get("routing")
+    if not isinstance(routing, dict):
+        routing = None
+
+    route = zenlib.route_for(url, routing) if routing is not None else "little-window"
+    routed_space = None
+    if routing is None or route == "little-window":
+        label = "Little Zen"
+    elif route == "most-recent-space":
+        label = "Zen (Space in front)"
+    else:
+        space = next(
+            (s for s in spaces if isinstance(s, dict) and s.get("uuid") == route),
+            None,
+        )
+        if space is not None:
+            name = space.get("name")
+            label = f"{_clean(name) or 'Space'} (routed by Zen)"
+            routed_space = route
+        else:
+            label = "Zen (Space in front)"
+
+    container_names = {}
+    for container in containers:
+        if not isinstance(container, dict):
+            continue
+        cid = container.get("id")
+        cname = container.get("name")
+        if (
+            isinstance(cid, int)
+            and not isinstance(cid, bool)
+            and isinstance(cname, str)
+            and cname.strip()
+        ):
+            container_names[cid] = cname
+
+    result = [{"label": label, "argv": default_argv(url), "kind": "default"}]
+    if routed_space is None:
+        prefix = "Little Zen" if route == "little-window" else "Zen"
+        for space in spaces:
+            if not isinstance(space, dict):
+                continue
+            uuid = space.get("uuid")
+            name = space.get("name")
+            if not isinstance(uuid, str) or not isinstance(name, str):
+                continue
+            suffix = ""
+            cid = space.get("container")
+            if isinstance(cid, int) and not isinstance(cid, bool):
+                cname = container_names.get(cid)
+                if isinstance(cname, str):
+                    cleaned = _clean(cname)
+                    if cleaned:
+                        suffix = f" · {cleaned}"
+            result.append({
+                "label": f"{prefix} · {_clean(name) or 'Space'}{suffix}",
+                "argv": space_argv(uuid, url),
+                "kind": "space",
+            })
+    result.append({"label": "Copy link", "argv": ["wl-copy"], "stdin": url, "kind": "copy"})
+    return result
+
+
+def launch_row(row):
+    """Start a row's command detached with the loop guard; return an error
+    string or None."""
+    env = dict(os.environ)
+    env[GUARD_ENV] = "1"
+    argv = row["argv"]
+    stdin_data = row.get("stdin")
+    try:
+        if stdin_data is not None:
+            proc = subprocess.Popen(
+                argv,
+                env=env,
+                start_new_session=True,
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+            )
+            try:
+                proc.stdin.write(stdin_data.encode("utf-8"))
+                proc.stdin.close()
+            except OSError:
+                pass
+        else:
+            subprocess.Popen(
+                argv,
+                env=env,
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                close_fds=True,
+            )
+    except OSError as exc:
+        return exc.strerror or str(exc)
+    return None
+
+
+def chooser_available():
+    if "CASE_OS_MENU" in os.environ:
+        return True
+    try:
+        result = subprocess.run(
+            ["vicinae", "ping"],
+            timeout=PING_TIMEOUT,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        if result.returncode == 0:
+            return True
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return bool(shutil.which("fuzzel") and os.environ.get("WAYLAND_DISPLAY"))
+
+
+def pick_row(choices, prompt):
+    """Run menu and return ("cancel", None), ("fallback", None) or
+    ("row", row)."""
+    menu = os.environ.get("CASE_OS_MENU") or DEFAULT_MENU
+    width = max(MENU_MIN_WIDTH, min(MENU_MAX_WIDTH, max(len(row["label"]) for row in choices)))
+    lines = min(len(choices), MENU_MAX_LINES)
+    labels = "".join(row["label"] + "\n" for row in choices)
+    try:
+        result = subprocess.run(
+            [menu, "--index", "--width", str(width), "--lines", str(lines), "--", prompt],
+            input=labels,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            timeout=MENU_TIMEOUT,
+            check=False,
+        )
+    except FileNotFoundError:
+        log(f"menu: not found: {menu}")
+        return "fallback", None
+    except subprocess.TimeoutExpired:
+        log("menu: timed out")
+        return "fallback", None
+    except OSError as exc:
+        log(f"menu: {exc}")
+        return "fallback", None
+    if result.returncode == 1:
+        return "cancel", None
+    if result.returncode != 0:
+        detail = _clean(result.stderr)
+        log(f"menu: exit {result.returncode}" + (f": {detail}" if detail else ""))
+        return "fallback", None
+    chosen = result.stdout.strip().splitlines()
+    try:
+        index = int(chosen[0].strip()) if chosen else None
+    except ValueError:
+        index = None
+    if index is None or not 0 <= index < len(choices):
+        log("menu: invalid index")
+        return "fallback", None
+    return "row", choices[index]
+
+
+def fallback_to_zen(default_row):
+    error = launch_row(default_row)
+    if error:
+        notify("Link not opened", f"Zen: {error}", icon="web-browser", urgency="critical")
+        return 1
+    notify("Opened in Zen", "The link chooser is not available.")
+    return 0
+
+
+def main(argv):
+    if len(argv) != 2 or argv[1] in ("-h", "--help"):
+        print("usage: open-url URL", file=sys.stderr)
+        return 2
+    raw = argv[1]
+    try:
+        url = zenlib.validate_url(raw)
+    except zenlib.UrlError as exc:
+        shown = raw[:80].encode("unicode_escape").decode("ascii")
+        notify("Link not opened", f"{exc}: {shown}", icon="web-browser", urgency="critical")
+        return 1
+
+    if zenlib.is_local_file(url):
+        error = launch_row({"argv": local_file_argv(url)})
+        if error:
+            notify("Link not opened", f"Zen: {error}", icon="web-browser", urgency="critical")
+            return 1
+        return 0
+
+    default_row = {"argv": default_argv(url)}
+    if os.environ.get(GUARD_ENV):
+        error = launch_row(default_row)
+        if error:
+            notify("Link not opened", f"Zen: {error}", icon="web-browser", urgency="critical")
+            return 1
+        return 0
+
+    if not chooser_available():
+        return fallback_to_zen(default_row)
+
+    choices = rows(url, load_profile_data())
+    action, row = pick_row(choices, zenlib.header(url))
+    if action == "cancel":
+        return 0
+    if action == "fallback":
+        return fallback_to_zen(choices[0])
+    error = launch_row(row)
+    if error:
+        notify("Link not opened", f"{row['label']}: {error}", icon="web-browser", urgency="critical")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

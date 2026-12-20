@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Link chooser
+Comment=Choose where a web link opens
+NoDisplay=true
+Exec=/usr/libexec/case-os/open-url %u
+MimeType=x-scheme-handler/http;x-scheme-handler/https;text/html;
+Icon=web-browser
+Terminal=false

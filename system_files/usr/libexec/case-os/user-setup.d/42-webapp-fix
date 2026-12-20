@@ -1,0 +1,8 @@
+#!/bin/bash
+# Repair Zen web app launcher entries written while case-os-webapp-fix.path was not running
+# (for example a web app added before this image update). Silent when nothing needs fixing.
+set -euo pipefail
+
+[[ $(id -u) -ne 0 ]] || { echo "42-webapp-fix: refusing to run as root" >&2; exit 1; }
+
+exec /usr/libexec/case-os/webapp fix

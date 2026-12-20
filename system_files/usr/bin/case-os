@@ -11,6 +11,7 @@
 #   case-os battery-limit on|off|toggle|status  battery charge limit at about 80% (off by default)
 #   case-os backup setup|now|status|browse   USB restic backup of your home directory
 #   case-os notify-summary     Summarize recent notifications in one notification (on demand only)
+#   case-os webapp [list|fix|remove <name-or-id>]  Zen taskbar-tab web apps (see `list`, `fix`, `remove`)
 set -euo pipefail
 
 usage() {
@@ -29,6 +30,7 @@ Commands:
   battery-limit on|off|toggle|status  Battery charge limit at about 80% (off by default)
   backup setup|now|status|browse   USB restic backup of your home directory
   notify-summary     Summarize recent notifications in one notification (on demand only)
+  webapp [list|fix|remove <name-or-id>]  Manage Zen's taskbar-tab web apps
 EOF
 }
 
@@ -309,6 +311,7 @@ case "${1:-}" in
     battery-limit) shift; cmd_battery_limit "$@" ;;
     backup) shift; exec /usr/libexec/case-os/backup "$@" ;;
     notify-summary) shift; exec /usr/libexec/case-os/notify-summary "$@" ;;
+    webapp) shift; exec /usr/libexec/case-os/webapp "$@" ;;
     doctor)   shift; cmd_doctor "$@" ;;
     -h|--help|"") usage ;;
     *) echo "case-os: unknown command: $1" >&2; usage >&2; exit 2 ;;
