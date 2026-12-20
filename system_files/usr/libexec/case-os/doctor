@@ -876,6 +876,8 @@ else
     mpv_version=${mpv_version%% *}
     mpv_version=${mpv_version#v}
     ok "mpv $mpv_version with uosc $uosc_version"
+fi
+
 ### Firewall
 section "Firewall"
 if (( EUID == 0 )); then
