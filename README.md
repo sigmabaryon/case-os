@@ -427,7 +427,9 @@ mpv loads scripts from every config directory, so a user who installs uosc into
 | AAC `.m4a` | decoder: aac via libfdk_aac | decodes (aac) | plays (aac; software) |
 | Opus | decoder: opus via libopus | decodes (opus) | plays (opus; software) |
 
-Seen in the test VM on 2026-12-20: every sample played, both with this image's mpv and with
+Seen in the test VM on 2026-12-20, with the previous build run as `mpv --gpu-sw` (the
+`gpu-sw=yes` line came out of that run; the build that carries it has not been run in the VM):
+every sample played, both with this image's mpv and with
 Flathub's `io.mpv.Mpv` 0.42.0 (`stable`, on org.freedesktop.Platform 26.08 with `codecs-extra`),
 all software decoding. The VM has no VA-API (virtio-gpu's VA driver fails to initialise) and
 Vulkan hwdec failed, so `hwdec=auto-safe` fell back to software decoding as designed; hardware
@@ -435,7 +437,8 @@ decoding on a real Intel GPU (RPM Fusion's `intel-media-driver`) is not verified
 app_id is `mpv` and no MangoWC window rule is needed: it tiles, `f` (mpv) and `$mod+f` (MangoWC)
 both go fullscreen and back with uosc laid out across the screen; uosc's timeline showed chapter
 marks and its icons rendered from `/etc/mpv/fonts`; right click opened its menu with no "Update
-uosc" entry; TAB keeps the UI shown; `xdg-open` on an `.mkv` and Enter in yazi both started mpv.
+uosc" entry; TAB keeps the UI shown; `xdg-open` on an `.mkv` and Enter in yazi both started mpv,
+which then hit the abort below.
 The `gpu-context`/`gpu-sw` lines exist because without them the VM's software renderer fell
 through to X11 and mpv aborted there. uosc's top bar (title and window buttons) appeared in
 fullscreen; in the tiled window it did not appear on hovering the top edge (not investigated).
