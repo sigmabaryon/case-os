@@ -70,7 +70,7 @@ def sealert_summary(local_id):
 def notify(summary, body, urgency):
     try:
         subprocess.run(
-            ["notify-send", "-a", "SELinux", "-u", urgency, summary, body],
+            ["notify-send", "-a", "SELinux", "-u", urgency, "--", summary, body],
             check=False,
             timeout=10,
         )

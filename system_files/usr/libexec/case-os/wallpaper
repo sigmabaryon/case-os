@@ -1,11 +1,14 @@
 #!/bin/sh
 # Desktop wallpaper for the MangoWC session. Pixel art only stays crisp at whole-number or
 # 1/whole-number scales. Per output, from its current mode WIDTHxHEIGHT, the first exact match
-# of these candidates wins: 3840x2160 fill (the '*' default), then 2560x1440 fill, 2560x1440 fit
-# with bands in the image's edge colour, then 3840x2160 fit. If none is exact, the output keeps
-# the smooth 3840x2160 fill from the default.
-big=/usr/share/backgrounds/case-os/case-os-3840x2160.png
-small=/usr/share/backgrounds/case-os/case-os-2560x1440.png
+# of these candidates wins: 3840x2160 fill (the '*' default), 2560x1440 fill, 1920x1200 fill
+# (the 16:10 render), 2560x1440 fit with bands in the image's edge colour, then 3840x2160 fit.
+# If none is exact, the output keeps the smooth 3840x2160 fill from the default.
+# CASE_OS_BACKGROUNDS overrides the image directory, for tests.
+bgdir=${CASE_OS_BACKGROUNDS:-/usr/share/backgrounds/case-os}
+big=$bgdir/case-os-3840x2160.png
+small=$bgdir/case-os-2560x1440.png
+wide=$bgdir/case-os-1920x1200.png
 
 if ! wlr_randr=$(wlr-randr 2>/dev/null); then
     exec swaybg -m fill -i "$big"
@@ -64,6 +67,8 @@ while IFS= read -r line; do
                 :
             elif exact "$W" "$H" 2560 1440 fill; then
                 set -- "$@" -o "$name" -i "$small" -m fill
+            elif exact "$W" "$H" 1920 1200 fill; then
+                set -- "$@" -o "$name" -i "$wide" -m fill
             elif exact "$W" "$H" 2560 1440 fit; then
                 set -- "$@" -o "$name" -i "$small" -m fit -c '#0c141c'
             elif exact "$W" "$H" 3840 2160 fit; then

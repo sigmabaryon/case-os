@@ -8,8 +8,11 @@ a chooser through /usr/libexec/case-os/menu (Vicinae's dmenu, fuzzel while its
 server is down). The header is the host and path only, never the query,
 fragment, userinfo or port.
 
-The rows are the default row, one row per Space when the link is not already
-routed to a Space, and Copy link. The default row hands the link to
+The rows are the default row, then one row per public container when Firefox's
+"Open external links in a container" extension ({f069aec0-43c5-4bbf-b6b4-df95c4326b98})
+is installed and active in the profile's extensions.json and containers.json
+has public containers, or otherwise one row per Space when the link is not
+already routed to a Space, then Copy link. The default row hands the link to
 `flatpak run app.zen_browser.zen <url>`, so Zen applies its own Space Routing:
 seen in the test VM on 2026-12-20 with Zen 1.27.1b, a matching Space route
 opens a full-window tab in that Space with that Space's container and
@@ -19,20 +22,23 @@ front of the main window (container 0 when there is none). The row is
 labelled with what will happen: `<Space> (routed by Zen)`, `Little Zen`, or
 `Zen (Space in front)` for `most-recent-space` or an unknown Space uuid.
 
-Space rows run `flatpak run app.zen_browser.zen -space <uuid> <url>`: `-space`
-switches the main window to that Space first, and the link then opens in
-Little Zen with that Space's container; Little Zen's "Open in <Space>"
-(Ctrl+O) moves it into the Space and keeps the container. A Space row is
-labelled `Little Zen · <Space>` when the default route is `little-window` and
-`Zen · <Space>` otherwise, with ` · <container name>` appended when the Space
-has a default container that exists in containers.json. A container is only
-reachable from outside as some Space's default container: `-container` is read
-only by the taskbar-tab handler after `-taskbar-tab`, and there is no
-`-container` flag outside web apps, so a container that is not a Space's
-default has no row. Space rows are hidden for a link routed to a Space because
-a Space route matches before `-space`: `-space X <url>` for a link routed to
-Space Y still lands in Y. Copy link runs wl-copy with the full URL on stdin,
-never as an argument.
+With the extension active, each public container in containers.json order is
+a row labelled with the container's name, also for routed links. It runs
+`flatpak run app.zen_browser.zen ext+container:id=firefox-container-<id>&url=<urlencoded url>`
+with the ext+container URL as one argv element. `ext+container:` is not an
+accepted input scheme here; only http(s) links are encoded into it.
+
+Without the extension (or with no containers), Space rows run `flatpak run
+app.zen_browser.zen -space <uuid> <url>`: `-space` switches the main window to
+that Space first, and the link then opens in Little Zen with that Space's
+container; Little Zen's "Open in <Space>" (Ctrl+O) moves it into the Space and
+keeps the container. A Space row is labelled `Little Zen · <Space>` when the
+default route is `little-window` and `Zen · <Space>` otherwise, with
+` · <container name>` appended when the Space has a default container that
+exists in containers.json. Space rows are hidden for a link routed to a Space
+because a Space route matches before `-space`: `-space X <url>` for a link
+routed to Space Y still lands in Y. Copy link runs wl-copy with the full URL on
+stdin, never as an argument.
 
 There are no web-app rows: `-taskbar-tab <id>` always opens the web app's own
 start URL (TaskbarTabs.openWindow sets the URL from aTaskbarTab.startUrl), not
@@ -53,6 +59,7 @@ import shutil
 import subprocess
 import sys
 import unicodedata
+from urllib.parse import quote
 
 sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
 sys.dont_write_bytecode = True
@@ -83,6 +90,11 @@ def default_argv(url):
 
 def space_argv(uuid, url):
     return [flatpak_bin(), "run", zenlib.ZEN_APP, "-space", uuid, url]
+
+
+def container_argv(container_id, url):
+    link = f"ext+container:id=firefox-container-{container_id}&url={quote(url, safe='')}"
+    return [flatpak_bin(), "run", zenlib.ZEN_APP, link]
 
 
 def local_file_argv(url):
@@ -123,12 +135,19 @@ def _clean(text):
 
 
 def load_profile_data(home=None):
-    """Read the profile's spaces, routing and containers. A read error costs
-    only that part of the chooser (logged to stderr), never the link."""
+    """Read the profile's spaces, routing, containers and container-link
+    extension state. A read error costs only that part of the chooser (logged
+    to stderr), never the link."""
     root = zenlib.zen_root(home)
     profile = zenlib.zen_profile(root)
     if profile is None:
-        return {"profile": None, "spaces": [], "routing": None, "containers": []}
+        return {
+            "profile": None,
+            "spaces": [],
+            "routing": None,
+            "containers": [],
+            "container_links": False,
+        }
     try:
         spaces = zenlib.read_spaces(profile)
     except Exception as exc:
@@ -144,11 +163,17 @@ def load_profile_data(home=None):
     except Exception as exc:
         log(f"containers: {exc}")
         containers = []
+    try:
+        container_links = zenlib.read_extension_active(profile)
+    except Exception as exc:
+        log(f"extensions: {exc}")
+        container_links = False
     return {
         "profile": str(profile),
         "spaces": spaces,
         "routing": routing,
         "containers": containers,
+        "container_links": container_links,
     }
 
 
@@ -156,8 +181,9 @@ def rows(url, profile_data):
     """The chooser rows for url, as [{"label", "argv", ...}].
 
     The default row is first (what Zen's own Space Routing will do with an
-    external link), then one row per Space in Zen's order unless the link is
-    routed to a Space, then Copy link.
+    external link), then one row per public container when the container-link
+    extension is active, or one row per Space in Zen's order unless the link
+    is routed to a Space, then Copy link.
     """
     if not isinstance(profile_data, dict):
         profile_data = {}
@@ -167,6 +193,7 @@ def rows(url, profile_data):
     containers = profile_data.get("containers")
     if not isinstance(containers, list):
         containers = []
+    container_links = profile_data.get("container_links") is True
     routing = profile_data.get("routing")
     if not isinstance(routing, dict):
         routing = None
@@ -190,6 +217,7 @@ def rows(url, profile_data):
             label = "Zen (Space in front)"
 
     container_names = {}
+    container_rows = []
     for container in containers:
         if not isinstance(container, dict):
             continue
@@ -202,9 +230,17 @@ def rows(url, profile_data):
             and cname.strip()
         ):
             container_names[cid] = cname
+            container_rows.append((cid, cname))
 
     result = [{"label": label, "argv": default_argv(url), "kind": "default"}]
-    if routed_space is None:
+    if container_links and container_rows:
+        for cid, cname in container_rows:
+            result.append({
+                "label": _clean(cname) or f"Container {cid}",
+                "argv": container_argv(cid, url),
+                "kind": "container",
+            })
+    elif routed_space is None:
         prefix = "Little Zen" if route == "little-window" else "Zen"
         for space in spaces:
             if not isinstance(space, dict):

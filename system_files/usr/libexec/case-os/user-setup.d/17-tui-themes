@@ -1,0 +1,268 @@
+#!/bin/bash
+# Seed per-user TUI themes for apps that have no system-wide config directory: OpenCode,
+# Codex, Antigravity CLI (agy), wiremix and Calinator. Only missing files and missing keys are added;
+# values the user set are left alone. For tests: CASE_OS_SHARE overrides /usr/share/case-os.
+set -euo pipefail
+
+# For tests only: CASE_OS_TUI_THEMES_ALLOW_ROOT=1 allows running as root in the image build.
+if [[ $(id -u) -eq 0 && ${CASE_OS_TUI_THEMES_ALLOW_ROOT:-0} != 1 ]]; then
+    echo "17-tui-themes: refusing to run as root" >&2
+    exit 1
+fi
+
+share="${CASE_OS_SHARE:-/usr/share/case-os}"
+
+python3 - "$share" <<'PY'
+import json
+import os
+import re
+import stat
+import sys
+import tempfile
+import tomllib
+
+share = sys.argv[1]
+home = os.environ.get("HOME") or os.path.expanduser("~")
+config_home = os.environ.get("XDG_CONFIG_HOME") or os.path.join(home, ".config")
+codex_home = os.environ.get("CODEX_HOME") or os.path.join(home, ".codex")
+failed = False
+
+
+def write_preserving(path, text):
+    parent = os.path.dirname(path)
+    os.makedirs(parent, exist_ok=True)
+    if os.path.islink(path):
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        return
+    mode = stat.S_IMODE(os.stat(path).st_mode) if os.path.exists(path) else 0o644
+    fd, tmp = tempfile.mkstemp(prefix="." + os.path.basename(path) + ".", dir=parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def seed_link(target, source, label):
+    if os.path.lexists(target):
+        return
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    os.symlink(source, target)
+    print(f"{label}: linked {target}")
+
+
+def read_json_object(path, label):
+    if not os.path.exists(path):
+        return None, False
+    try:
+        with open(path, encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception as exc:
+        sys.stderr.write(f"{label}: {path}: not valid JSON: {exc}\n")
+        raise
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+    return data, True
+
+
+# OpenCode -------------------------------------------------------------------
+try:
+    seed_link(
+        os.path.join(config_home, "opencode", "themes", "dark-modern-hc.json"),
+        os.path.join(share, "opencode", "themes", "dark-modern-hc.json"),
+        "opencode",
+    )
+except Exception as exc:
+    sys.stderr.write(f"opencode theme: {exc}\n")
+    failed = True
+
+cli_path = os.path.join(config_home, "opencode", "cli.json")
+try:
+    if not os.path.lexists(cli_path):
+        data = {
+            "$schema": "https://opencode.ai/v2/cli.json",
+            "theme": {"name": "dark-modern-hc", "mode": "dark"},
+        }
+        write_preserving(cli_path, json.dumps(data, indent=2) + "\n")
+        print(f"opencode: wrote {cli_path}")
+    else:
+        data, _ = read_json_object(cli_path, "opencode cli.json")
+        changed = False
+        theme = data.get("theme")
+        if "theme" not in data:
+            data["theme"] = {"name": "dark-modern-hc", "mode": "dark"}
+            changed = True
+        elif isinstance(theme, dict):
+            if "name" not in theme:
+                theme["name"] = "dark-modern-hc"
+                changed = True
+            if "mode" not in theme:
+                theme["mode"] = "dark"
+                changed = True
+        if changed:
+            write_preserving(cli_path, json.dumps(data, indent=2) + "\n")
+            print(f"opencode: set theme in {cli_path}")
+except Exception as exc:
+    sys.stderr.write(f"opencode cli.json: {exc}\n")
+    failed = True
+
+# Codex ----------------------------------------------------------------------
+try:
+    seed_link(
+        os.path.join(codex_home, "themes", "dark-modern-hc.tmTheme"),
+        os.path.join(share, "codex", "themes", "dark-modern-hc.tmTheme"),
+        "codex",
+    )
+except Exception as exc:
+    sys.stderr.write(f"codex theme: {exc}\n")
+    failed = True
+
+codex_config = os.path.join(codex_home, "config.toml")
+try:
+    if not os.path.lexists(codex_config):
+        write_preserving(codex_config, '[tui]\ntheme = "dark-modern-hc"\n')
+        print(f"codex: wrote {codex_config}")
+    else:
+        with open(codex_config, "rb") as fh:
+            raw = fh.read()
+        data = tomllib.loads(raw.decode("utf-8"))
+        tui = data.get("tui")
+        if isinstance(tui, dict) and "theme" in tui:
+            pass
+        elif tui is not None and not isinstance(tui, dict):
+            raise ValueError("[tui] is not a table")
+        else:
+            text = raw.decode("utf-8")
+            lines = text.splitlines(keepends=True)
+            inserted = False
+            for index, line in enumerate(lines):
+                if re.match(r"^\s*\[tui\]\s*(#.*)?$", line.rstrip("\r\n")):
+                    if not line.endswith("\n"):
+                        lines[index] = line + "\n"
+                    lines.insert(index + 1, 'theme = "dark-modern-hc"\n')
+                    inserted = True
+                    break
+            if not inserted:
+                if text and not text.endswith("\n"):
+                    text += "\n"
+                if text.strip():
+                    text += "\n"
+                text += '[tui]\ntheme = "dark-modern-hc"\n'
+            else:
+                text = "".join(lines)
+            tomllib.loads(text)
+            write_preserving(codex_config, text)
+            print(f"codex: set [tui].theme in {codex_config}")
+except Exception as exc:
+    sys.stderr.write(f"codex config.toml: {exc}\n")
+    failed = True
+
+# agy (Antigravity CLI) -------------------------------------------------------
+try:
+    seed_link(
+        os.path.join(home, ".gemini", "antigravity-cli", "themes", "dark-modern-hc.json"),
+        os.path.join(share, "agy", "themes", "dark-modern-hc.json"),
+        "agy",
+    )
+except Exception as exc:
+    sys.stderr.write(f"agy theme: {exc}\n")
+    failed = True
+
+agy_settings = os.path.join(home, ".gemini", "antigravity-cli", "settings.json")
+try:
+    if not os.path.lexists(agy_settings):
+        data = {
+            "$schema": "https://antigravity.google/schemas/v1/settings.json",
+            "colorScheme": "Dark Modern HC",
+        }
+        write_preserving(agy_settings, json.dumps(data, indent=2) + "\n")
+        print(f"agy: wrote {agy_settings}")
+    else:
+        data, _ = read_json_object(agy_settings, "agy settings.json")
+        if "colorScheme" not in data:
+            data["colorScheme"] = "Dark Modern HC"
+            write_preserving(agy_settings, json.dumps(data, indent=2) + "\n")
+            print(f"agy: set colorScheme in {agy_settings}")
+except Exception as exc:
+    sys.stderr.write(f"agy settings.json: {exc}\n")
+    failed = True
+
+# wiremix --------------------------------------------------------------------
+wiremix = os.path.join(config_home, "wiremix", "wiremix.toml")
+wiremix_share = os.path.join(share, "wiremix", "wiremix.toml")
+try:
+    with open(wiremix_share, encoding="utf-8") as fh:
+        share_text = fh.read()
+    if not os.path.lexists(wiremix):
+        write_preserving(wiremix, share_text)
+        print(f"wiremix: wrote {wiremix}")
+    else:
+        with open(wiremix, "rb") as fh:
+            raw = fh.read()
+        data = tomllib.loads(raw.decode("utf-8"))
+        text = raw.decode("utf-8")
+        changed = False
+        if "theme" not in data:
+            lines = text.splitlines(keepends=True)
+            insert_at = len(lines)
+            for index, line in enumerate(lines):
+                if re.match(r"^\s*\[", line):
+                    insert_at = index
+                    break
+            prefix = lines[:insert_at]
+            suffix = lines[insert_at:]
+            if prefix and not prefix[-1].endswith("\n"):
+                prefix[-1] += "\n"
+            lines = prefix + ['theme = "dark-modern-hc"\n'] + suffix
+            text = "".join(lines)
+            changed = True
+        themes = data.get("themes")
+        if themes is not None and not isinstance(themes, dict):
+            raise ValueError("[themes] is not a table")
+        if not isinstance(themes, dict) or "dark-modern-hc" not in themes:
+            match = re.search(r"(?m)^\[themes\.dark-modern-hc\]\s*$", share_text)
+            if not match:
+                raise ValueError("generated wiremix theme section is missing")
+            section = share_text[match.start():]
+            if text and not text.endswith("\n"):
+                text += "\n"
+            if text.strip():
+                text += "\n"
+            text += section
+            changed = True
+        if changed:
+            tomllib.loads(text)
+            write_preserving(wiremix, text)
+            print(f"wiremix: set theme in {wiremix}")
+except Exception as exc:
+    sys.stderr.write(f"wiremix config: {exc}\n")
+    failed = True
+
+# Calinator ------------------------------------------------------------------
+# Its only custom theme is "match-omarchy", which reads colors.toml from Omarchy's current theme
+# directory and is its default when that directory exists and no theme was picked in the app.
+omarchy = [
+    os.path.join(home, ".local", "state", "omarchy"),
+    os.path.join(home, ".config", "omarchy"),
+]
+try:
+    if not any(os.path.lexists(path) for path in omarchy):
+        seed_link(
+            os.path.join(omarchy[1], "current", "theme"),
+            os.path.join(share, "calinator", "dark-modern-hc"),
+            "calinator",
+        )
+except Exception as exc:
+    sys.stderr.write(f"calinator theme: {exc}\n")
+    failed = True
+
+if failed:
+    sys.exit(1)
+PY

@@ -285,7 +285,7 @@ def focused_output(enabled, name=None):
 def notify(message):
     try:
         subprocess.run(
-            ["notify-send", "Display", message],
+            ["notify-send", "--", "Display", message],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             timeout=5,
