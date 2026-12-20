@@ -878,10 +878,29 @@ else
     ok "mpv $mpv_version with uosc $uosc_version"
 ### Firewall
 section "Firewall"
-if [[ -r /etc/firewalld/zones/public.xml ]] && grep -q '<service name="localsend"/>' /etc/firewalld/zones/public.xml; then
-    ok "LocalSend's port 53317 is open in the public zone"
+if [[ -r /etc/firewalld/zones/public.xml ]]; then
+    if grep -q '<service name="localsend"/>' /etc/firewalld/zones/public.xml; then
+        ok "LocalSend's port 53317 is open in the public zone"
+    else
+        warn "LocalSend's port 53317 is closed in the public zone (firewall-cmd --permanent --zone=public --add-service=localsend)"
+    fi
+elif command -v firewall-cmd >/dev/null 2>&1; then
+    rc=0
+    fw_localsend=$(timeout 5 firewall-cmd --zone=public --query-service=localsend 2>/dev/null) || rc=$?
+    fw_localsend=$(trim "$fw_localsend")
+    case $fw_localsend in
+        yes)
+            ok "LocalSend's port 53317 is open in the public zone"
+            ;;
+        no)
+            warn "LocalSend's port 53317 is closed in the public zone (firewall-cmd --permanent --zone=public --add-service=localsend)"
+            ;;
+        *)
+            info "run as root to check LocalSend's firewall port (sudo case-os doctor)"
+            ;;
+    esac
 else
-    warn "LocalSend's port 53317 is closed in the public zone (firewall-cmd --permanent --zone=public --add-service=localsend)"
+    info "run as root to check LocalSend's firewall port (sudo case-os doctor)"
 fi
 
 ### Night light

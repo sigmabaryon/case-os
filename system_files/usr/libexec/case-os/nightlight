@@ -8,7 +8,7 @@ DEFAULT_NIGHT_TEMP=5000
 DEFAULT_SUNRISE=07:00
 DEFAULT_SUNSET=19:00
 
-# The defaults are mildly warm because the owner works under cool-white tube and LED light:
+# The defaults are mildly warm for rooms lit by cool-white tube and LED light:
 # a warm screen against cool room light looks wrong, so the night shift stays mild.
 day_temp=$DEFAULT_DAY_TEMP
 night_temp=$DEFAULT_NIGHT_TEMP

@@ -511,7 +511,8 @@ LocalSend (`org.localsend.localsend_app`, from Flathub) sends files and messages
 LocalSend devices on the local network. It uses port 53317 for discovery (multicast UDP) and
 transfer (HTTPS over TCP). The image ships the firewalld service `localsend`
 (`/usr/lib/firewalld/services/localsend.xml`) and adds it to the `public` zone at build time, so
-the port is open only while LocalSend is running. It is one port, not a range, because LocalSend
+the firewall port is always open in the public zone, but nothing answers on it unless LocalSend
+is running. It is one port, not a range, because LocalSend
 uses 53317 for both protocols.
 
 The zone entry lands in `/etc/firewalld/zones/public.xml`; bootc's `/etc` merge carries it to
@@ -519,8 +520,8 @@ installed machines unless an admin already changed that zone. To close it again:
 
     sudo firewall-cmd --permanent --zone=public --remove-service=localsend && sudo firewall-cmd --reload
 
-`$mod+d a s` opens LocalSend. `case-os doctor` checks the zone file and reports whether the
-service is present.
+`$mod+d a s` opens LocalSend. `case-os doctor` reports whether the service is in the public
+zone (as root it reads the zone file; as a user it asks firewalld).
 
 Seen in the test VM: (to be filled in)
 
@@ -643,8 +644,8 @@ ever passed. `case-os-nightlight.service` is not enabled globally, so night ligh
 turned on. The bar's moon toggles it (dim when off, yellow when on, red when enabled but not
 running), as does `$mod+d h d n`; `nightlight on` and `off` enable or disable the user unit, and
 its enablement is the remembered state across logins. The defaults are 6500 K by day and 5000 K
-at night because the owner works under cool-white tube and LED light: a warm screen against cool
-room light looks wrong, so the night shift is mild.
+at night for rooms lit by cool-white tube and LED light, where a strongly warm screen looks
+wrong against the room, so the night shift is mild; set `night_temp` lower for a warmer evening.
 
 The optional config is `${XDG_CONFIG_HOME:-~/.config}/case-os/nightlight.conf`, one `key = value`
 per line (`#` starts a comment, spaces around `=` are optional):
