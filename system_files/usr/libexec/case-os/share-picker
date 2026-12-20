@@ -1,0 +1,332 @@
+#!/usr/bin/env python3
+"""xdpw dmenu chooser offering whole screens and single windows through case-os menu."""
+
+import json
+import os
+import subprocess
+import sys
+import unicodedata
+
+MANGO_IPC = "/usr/libexec/case-os/mango-ipc"
+DEFAULT_MENU = "/usr/libexec/case-os/menu"
+TOOL_TIMEOUT = 2
+MENU_TIMEOUT = 120
+TITLE_LIMIT = 90
+MENU_MIN_WIDTH = 24
+MENU_MAX_WIDTH = 100
+MENU_MAX_LINES = 10
+
+
+def clean(text):
+    chars = []
+    for ch in str(text or ""):
+        if 0xDC80 <= ord(ch) <= 0xDCFF:
+            chars.append("\ufffd")
+        elif ch in "\t\r\n\v\f":
+            chars.append(" ")
+        elif unicodedata.category(ch) in ("Cc", "Cf"):
+            continue
+        else:
+            chars.append(ch)
+    return " ".join("".join(chars).split())
+
+
+def log(message):
+    print(f"share-picker: {clean(message)}", file=sys.stderr)
+
+
+def clip_title(title, limit=TITLE_LIMIT):
+    title = clean(title)
+    if len(title) <= limit:
+        return title
+    return title[: limit - 1].rstrip() + "…"
+
+
+def run_tool(args, what, timeout=TOOL_TIMEOUT):
+    try:
+        result = subprocess.run(
+            args,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            timeout=timeout,
+            check=False,
+        )
+    except FileNotFoundError:
+        log(f"{what}: not found")
+        return None
+    except subprocess.TimeoutExpired:
+        log(f"{what}: timed out")
+        return None
+    except OSError as exc:
+        log(f"{what}: {exc}")
+        return None
+    if result.returncode != 0:
+        detail = clean(result.stderr)
+        log(f"{what}: exit {result.returncode}" + (f": {detail}" if detail else ""))
+        return None
+    return result.stdout
+
+
+def parse_window(payload):
+    line = payload.rstrip()
+    if line.endswith(")"):
+        start = line.rfind("(")
+        if start >= 0:
+            identifier = line[start + 1 : -1]
+            if identifier and not any(ch.isspace() or ch in "()" for ch in identifier):
+                return line[:start], identifier
+    return payload, ""
+
+
+def parse_candidates(data):
+    candidates = []
+    for raw in data.split(b"\n"):
+        line = raw.decode("utf-8", errors="surrogateescape")
+        if not line.strip():
+            continue
+        if line.startswith("Monitor: "):
+            payload = line[len("Monitor: ") :].strip()
+            parts = payload.split(None, 1)
+            if not parts:
+                continue
+            candidates.append({"kind": "screen", "raw": raw, "name": parts[0]})
+        elif line.startswith("Window: "):
+            payload = line[len("Window: ") :]
+            if not payload.strip():
+                continue
+            title, identifier = parse_window(payload)
+            candidates.append(
+                {"kind": "window", "raw": raw, "title": title, "identifier": identifier}
+            )
+    return candidates
+
+
+def load_outputs():
+    raw = run_tool(["wlr-randr", "--json"], "wlr-randr")
+    if raw is None:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        log(f"wlr-randr: invalid JSON: {exc}")
+        return None
+    if not isinstance(data, list):
+        log("wlr-randr: unexpected JSON")
+        return None
+    return [output for output in data if isinstance(output, dict)]
+
+
+def load_focused():
+    raw = run_tool([MANGO_IPC, "get", "all-monitors"], "mango-ipc")
+    if raw is None:
+        return None
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        log(f"mango-ipc: invalid JSON: {exc}")
+        return None
+    monitors = data.get("monitors", []) if isinstance(data, dict) else data
+    if not isinstance(monitors, list):
+        log("mango-ipc: unexpected JSON")
+        return None
+    name = next(
+        (
+            monitor.get("name")
+            for monitor in monitors
+            if isinstance(monitor, dict) and monitor.get("active")
+        ),
+        None,
+    )
+    if not name:
+        log("mango-ipc: no focused monitor")
+        return None
+    return name
+
+
+def current_mode(output):
+    modes = [mode for mode in (output.get("modes") or []) if isinstance(mode, dict)]
+    return next((mode for mode in modes if mode.get("current")), None)
+
+
+def screen_body(candidate, outputs, focused):
+    name = clean(candidate["name"])
+    parts = [name]
+    output = None
+    if outputs is not None:
+        output = next(
+            (item for item in outputs if item.get("name") == candidate["name"]), None
+        )
+    if output is not None:
+        mode = current_mode(output)
+        resolution = None
+        if mode is not None:
+            try:
+                resolution = f"{int(mode.get('width'))}×{int(mode.get('height'))}"
+            except (TypeError, ValueError):
+                resolution = None
+        try:
+            scale = float(output.get("scale") if output.get("scale") is not None else 1.0)
+        except (TypeError, ValueError):
+            scale = 1.0
+        scale_suffix = "" if abs(scale - 1.0) <= 1e-9 else f" @ {scale:g}"
+        if resolution:
+            parts.append(resolution + scale_suffix)
+        elif scale_suffix:
+            parts.append(scale_suffix.strip())
+    if focused is not None and candidate["name"] == focused:
+        parts.append("focused")
+    return "   ".join(parts)
+
+
+def load_toplevels():
+    raw = run_tool(["lswt", "-j"], "lswt")
+    if raw is None:
+        return {}
+    try:
+        data = json.loads(raw)
+    except ValueError as exc:
+        log(f"lswt: invalid JSON: {exc}")
+        return {}
+    toplevels = data.get("toplevels") if isinstance(data, dict) else None
+    if not isinstance(toplevels, list):
+        log("lswt: unexpected JSON")
+        return {}
+    apps = {}
+    for toplevel in toplevels:
+        if not isinstance(toplevel, dict):
+            continue
+        identifier = toplevel.get("identifier")
+        app_id = toplevel.get("app-id")
+        if isinstance(identifier, str) and isinstance(app_id, str):
+            apps[identifier] = app_id
+    return apps
+
+
+def desktop_name(app_id):
+    if not app_id:
+        return ""
+    if "/" not in app_id and ".." not in app_id:
+        home = os.environ.get("HOME") or os.path.expanduser("~")
+        paths = (
+            f"/usr/share/applications/{app_id}.desktop",
+            os.path.join(
+                home,
+                ".local/share/flatpak/exports/share/applications",
+                f"{app_id}.desktop",
+            ),
+            f"/var/lib/flatpak/exports/share/applications/{app_id}.desktop",
+        )
+        for path in paths:
+            try:
+                in_entry = False
+                with open(path, encoding="utf-8", errors="replace") as handle:
+                    for line in handle:
+                        line = line.rstrip("\r\n")
+                        if line.startswith("["):
+                            in_entry = line.strip() == "[Desktop Entry]"
+                        elif in_entry and line.startswith("Name="):
+                            name = clean(line[len("Name=") :])
+                            if name:
+                                return name
+                            break
+            except OSError:
+                continue
+    return clean(app_id)
+
+
+def window_body(candidate, toplevels):
+    title = clip_title(candidate["title"])
+    app = ""
+    if candidate["identifier"]:
+        app_id = toplevels.get(candidate["identifier"])
+        if app_id:
+            app = desktop_name(app_id)
+    if app and title:
+        return f"{app} — {title}"
+    return app or title
+
+
+def build_rows(candidates):
+    screens = [candidate for candidate in candidates if candidate["kind"] == "screen"]
+    windows = [candidate for candidate in candidates if candidate["kind"] == "window"]
+    outputs = load_outputs() if screens else None
+    focused = load_focused() if screens else None
+    toplevels = load_toplevels() if windows else {}
+    kind_width = max(len("Screen"), len("Window"))
+    ordered = screens + windows
+    rows = []
+    for candidate in screens:
+        body = screen_body(candidate, outputs, focused)
+        rows.append(f"{'Screen':<{kind_width}}   {body}")
+    for candidate in windows:
+        body = window_body(candidate, toplevels)
+        rows.append(f"{'Window':<{kind_width}}   {body}")
+    return ordered, rows
+
+
+def pick_index(rows):
+    menu = os.environ.get("CASE_OS_MENU") or DEFAULT_MENU
+    width = max(MENU_MIN_WIDTH, min(MENU_MAX_WIDTH, max(len(row) for row in rows)))
+    lines = min(len(rows), MENU_MAX_LINES)
+    try:
+        result = subprocess.run(
+            [menu, "--index", "--width", str(width), "--lines", str(lines), "Share"],
+            input="\n".join(rows) + "\n",
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            timeout=MENU_TIMEOUT,
+            check=False,
+        )
+    except FileNotFoundError:
+        log(f"menu: not found: {menu}")
+        return None
+    except subprocess.TimeoutExpired:
+        log("menu: timed out")
+        return None
+    except OSError as exc:
+        log(f"menu: {exc}")
+        return None
+    if result.returncode != 0:
+        detail = clean(result.stderr)
+        log(f"menu: exit {result.returncode}" + (f": {detail}" if detail else ""))
+        return None
+    chosen = result.stdout.strip().splitlines()
+    if not chosen:
+        return None
+    try:
+        return int(chosen[0].strip())
+    except ValueError:
+        return None
+
+
+def main():
+    try:
+        data = sys.stdin.buffer.read()
+    except OSError as exc:
+        log(f"stdin: {exc}")
+        return 0
+    candidates = parse_candidates(data)
+    if not candidates:
+        return 0
+    ordered, rows = build_rows(candidates)
+    if not rows:
+        return 0
+    index = pick_index(rows)
+    if index is None or not 0 <= index < len(ordered):
+        return 0
+    sys.stdout.buffer.write(ordered[index]["raw"] + b"\n")
+    sys.stdout.buffer.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except Exception as exc:
+        log(f"unexpected: {exc}")
+    sys.exit(0)

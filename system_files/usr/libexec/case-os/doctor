@@ -820,6 +820,21 @@ if [[ -f /usr/share/xdg-desktop-portal/mango-portals.conf ]]; then
 else
     warn "mango-portals.conf missing"
 fi
+user_portal_config="${XDG_CONFIG_HOME:-${HOME:-}/.config}/xdg-desktop-portal-wlr/config"
+if [[ -f $user_portal_config ]]; then
+    info "share picker: user config in use ($user_portal_config)"
+elif [[ -f /etc/xdg/xdg-desktop-portal-wlr/config ]]; then
+    chooser=$(sed -n 's/^[[:space:]]*chooser_cmd[[:space:]]*=[[:space:]]*//p' /etc/xdg/xdg-desktop-portal-wlr/config | head -n 1)
+    chooser=$(trim "$chooser")
+    chooser_path=${chooser%%[[:space:]]*}
+    if [[ -n $chooser_path && -x $chooser_path ]]; then
+        ok "share picker: $chooser_path"
+    else
+        warn "share picker ${chooser_path:-<unset>} is not executable"
+    fi
+else
+    warn "share picker config /etc/xdg/xdg-desktop-portal-wlr/config missing"
+fi
 if health_user_manager_reachable; then
     for u in xdg-desktop-portal xdg-desktop-portal-wlr xdg-desktop-portal-gtk; do
         rc=0

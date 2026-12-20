@@ -183,7 +183,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/osd /usr/libexec/case-os/lock /usr/libexec/case-os/power-menu \
     /usr/libexec/case-os/launcher \
     /usr/libexec/case-os/tpm-enroll /usr/libexec/case-os/mango-ipc /usr/libexec/case-os/keys-picker \
-    /usr/libexec/case-os/menu /usr/libexec/case-os/wifi-picker \
+    /usr/libexec/case-os/menu /usr/libexec/case-os/share-picker /usr/libexec/case-os/wifi-picker \
     /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker \
     /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent \
     /usr/libexec/case-os/brightness /usr/libexec/case-os/display \
@@ -522,7 +522,8 @@ chmod 0755 /usr/libexec/case-os/selinux-alerts /usr/libexec/case-os/notify-sessi
     /usr/libexec/case-os/smartd-alert-hook /usr/libexec/case-os/smartd-notify
 bash -n /usr/libexec/case-os/notify-session
 bash -n /usr/libexec/case-os/smartd-alert-hook
-for f in /usr/libexec/case-os/selinux-alerts /usr/libexec/case-os/smartd-notify; do
+for f in /usr/libexec/case-os/selinux-alerts /usr/libexec/case-os/smartd-notify \
+         /usr/libexec/case-os/share-picker; do
     python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$f"
 done
 if rpm -q setroubleshoot >/dev/null 2>&1; then

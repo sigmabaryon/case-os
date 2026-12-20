@@ -21,6 +21,27 @@ RUN curl -fsSL -o wlr-which-key.tar.gz \
     && tar -xzf wlr-which-key.tar.gz --strip-components=1 \
     && cargo build --release --locked
 
+# lswt v2.0.0 (not packaged in Fedora 45): built from pinned upstream tarball verified by
+# SHA-256; the JSON identifier quoting is patched at build time.
+FROM quay.io/fedora/fedora:45 AS lswt-builder
+RUN mkdir -p /etc/dnf/libdnf5.conf.d && printf '[main]\nminrate=200k\ntimeout=20\nmax_parallel_downloads=10\n' > /etc/dnf/libdnf5.conf.d/90-case-os-mirrors.conf
+# Shared libdnf5 cache, as in wlr-which-key-builder; no `dnf5 clean all` so it persists.
+RUN --mount=type=cache,id=case-os-dnf,dst=/var/cache/libdnf5,sharing=locked \
+    dnf5 install -y --setopt=install_weak_deps=False \
+        gcc make wayland-devel curl tar gzip
+WORKDIR /src
+# lswt 2.0.0 prints toplevel identifiers unquoted in `lswt -j`; the patch uses write_json() so they
+# are quoted (or null) and escaped; the build fails if the patch does not apply.
+RUN curl -fsSL -o lswt.tar.gz \
+        https://git.sr.ht/~leon_plickat/lswt/archive/v2.0.0.tar.gz \
+    && echo "8e23cc5c00bb715b0a1610938111cb76eb9efe1eea87408123620a8a7155e6ab  lswt.tar.gz" | sha256sum -c - \
+    && tar -xzf lswt.tar.gz \
+    && sed -i \
+        -e 's|fprintf(stdout, "            \\"identifier\\": %s,\\n", toplevel->identifier);|{ fputs("            \\"identifier\\": ", stdout); write_json(toplevel->identifier, stdout); fputs(",\\n", stdout); }|' \
+        lswt-v2.0.0/lswt.c \
+    && { grep -qF '{ fputs("            \"identifier\": ", stdout); write_json(toplevel->identifier, stdout); fputs(",\n", stdout); }' lswt-v2.0.0/lswt.c && ! grep -qF 'fprintf(stdout, "            \"identifier\": %s,' lswt-v2.0.0/lswt.c || { echo 'lswt: the JSON identifier quoting patch did not apply' >&2; exit 1; }; } \
+    && make -C lswt-v2.0.0
+
 # bluetui v0.8.3 (not packaged in Fedora 45): pinned upstream static musl binary verified by SHA-256.
 FROM quay.io/fedora/fedora:45 AS bluetui-fetch
 RUN curl -fsSL -o /bluetui \
@@ -138,6 +159,8 @@ FROM quay.io/fedora/fedora-sway-atomic:45
 RUN rm /opt && mkdir /opt
 
 COPY --from=wlr-which-key-builder /src/target/release/wlr-which-key /usr/bin/wlr-which-key
+COPY --from=lswt-builder /src/lswt-v2.0.0/lswt /usr/bin/lswt
+COPY --from=lswt-builder /src/lswt-v2.0.0/lswt.1 /usr/share/man/man1/lswt.1
 COPY --from=bluetui-fetch /bluetui /usr/bin/bluetui
 COPY --from=calinator-fetch /out/calinator /usr/bin/calinator
 COPY --from=calinator-fetch /out/calinator.svg /usr/share/icons/hicolor/scalable/apps/calinator.svg

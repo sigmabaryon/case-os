@@ -1,3 +1,5 @@
+# dmenu, not simple: xdpw then offers only the source types the app asked for; simple accepts
+# any answer, e.g. a window for a monitors-only request.
 [screencast]
 chooser_type=dmenu
-chooser_cmd=fuzzel --dmenu --prompt="share > "
+chooser_cmd=/usr/libexec/case-os/share-picker
