@@ -474,8 +474,14 @@ types, listed explicitly there because the shared MIME database makes most sourc
 of `text/plain`, so without their own entries they would fall through to `text/plain`'s default.
 `yazi` opens plain text with Text Editor through its `open` opener (`xdg-open`) and source files in
 `$EDITOR`; Thunar follows `mimeapps.list` through GIO. A user's own `~/.config/mimeapps.list` wins.
+Outside GNOME and KDE, `xdg-open` detects types through `mimetype` (perl-File-MimeInfo), which
+uses the shared MIME database's file-name globs, so a `.py` holding `print(1)` is `text/x-python`
+and opens in Zed even when its contents look like plain text; without it `file` called such files
+`text/plain`.
 
-Not yet run in the test VM.
+Seen in the test VM on 2026-12-20: Text Editor is the `text/plain` default, opens and saves in
+place in `~/Documents`, saves a new file to `~/Projects` through the portal dialog, follows the
+dark style (`color-scheme` 1), is listed in Vicinae, and yazi opens `.txt` files with it.
 
 ## Reminders (TickTick)
 

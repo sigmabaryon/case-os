@@ -32,6 +32,7 @@ dnf5 remove -y firefox firefox-langpacks dunst rofi rofi-themes pavucontrol blue
 # configs; agent CLIs, language toolchains and language servers stay in mise. git-delta is not
 # added because the dotfiles do not use it. `restic mount` in `case-os backup browse` execs
 # `fusermount` (FUSE 2), not fuse3's `fusermount3`, so the `fuse` package provides it.
+# perl-File-MimeInfo's mimetype is how xdg-mime's generic path reads shared-MIME filename globs.
 dnf5 install -y --setopt=install_weak_deps=False \
     mango \
     greetd greetd-selinux \
@@ -39,7 +40,7 @@ dnf5 install -y --setopt=install_weak_deps=False \
     SwayNotificationCenter fuzzel wiremix swappy \
     adw-gtk3-theme NetworkManager-tui playerctl libva-utils \
     ddcutil \
-    file ffmpeg-free 7zip jq poppler-utils fd-find ripgrep fzf zoxide ImageMagick wl-clipboard \
+    file perl-File-MimeInfo ffmpeg-free 7zip jq poppler-utils fd-find ripgrep fzf zoxide ImageMagick wl-clipboard \
     bat btop duf eza gh lazygit restic fuse \
     ibm-plex-sans-fonts ibm-plex-serif-fonts ibm-plex-mono-fonts \
     chezmoi \
@@ -265,6 +266,25 @@ imv_default=$(XDG_CONFIG_HOME=/nonexistent XDG_DATA_HOME=/nonexistent timeout 10
     { echo "mimeapps.list: xdg-mime query default image/png failed" >&2; exit 1; }
 [[ $imv_default == imv-dir.desktop ]] ||
     { echo "mimeapps.list: image/png opens in '${imv_default:-nothing}', expected imv-dir.desktop" >&2; exit 1; }
+# Outside GNOME/KDE, xdg-mime's generic path reads the shared MIME filename globs only through
+# mimetype (perl-File-MimeInfo): probe filetypes with XDG_CURRENT_DESKTOP unset.
+mime_probe_dir=$(mktemp -d)
+printf 'print(1)\n' > "$mime_probe_dir/x.py"
+printf 'echo hi\n' > "$mime_probe_dir/x.sh"
+printf 'hello\n' > "$mime_probe_dir/x.md"
+printf 'hello\n' > "$mime_probe_dir/t.txt"
+for pair in x.py:text/x-python \
+            x.sh:text/x-shellscript \
+            x.md:text/markdown \
+            t.txt:text/plain; do
+    mime_file=${pair%%:*}
+    mime_want=${pair#*:}
+    mime_got=$(env -u XDG_CURRENT_DESKTOP timeout 10 xdg-mime query filetype "$mime_probe_dir/$mime_file") ||
+        { echo "xdg-mime: query filetype $mime_file failed" >&2; rm -rf "$mime_probe_dir"; exit 1; }
+    [[ $mime_got == "$mime_want" ]] ||
+        { echo "xdg-mime: $mime_file is '${mime_got:-nothing}', expected $mime_want" >&2; rm -rf "$mime_probe_dir"; exit 1; }
+done
+rm -rf "$mime_probe_dir"
 # Re-check the curated mpv keys against the installed mpv's built-in bindings, the shipped
 # input.conf against uosc's bindings and no unexpected shadowing of a built-in.
 python3 /ctx/gen-keys.py --verify-mpv --root /ctx
@@ -335,6 +355,11 @@ cp /usr/lib/zed.app/share/applications/dev.zed.Zed.desktop /usr/share/applicatio
 sed -i 's|^Icon=.*|Icon=zed|' /usr/share/applications/dev.zed.Zed.desktop
 grep -qx 'Icon=zed' /usr/share/applications/dev.zed.Zed.desktop || { echo "zed desktop entry: Icon is not zed" >&2; exit 1; }
 desktop-file-validate /usr/share/applications/dev.zed.Zed.desktop
+# Confirm text/x-python resolves to Zed as /etc/xdg/mimeapps.list names it.
+zed_default=$(env -u XDG_CURRENT_DESKTOP XDG_CONFIG_HOME=/nonexistent XDG_DATA_HOME=/nonexistent timeout 10 xdg-mime query default text/x-python) ||
+    { echo "mimeapps.list: xdg-mime query default text/x-python failed" >&2; exit 1; }
+[[ $zed_default == dev.zed.Zed.desktop ]] ||
+    { echo "mimeapps.list: text/x-python opens in '${zed_default:-nothing}', expected dev.zed.Zed.desktop" >&2; exit 1; }
 # Icons go into hicolor so Icon=zed resolves; the cache is rebuilt later, after Calinator's icon is
 # in place too (see Waybar widgets).
 cp -a /usr/lib/zed.app/share/icons/hicolor/. /usr/share/icons/hicolor/
