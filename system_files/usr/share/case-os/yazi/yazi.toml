@@ -18,10 +18,20 @@ max_width  = 1200
 max_height = 1600
 
 [opener]
-# A second editor entry so a text file offers Zed beside $EDITOR (Shift+Enter or O).
+# A second editor entry so a source file offers Zed beside $EDITOR (Shift+Enter or O); plain
+# text opens in the default app through [open] below instead.
 edit = [
 	{ run = "${EDITOR:-vi} %s", desc = "$EDITOR", for = "unix", block = true },
 	{ run = "zed %s",           desc = "Zed",     for = "linux", orphan = true },
+]
+
+[open]
+# Plain text opens in the default app (GNOME Text Editor through xdg-open) like it does from
+# Thunar; source files keep yazi's preset text/* rule: $EDITOR, or Zed with Shift+Enter.
+prepend_rules = [
+	{ mime = "text/plain", use = [ "open", "edit", "reveal" ] },
+	{ mime = "application/x-zerosize", use = [ "open", "edit", "reveal" ] },
+	{ mime = "inode/empty", use = [ "open", "edit", "reveal" ] },
 ]
 
 # The git plugin's status signs, for both files and directories.

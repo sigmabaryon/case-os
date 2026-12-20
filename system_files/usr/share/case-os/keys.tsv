@@ -493,3 +493,26 @@ Ctrl+J	Next item	In app › Vicinae	info
 Ctrl+K	Previous item	In app › Vicinae	info	
 Ctrl+H	Move left in a grid	In app › Vicinae	info	
 Ctrl+L	Move right in a grid	In app › Vicinae	info	
+Ctrl+T	New tab	In app › Text Editor	info	
+Ctrl+N	New window	In app › Text Editor	info	
+Ctrl+O	Open	In app › Text Editor	info	
+Ctrl+S	Save	In app › Text Editor	info	
+Ctrl+Shift+S	Save as	In app › Text Editor	info	
+Ctrl+W	Close tab or window	In app › Text Editor	info	
+Ctrl+Q	Quit	In app › Text Editor	info	
+Ctrl+F	Find	In app › Text Editor	info	
+Ctrl+H	Find and replace	In app › Text Editor	info	
+Ctrl+G	Next match	In app › Text Editor	info	
+Ctrl+Shift+G	Previous match	In app › Text Editor	info	
+Ctrl+I	Go to line	In app › Text Editor	info	
+Ctrl+Z	Undo	In app › Text Editor	info	
+Ctrl+Shift+Z	Redo	In app › Text Editor	info	
+Ctrl++	Zoom in	In app › Text Editor	info	
+Ctrl+-	Zoom out	In app › Text Editor	info	
+Ctrl+0	Reset zoom	In app › Text Editor	info	
+Ctrl+Page Down	Next tab	In app › Text Editor	info	
+Ctrl+Page Up	Previous tab	In app › Text Editor	info	
+Ctrl+,	Show preferences	In app › Text Editor	info	
+Ctrl+?	Keyboard shortcuts	In app › Text Editor	info	
+F9	Toggle document properties sidebar	In app › Text Editor	info	
+Ctrl+A	Select all	In app › Text Editor	info	

@@ -31,6 +31,7 @@ APP_ORDER = (
     ("zen", "Zen"),
     ("mpv", "mpv"),
     ("vicinae", "Vicinae"),
+    ("texteditor", "Text Editor"),
 )
 
 SHIPPED_CONFIGS = {

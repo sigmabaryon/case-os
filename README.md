@@ -216,7 +216,7 @@ Animations stay on but short, so motion shows where a window went without making
 | `Super+v`, `Print`, `Super+Print`, `Super+Ctrl+Print`, `Super+Shift+Print`, `Super+Shift+c` | clipboard history, region screenshot to clipboard, region/window/full-screen to swappy, colour picker |
 | `Super+Escape` | lock |
 | `Super+d` | leader popup (`wlr-which-key`) |
-| `Super+/` | searchable list of every binding, including the keys inside Ghostty, Zed, herdr, yazi, Zen, mpv and Vicinae under `In app › …` (generated from `keys.toml` and the shipped app configs where they exist; Enter runs the choice, while Enter on an app row only closes the picker) |
+| `Super+/` | searchable list of every binding, including the keys inside Ghostty, Zed, herdr, yazi, Zen, mpv, Vicinae and Text Editor under `In app › …` (generated from `keys.toml` and the shipped app configs where they exist; Enter runs the choice, while Enter on an app row only closes the picker) |
 
 `Super+x` opens the notification centre. The bar's icons are clickable: Bluetooth, network and
 volume open their tool, the bell toggles the notification centre (right click: do not disturb),
@@ -239,14 +239,14 @@ the right, opens the power menu.
 | `?` | searchable list of every binding |
 
 `?` inside the leader and `Super+/` both open the searchable list of every direct and leader binding
-generated from `build_files/keys.toml`, plus the keys inside Ghostty, Zed, herdr, yazi, Zen, mpv and
-Vicinae under `In app › …`, generated from the shipped configs where they exist and curated in
-`keys.toml` otherwise (`keys-picker` reading `/usr/share/case-os/keys.tsv`). Type to filter by
-group, chord or description; `Enter` runs the chosen binding, spawning its command or sending its
-MangoWC dispatch, while Enter on an app row only closes the picker, and `Escape` cancels. The
-overview rows use `toggleoverview,1` (this tag's windows), `toggleoverview` (every tag's windows)
-and `togglejump` (jump by label); MangoWC 0.19.8's `docs/bindings/keys.md` says "Passing `1` only
-shows the current tagset's windows in the overview instead of all tags".
+generated from `build_files/keys.toml`, plus the keys inside Ghostty, Zed, herdr, yazi, Zen, mpv,
+Vicinae and Text Editor under `In app › …`, generated from the shipped configs where they exist
+and curated in `keys.toml` otherwise (`keys-picker` reading `/usr/share/case-os/keys.tsv`). Type
+to filter by group, chord or description; `Enter` runs the chosen binding, spawning its command or
+sending its MangoWC dispatch, while Enter on an app row only closes the picker, and `Escape`
+cancels. The overview rows use `toggleoverview,1` (this tag's windows), `toggleoverview` (every
+tag's windows) and `togglejump` (jump by label); MangoWC 0.19.8's `docs/bindings/keys.md` says
+"Passing `1` only shows the current tagset's windows in the overview instead of all tags".
 
 ## Launcher
 
@@ -428,6 +428,19 @@ another app lands in Little Zen. To save annotations use pdf.js's Save button (C
 while an annotation tool had focus), which opens the Save As dialog on the same file name and
 overwrites the original after confirming. Local files never go through the link chooser: `open-url`
 hands a `file:` URL straight to Zen.
+
+### Text editor
+
+GNOME Text Editor (`org.gnome.TextEditor`, from Flathub) is the default for plain text:
+`text/plain`, `application/x-zerosize` (empty files), `text/x-log`, `text/x-readme`,
+`text/x-authors`, `text/x-changelog`, `text/x-copying`, `text/x-install`, `text/csv` and
+`text/tab-separated-values`, in `/etc/xdg/mimeapps.list`. Zed stays the default for code and source
+types, listed explicitly there because the shared MIME database makes most source types subclasses
+of `text/plain`, so without their own entries they would fall through to `text/plain`'s default.
+`yazi` opens plain text with Text Editor through its `open` opener (`xdg-open`) and source files in
+`$EDITOR`; Thunar follows `mimeapps.list` through GIO. A user's own `~/.config/mimeapps.list` wins.
+
+Seen in the test VM: (to be filled in)
 
 ## Media player
 

@@ -1930,3 +1930,100 @@ desc = "Move left in a grid"
 [[apps.vicinae.defaults]]
 chord = "Ctrl+L"
 desc = "Move right in a grid"
+
+# source: GNOME Text Editor 51.0 (Flathub) `src/editor-window.c` (window bindings), `src/editor-application.c` (`app.quit`), `src/editor-page.c` (`page.show-goto-line`), `src/editor-source-view.c` (next/previous match), `src/editor-window.ui` (F9 sidebar toggle) and `src/shortcuts-dialog.ui`
+[apps.texteditor]
+name = "Text Editor"
+source = "GNOME Text Editor 51.0 `src/editor-window.c` (window bindings), `src/editor-application.c` (`app.quit`), `src/editor-page.c` (`page.show-goto-line`), `src/editor-source-view.c` (next/previous match), `src/editor-window.ui` (F9 sidebar toggle) and `src/shortcuts-dialog.ui`"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+T"
+desc = "New tab"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+N"
+desc = "New window"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+O"
+desc = "Open"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+S"
+desc = "Save"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+Shift+S"
+desc = "Save as"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+W"
+desc = "Close tab or window"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+Q"
+desc = "Quit"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+F"
+desc = "Find"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+H"
+desc = "Find and replace"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+G"
+desc = "Next match"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+Shift+G"
+desc = "Previous match"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+I"
+desc = "Go to line"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+Z"
+desc = "Undo"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+Shift+Z"
+desc = "Redo"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl++"
+desc = "Zoom in"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+-"
+desc = "Zoom out"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+0"
+desc = "Reset zoom"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+Page Down"
+desc = "Next tab"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+Page Up"
+desc = "Previous tab"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+,"
+desc = "Show preferences"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+?"
+desc = "Keyboard shortcuts"
+
+[[apps.texteditor.defaults]]
+chord = "F9"
+desc = "Toggle document properties sidebar"
+
+[[apps.texteditor.defaults]]
+chord = "Ctrl+A"
+desc = "Select all"
