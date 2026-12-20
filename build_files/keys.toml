@@ -617,6 +617,11 @@ desc = "Clipboard history (Vicinae)"
 cmd = "/usr/libexec/case-os/launcher clipboard"
 
 [[leader]]
+key = "t"
+desc = "Add to TickTick"
+cmd = "/usr/libexec/case-os/ticktick add"
+
+[[leader]]
 key = "s"
 desc = "Screenshot"
   [[leader.submenu]]

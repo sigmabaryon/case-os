@@ -13,6 +13,7 @@
 #   case-os backup setup|now|status|browse   USB restic backup of your home directory
 #   case-os notify-summary     Summarize recent notifications in one notification (on demand only)
 #   case-os webapp [list|fix|remove|autostart|start|toggle]  Zen taskbar-tab web apps (see `case-os webapp`)
+#   case-os ticktick add|login|logout|status|retry  quick-add TickTick tasks with a due time and reminder
 set -euo pipefail
 
 usage() {
@@ -33,6 +34,7 @@ Commands:
   backup setup|now|status|browse   USB restic backup of your home directory
   notify-summary     Summarize recent notifications in one notification (on demand only)
   webapp [list|fix|remove|autostart|start|toggle]  Manage Zen's taskbar-tab web apps
+  ticktick add|login|logout|status|retry  Quick-add TickTick tasks with a due time and reminder
 EOF
 }
 
@@ -315,6 +317,7 @@ case "${1:-}" in
     notify-summary) shift; exec /usr/libexec/case-os/notify-summary "$@" ;;
     nightlight) shift; exec /usr/libexec/case-os/nightlight "$@" ;;
     webapp) shift; exec /usr/libexec/case-os/webapp "$@" ;;
+    ticktick) shift; exec /usr/libexec/case-os/ticktick "$@" ;;
     doctor)   shift; cmd_doctor "$@" ;;
     -h|--help|"") usage ;;
     *) echo "case-os: unknown command: $1" >&2; usage >&2; exit 2 ;;

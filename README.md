@@ -177,6 +177,10 @@ the initramfs is built: IBM Plex Sans on this image.
 | `system_files/usr/libexec/case-os/{notify-capture,notify-summary}`, `system_files/usr/lib/systemd/user/case-os-notify-capture.service`, `system_files/usr/share/case-os/notify-summary/opencode.json` | passive Notify capture service and per-user store, the on-demand notification summarizer, and its tool-less OpenCode agent config | ours |
 | `system_files/usr/libexec/case-os/claude-statusline`, `system_files/usr/libexec/case-os/user-setup.d/`, `system_files/usr/share/case-os/{claude,herdr,opencode}/`, `system_files/etc/skel/.config/btop/btop.conf` | Claude Code's status line wrapper (caches the `rate_limits` object `agent-usage` reads and draws the model · directory line), the `case-os-user-setup` steps that seed or merge per-account configs, and the seeded herdr and OpenCode configs, Claude theme, generated herdr theme and btop default | ours |
 | `system_files/usr/lib/systemd/user/calinator.{service,path}`, `system_files/usr/share/applications/calinator.desktop`, `system_files/etc/skel/.config/calinator/config.toml` | Calinator's reminder daemon, its launcher entry (opens in the Ghostty popup; upstream's is `Terminal=true`, which fuzzel cannot open) and a first config that turns its self-updater off | ours |
+| `system_files/usr/libexec/case-os/ticktick` | TickTick quick-add tool (`case-os ticktick add\|login\|logout\|status\|retry`): parses a due time and reminder, queues when offline or signed out, and replays the queue | ours |
+| `system_files/usr/share/applications/case-os-ticktick.desktop` | "Add to TickTick" launcher entry running `/usr/libexec/case-os/ticktick add` | ours |
+| `system_files/usr/lib/systemd/user/case-os-ticktick-retry.{service,timer}` | 5-minute user timer that replays the TickTick queue when `~/.local/state/case-os/ticktick-queue.jsonl` exists | ours |
+| `build_files/test-ticktick.py`, `build_files/ticktick-mock.py` | tests for the TickTick tool (parser, login, add, queue and config) and the loopback-only test mock of its endpoints | ours |
 | `system_files/usr/lib/systemd/user/oo7-daemon.service.d/10-case-os.conf` | keeps the Secret Service out of system users' managers (the greeter) | ours |
 | `build_files/1password.sh` | 1Password install for an image-based system | BlueBuild `modules`, commit `15f6d53`, unmodified, Apache-2.0 |
 | `system_files/etc/mango/`, `system_files/etc/greetd/` | session autostart, bar, login screen | ours; bar modules as MangoWC documents them |
@@ -231,6 +235,7 @@ the right, opens the power menu.
 | `a` | apps: `t` Ghostty, `b` Zen, `e` Zed, `f` yazi, `F` Thunar, `o` 1Password, `s` LocalSend, `w` web apps (show or hide), `W` web apps (list), `r` Moonlight |
 | `w` | windows: `w` window list (Vicinae), `o` overview of this tag (`toggleoverview,1`), `O` overview of every tag (`toggleoverview`), `j` jump to a window (`togglejump`) |
 | `c` | clipboard history (Vicinae) |
+| `t` | add a TickTick task (quick add) |
 | `s` | screenshots: `r` region to clipboard, `a` region in swappy, `w` focused window, `f` full screen, `c` colour picker, `v` record screen (Kooha) |
 | `n` | notifications: `n` notification centre, `s` summarize, `d` do not disturb, `c` clear all |
 | `h` | hardware: `v` audio (wiremix), `b` Bluetooth (bluetui), `n` network (nmtui), `W` Wi-Fi picker, `d` display (`b`/`B` brightness on the focused monitor, held to repeat; `s` scale and position; `n` night light), `p` power profile (`s` power saver, `b` balanced, `p` performance), `l` battery charge limit |
@@ -471,6 +476,94 @@ of `text/plain`, so without their own entries they would fall through to `text/p
 `$EDITOR`; Thunar follows `mimeapps.list` through GIO. A user's own `~/.config/mimeapps.list` wins.
 
 Not yet run in the test VM.
+
+## Reminders (TickTick)
+
+`/usr/libexec/case-os/ticktick` adds tasks to TickTick from `$mod+d t` or Vicinae's "Add to TickTick"
+entry. The reminder notification itself comes from the TickTick web app kept running in the
+background and from the phone; this tool only creates the task with its due time and an at-time
+reminder.
+
+One-time setup:
+
+1. Register an app at <https://developer.ticktick.com/manage> with redirect URI
+   `http://127.0.0.1:38491/callback`.
+2. Put the client id and secret in 1Password and their `op://` references as
+   `TICKTICK_CLIENT_ID` and `TICKTICK_CLIENT_SECRET` in your private dotfiles'
+   `~/.config/secrets/op.env` (or put `client_id` and `client_secret` in
+   `~/.config/case-os/ticktick.conf` at mode 0600).
+3. Run `with-secrets case-os ticktick login` (or
+   `op run --env-file ~/.config/secrets/op.env -- case-os ticktick login`).
+4. Install TickTick as a Zen web app and run `case-os webapp autostart TickTick` so its reminders
+   pop up on the desktop (see Background web apps).
+
+As an alternative to OAuth, TickTick's personal API token from the docs' "Quick option" works with
+`case-os ticktick login --token` (it reads the token from `TICKTICK_TOKEN` or asks on stdin without
+echo). The token is verified with `GET /open/v1/project` before anything is stored.
+
+Type the task in the menu. What it understands:
+
+| Input | Result |
+| --- | --- |
+| `call bank today` | all day today, no reminder |
+| `call bank tomorrow` | all day tomorrow |
+| `call bank tonight` | today at 20:00 |
+| `call bank tonight 9:30` | today at 21:30 |
+| `call bank fri 17:30` | the coming Friday at 17:30 |
+| `call bank 24 dec` | 24 December, all day |
+| `call bank 24 dec 2027 17:30` | 24 December 2027 at 17:30 |
+| `call bank 2026-12-24 5pm` | 24 December 2026 at 17:00 |
+| `call bank next week` | next Monday, all day |
+| `call bank in 2 hours` or `call bank 20m` | now plus that duration, timed |
+| `call bank 5pm` | today at 17:00, or tomorrow if 17:00 has passed |
+
+The rules are: a task with a time gets one reminder at that time (`TRIGGER:PT0S`); no
+time means an all-day task with no reminder; a time already past today means tomorrow, and the
+confirmation row shows the date it chose; a weekday is the next one strictly after today; a date
+without a year that has passed this year means next year; `tonight` alone is 20:00;
+`next <weekday>` and numeric `12/24`-style dates are ambiguous, add nothing and offer only
+"without date", as do invalid times and dates. The menu shows the confirmation row `Add "<title>" · <when> · reminder at time` (or the
+all-day/no-date/error row) and a second "without date" row when a date was parsed; `Esc` cancels
+without adding or notifying anything. On the command line,
+`case-os ticktick add [--yes] [--dry-run] [--no-date] TEXT...` does the same parse; without `--yes`
+on a non-terminal stdin it exits 2 asking for `--yes`.
+
+Weekday words are matched anywhere, so "sun cream" reads as Sunday; the confirmation row shows that
+before anything is added, and the "without date" row keeps the text as typed.
+
+The token is stored only in the Secret Service through `secret-tool`, under
+`service case-os-ticktick account default`. No token, OAuth code or client secret is written to a
+file or passed on a command line. Metadata (kind, sign-in time, optional expiry, scope) and the
+queue live under `${XDG_STATE_HOME:-~/.local/state}/case-os/` as `ticktick.json` and
+`ticktick-queue.jsonl`. The optional config file
+`${XDG_CONFIG_HOME:-~/.config}/case-os/ticktick.conf` is read only when it is a regular file owned
+by you at mode 0600; it accepts `client_id`, `client_secret`, `project` and `redirect_uri`
+(`127.0.0.1` or `localhost` with a port and path only), and environment variables win over it.
+
+When the API returns 401 the task is kept in the queue with reason `auth` and a notification says
+to run `case-os ticktick login`; when signed out it is queued as `signed-out`. A network error, 429
+or 5xx queues it as `offline` or `server` and notifies that it retries every 5 minutes and on the
+next add. The queue is replayed after the next add, by `case-os-ticktick-retry.timer` every 5
+minutes (when the queue file exists), and after login. Before resending an entry the replay
+searches TickTick for the same title and due instant, so an attempt that reached the server before
+the connection dropped does not create a duplicate; if the entry may have been sent and the search
+itself fails, it stays queued. Other 4xx refusals are not queued and notify critically with the
+original text. `case-os ticktick retry [--quiet]` replays the queue by hand, and `case-os ticktick
+status [--doctor]` shows sign-in state, redirect URI, credential source, project and queue age
+without unlocking the keyring.
+
+The endpoints used are the TickTick Open API's OAuth authorize and token endpoints
+(`GET https://ticktick.com/oauth/authorize`, `POST https://ticktick.com/oauth/token`) and
+`POST https://api.ticktick.com/open/v1/task`, `POST https://api.ticktick.com/open/v1/task/search`
+and `GET https://api.ticktick.com/open/v1/project` (see <https://developer.ticktick.com/docs#/openapi>).
+`projectId` is `inbox` by default: the docs name `inbox` as the inbox's id for the task-list
+endpoints, and that the create endpoint takes it too is not yet confirmed against the real API;
+`project = <id>` in `ticktick.conf` changes it. For tests only, `CASE_OS_TICKTICK_API_BASE`
+replaces both API bases and must be a loopback `http://127.0.0.1[:port]` or
+`http://localhost[:port]` URL, `CASE_OS_MENU` replaces the `/usr/libexec/case-os/menu` path, and
+`build_files/ticktick-mock.py` is the local mock the tests run against.
+
+Tested on 2026-12-20 against the local mock only; the first real sign-in is the owner's step.
 
 ## Media player
 
@@ -1191,7 +1284,7 @@ installed); disk space on `/sysroot`, `/var`, `/var/home`, `/boot` and `/boot/ef
 (Secure Boot, the `/etc/case-os/no-tpm-unlock` marker, `case-os-tpm-enroll.service` and root-only
 LUKS token inspection); CPU microcode; the app-update stamps for Flatpak, Homebrew and mise;
 portals; mpv and uosc versions; the firewall zone for LocalSend; the night-light unit and config;
-and the remote-host checks when `/etc/case-os/remote-host` exists.
+the TickTick sign-in and queue; and the remote-host checks when `/etc/case-os/remote-host` exists.
 
 Lines start `OK:`, `INFO:`, `WARN:` (a problem), `SKIP:` or `ERROR:` (a check could not run). A
 check that needs root prints `SKIP: ... (needs root: sudo case-os doctor)` and does not change the
@@ -1228,8 +1321,9 @@ case-os battery-limit on|off|toggle|status  # battery charge limit at about 80% 
 case-os nightlight on|off|toggle|status|config  # night light (off by default)
 case-os tailscale-operator  # let your user run tailscale without sudo (per tailscale account)
 case-os remote-host enable <user> | disable | status   # make this machine a Sunshine host (off by default)
-case-os doctor          # read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, apps, portals, media, night light, firewall
+case-os doctor          # read-only health check: units, SELinux, image, firmware, NVMe, disks, TPM, microcode, apps, portals, media, night light, firewall, TickTick
 case-os webapp [list|fix|remove|autostart|start|toggle]  # list, repair, manage or show/hide Zen's taskbar-tab web apps
+case-os ticktick add|login|logout|status|retry  # quick-add TickTick tasks (see Reminders (TickTick))
 ```
 `case-os-stage-updates.timer` stages updates daily with `bootc upgrade --quiet` without ever
 rebooting (both `bootc-fetch-apply-updates.timer` and `rpm-ostreed-automatic.timer` stay disabled).

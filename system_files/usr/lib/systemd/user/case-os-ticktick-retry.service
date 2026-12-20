@@ -1,0 +1,7 @@
+[Unit]
+Description=Send queued TickTick tasks
+ConditionPathExists=%h/.local/state/case-os/ticktick-queue.jsonl
+
+[Service]
+Type=oneshot
+ExecStart=/usr/libexec/case-os/ticktick retry --quiet

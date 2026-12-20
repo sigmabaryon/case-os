@@ -960,6 +960,17 @@ else
     fi
 fi
 
+### TickTick
+section "TickTick"
+ticktick_out=""
+if [[ -x /usr/libexec/case-os/ticktick ]]; then
+    ticktick_out=$(timeout 5 /usr/libexec/case-os/ticktick status --doctor 2>/dev/null) || true
+    emit_lines "$ticktick_out"
+fi
+if [[ -z $ticktick_out ]]; then
+    info "TickTick: status unavailable"
+fi
+
 ### Remote host (only when enabled)
 if [[ -e /etc/case-os/remote-host ]]; then
     section "Remote host"

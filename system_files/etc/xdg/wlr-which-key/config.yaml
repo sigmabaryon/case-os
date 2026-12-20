@@ -67,6 +67,9 @@ menu:
   - key: "c"
     desc: "<span foreground='#d4d4d4'>Clipboard history (Vicinae)</span>"
     cmd: "/usr/libexec/case-os/launcher clipboard"
+  - key: "t"
+    desc: "<span foreground='#d4d4d4'>Add to TickTick</span>"
+    cmd: "/usr/libexec/case-os/ticktick add"
   - key: "s"
     desc: "<span foreground='#c586c0' weight='bold'>Screenshot</span>"
     submenu:

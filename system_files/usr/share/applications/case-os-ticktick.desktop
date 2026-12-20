@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Add to TickTick
+Comment=Quick-add a TickTick task with a due time and reminder
+Exec=/usr/libexec/case-os/ticktick add
+Icon=alarm-symbolic
+Terminal=false
+Categories=Office;
+Keywords=ticktick;task;todo;reminder;remind;

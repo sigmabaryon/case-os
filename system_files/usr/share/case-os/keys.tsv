@@ -68,6 +68,7 @@ $mod+d w o	Overview of this tag	Windows	spawn	/usr/libexec/case-os/mango-ipc dis
 $mod+d w O	Overview of every tag	Windows	spawn	/usr/libexec/case-os/mango-ipc dispatch toggleoverview
 $mod+d w j	Jump to a window	Windows	spawn	/usr/libexec/case-os/mango-ipc dispatch togglejump
 $mod+d c	Clipboard history (Vicinae)	Leader	spawn	/usr/libexec/case-os/launcher clipboard
+$mod+d t	Add to TickTick	Leader	spawn	/usr/libexec/case-os/ticktick add
 $mod+d s r	Region to clipboard	Screenshot	spawn	/usr/libexec/case-os/screenshot region
 $mod+d s a	Region (annotate in swappy)	Screenshot	spawn	/usr/libexec/case-os/screenshot region-edit
 $mod+d s w	Focused window (swappy)	Screenshot	spawn	/usr/libexec/case-os/screenshot window

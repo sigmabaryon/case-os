@@ -1,0 +1,2316 @@
+#!/usr/bin/env python3
+"""Quick-add TickTick tasks with a due time and a reminder.
+
+    ticktick add [--yes] [--dry-run] [--no-date] [TEXT...]
+    ticktick login [--token]
+    ticktick logout
+    ticktick status [--doctor]
+    ticktick retry [--quiet]
+
+`add` without TEXT opens the case-os menu: type a task, then pick the parsed
+row or the without-date row. Text is parsed into a title and an optional due
+date/time (relative durations, times, today/tonight/tomorrow, weekdays, month
+and day dates, ISO dates, next week); no time means an all-day task with no
+reminder, a past time today means tomorrow, and a weekday is the next one
+after today. Ambiguous input adds nothing and offers only "without date".
+
+The OAuth token (or personal API token) is stored only in the Secret Service
+as service case-os-ticktick account default via secret-tool. Metadata and the
+offline queue live under ${XDG_STATE_HOME:-~/.local/state}/case-os/
+(ticktick.json and ticktick-queue.jsonl). The optional config file is
+${XDG_CONFIG_HOME:-~/.config}/case-os/ticktick.conf (mode 0600). The default
+OAuth redirect URI is http://127.0.0.1:38491/callback.
+
+Test-only environment variables: CASE_OS_TICKTICK_API_BASE replaces both the
+authorize/token base and the API base with a loopback HTTP mock, and
+CASE_OS_MENU overrides the menu helper path.
+"""
+
+import sys
+
+sys.dont_write_bytecode = True
+
+import base64
+import contextlib
+import datetime as _dt
+import errno
+import fcntl
+import getpass
+import hmac
+import html
+import http.client
+import http.server
+import json
+import os
+import re
+import secrets
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import tempfile
+import threading
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from pathlib import Path
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+AUTH_BASE = "https://ticktick.com"
+API_BASE = "https://api.ticktick.com"
+DEFAULT_REDIRECT_URI = "http://127.0.0.1:38491/callback"
+SCOPES = "tasks:write tasks:read"
+DEFAULT_PROJECT = "inbox"
+SECRET_SERVICE = "case-os-ticktick"
+SECRET_ACCOUNT = "default"
+SECRET_LABEL = "case-os TickTick sign-in"
+DEFAULT_MENU = "/usr/libexec/case-os/menu"
+HTTP_TIMEOUT = 15
+SECRET_TIMEOUT = 10
+LOGIN_TIMEOUT = 300
+MENU_TIMEOUT = 120
+RETRY_MINUTES = 5
+
+TEST_BASE_RE = re.compile(r"^http://(127\.0\.0\.1|localhost)(:\d+)?$")
+REDIRECT_RE = re.compile(r"^http://(127\.0\.0\.1|localhost):(\d+)/([^\s?#]*)$")
+DUE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{4}$")
+
+WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
+          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+WEEKDAY_NAMES = {
+    "monday": 0, "mon": 0,
+    "tuesday": 1, "tue": 1, "tues": 1,
+    "wednesday": 2, "wed": 2,
+    "thursday": 3, "thu": 3, "thur": 3, "thurs": 3,
+    "friday": 4, "fri": 4,
+    "saturday": 5, "sat": 5,
+    "sunday": 6, "sun": 6,
+}
+MONTH_NAMES = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
+
+_announced_bases = set()
+
+
+class TickTickError(Exception):
+    pass
+
+
+class ParseError(Exception):
+    pass
+
+
+class ParseResult(dict):
+    """Dict with attribute access, so both r['title'] and r.title work."""
+
+    def __getattr__(self, name):
+        try:
+            return self[name]
+        except KeyError as exc:
+            raise AttributeError(name) from exc
+
+
+def log(message):
+    print(f"ticktick: {message}", file=sys.stderr)
+
+
+def _clean_text(text):
+    chars = []
+    for ch in str(text if text is not None else ""):
+        if ch in "\t\r\n\v\f":
+            chars.append(" ")
+        elif unicodedata.category(ch) in ("Cc", "Cf"):
+            continue
+        else:
+            chars.append(ch)
+    return " ".join("".join(chars).split())
+
+
+def clip_title(text, limit=60):
+    text = _clean_text(text)
+    if len(text) <= limit:
+        return text
+    return text[: limit - 1].rstrip() + "…"
+
+
+def home_dir():
+    return Path(os.environ.get("HOME") or str(Path.home()))
+
+
+def state_dir():
+    base = os.environ.get("XDG_STATE_HOME")
+    root = Path(base) if base else home_dir() / ".local/state"
+    return root / "case-os"
+
+
+def config_path():
+    base = os.environ.get("XDG_CONFIG_HOME")
+    root = Path(base) if base else home_dir() / ".config"
+    return root / "case-os" / "ticktick.conf"
+
+
+def metadata_path():
+    return state_dir() / "ticktick.json"
+
+
+def queue_path():
+    return state_dir() / "ticktick-queue.jsonl"
+
+
+def lock_path():
+    return state_dir() / "ticktick-queue.lock"
+
+
+def ensure_state_dir():
+    state = state_dir()
+    state.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(state, 0o700)
+    except OSError:
+        pass
+    return state
+
+
+def atomic_write(path, data, mode=0o600):
+    directory = path.parent
+    directory.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(directory, 0o700)
+    except OSError:
+        pass
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=directory)
+    try:
+        os.fchmod(fd, mode)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp_name, path)
+        try:
+            os.chmod(path, mode)
+        except OSError:
+            pass
+    except BaseException:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+
+
+# --------------------------------------------------------------------------
+# Notifications and secret storage
+
+
+def notify(summary, body="", urgency=None):
+    argv = ["notify-send", "--app-name=TickTick", "--icon=alarm-symbolic"]
+    if urgency:
+        argv.append(f"--urgency={urgency}")
+    argv += ["--", summary, body]
+    try:
+        subprocess.run(
+            argv,
+            timeout=3,
+            check=False,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+    if body:
+        print(f"{summary}: {body}", file=sys.stderr)
+    else:
+        print(summary, file=sys.stderr)
+
+
+def _secret_run(args, input_text=None, timeout=SECRET_TIMEOUT):
+    kwargs = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+        "errors": "replace",
+        "timeout": timeout,
+        "check": False,
+    }
+    if input_text is None:
+        kwargs["stdin"] = subprocess.DEVNULL
+    else:
+        kwargs["input"] = input_text
+    return subprocess.run(["secret-tool"] + args, **kwargs)
+
+
+def secret_store(token):
+    try:
+        result = _secret_run(
+            ["store", f"--label={SECRET_LABEL}", "service", SECRET_SERVICE,
+             "account", SECRET_ACCOUNT],
+            input_text=token,
+        )
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise TickTickError(
+            "cannot store the token: is the Secret Service (oo7-daemon) "
+            "running and the keyring unlocked?"
+        ) from exc
+    if result.returncode != 0:
+        raise TickTickError(
+            "cannot store the token: is the Secret Service (oo7-daemon) "
+            "running and the keyring unlocked?"
+        )
+
+
+def secret_lookup():
+    try:
+        result = _secret_run(
+            ["lookup", "service", SECRET_SERVICE, "account", SECRET_ACCOUNT]
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    token = (result.stdout or "").strip()
+    return token or None
+
+
+def secret_clear():
+    try:
+        _secret_run(
+            ["clear", "service", SECRET_SERVICE, "account", SECRET_ACCOUNT]
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def secret_state():
+    """Return signed-in, signed-out or unknown without unlocking the keyring."""
+    try:
+        result = subprocess.run(
+            ["secret-tool", "search", "service", SECRET_SERVICE,
+             "account", SECRET_ACCOUNT],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            errors="replace",
+            timeout=3,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return "unknown"
+    output = result.stdout or ""
+    markers = any(
+        (line.startswith("[") and line.endswith("]"))
+        or line.startswith(("label = ", "secret = ", "attribute.service = "))
+        for line in output.splitlines()
+    )
+    if result.returncode == 0 and markers:
+        return "signed-in"
+    if not markers:
+        if result.returncode == 0:
+            return "signed-out"
+        if result.returncode == 1 and (result.stderr or "") == "":
+            return "signed-out"
+    return "unknown"
+
+
+def read_metadata():
+    path = metadata_path()
+    try:
+        with open(path, encoding="utf-8") as handle:
+            data = json.load(handle)
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return data
+
+
+def write_metadata(kind, expires_in=None, scope=SCOPES):
+    now = _dt.datetime.now().astimezone()
+    data = {
+        "kind": kind,
+        "signed_in_at": now.isoformat(timespec="seconds"),
+        "scope": scope or SCOPES,
+    }
+    if expires_in is not None:
+        try:
+            seconds = int(expires_in)
+        except (TypeError, ValueError):
+            seconds = None
+        if seconds is not None:
+            expires = now + _dt.timedelta(seconds=seconds)
+            data["expires_at"] = expires.isoformat(timespec="seconds")
+    ensure_state_dir()
+    atomic_write(metadata_path(), json.dumps(data, ensure_ascii=False) + "\n", 0o600)
+
+
+# --------------------------------------------------------------------------
+# Config and credentials
+
+
+def load_config():
+    cfg = {
+        "client_id": None,
+        "client_secret": None,
+        "project": DEFAULT_PROJECT,
+        "redirect_uri": None,
+    }
+    path = config_path()
+    try:
+        st = os.lstat(path)
+    except FileNotFoundError:
+        return cfg
+    except OSError:
+        print(
+            f"ticktick: {path} must be mode 0600 (chmod 600 {path}); ignoring it",
+            file=sys.stderr,
+        )
+        return cfg
+    if (
+        not stat.S_ISREG(st.st_mode)
+        or st.st_uid != os.getuid()
+        or (stat.S_IMODE(st.st_mode) & 0o077) != 0
+    ):
+        print(
+            f"ticktick: {path} must be mode 0600 (chmod 600 {path}); ignoring it",
+            file=sys.stderr,
+        )
+        return cfg
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        print(
+            f"ticktick: {path} must be mode 0600 (chmod 600 {path}); ignoring it",
+            file=sys.stderr,
+        )
+        return cfg
+    allowed = {"client_id", "client_secret", "project", "redirect_uri"}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if "=" not in line:
+            print(f"ticktick: {path}: ignoring line: {line}", file=sys.stderr)
+            continue
+        key, value = line.split("=", 1)
+        key = key.strip()
+        value = value.strip()
+        if key not in allowed:
+            print(f"ticktick: {path}: unknown key '{key}'; ignoring it", file=sys.stderr)
+            continue
+        if key == "project":
+            cfg["project"] = value or DEFAULT_PROJECT
+        else:
+            cfg[key] = value
+    return cfg
+
+
+def resolve_credentials(cfg):
+    env_id = os.environ.get("TICKTICK_CLIENT_ID") or ""
+    env_secret = os.environ.get("TICKTICK_CLIENT_SECRET") or ""
+    client_id = env_id or (cfg.get("client_id") or "")
+    client_secret = env_secret or (cfg.get("client_secret") or "")
+    id_source = "env" if env_id else ("config file" if cfg.get("client_id") else None)
+    secret_source = "env" if env_secret else (
+        "config file" if cfg.get("client_secret") else None
+    )
+    if not client_id or not client_secret:
+        source = "missing"
+    elif id_source == "env" and secret_source == "env":
+        source = "env"
+    elif id_source == "config file" and secret_source == "config file":
+        source = "config file"
+    else:
+        source = "env + config file"
+    return client_id, client_secret, source
+
+
+def resolve_project(cfg):
+    return cfg.get("project") or DEFAULT_PROJECT
+
+
+def parse_redirect_uri(uri):
+    match = REDIRECT_RE.match(uri or "")
+    if not match:
+        raise TickTickError(
+            f"invalid redirect_uri {uri!r}: must be "
+            "http://127.0.0.1:<port>/<path> or http://localhost:<port>/<path>"
+        )
+    port = int(match.group(2))
+    if not 1 <= port <= 65535:
+        raise TickTickError(f"invalid redirect_uri port in {uri!r}")
+    return uri, port, "/" + match.group(3)
+
+
+def resolve_redirect_uri(cfg, override=None):
+    if override is not None:
+        return parse_redirect_uri(override)
+    uri = cfg.get("redirect_uri") or DEFAULT_REDIRECT_URI
+    return parse_redirect_uri(uri)
+
+
+def validate_base_env():
+    if "CASE_OS_TICKTICK_API_BASE" not in os.environ:
+        return
+    value = os.environ.get("CASE_OS_TICKTICK_API_BASE", "")
+    if not TEST_BASE_RE.match(value):
+        raise TickTickError(
+            "CASE_OS_TICKTICK_API_BASE must match "
+            "http://127.0.0.1[:port] or http://localhost[:port]"
+        )
+
+
+def resolve_bases():
+    if "CASE_OS_TICKTICK_API_BASE" in os.environ:
+        value = os.environ.get("CASE_OS_TICKTICK_API_BASE", "")
+        if not TEST_BASE_RE.match(value):
+            raise TickTickError(
+                "CASE_OS_TICKTICK_API_BASE must match "
+                "http://127.0.0.1[:port] or http://localhost[:port]"
+            )
+        if value not in _announced_bases:
+            print(f"ticktick: using test API base {value}", file=sys.stderr)
+            _announced_bases.add(value)
+        return value, value
+    return AUTH_BASE, API_BASE
+
+
+# --------------------------------------------------------------------------
+# Date parsing
+
+
+def local_zone():
+    tz = os.environ.get("TZ") or ""
+    if tz.startswith(":"):
+        tz = tz[1:]
+    if tz:
+        try:
+            ZoneInfo(tz)
+            return ZoneInfo(tz), tz
+        except (ZoneInfoNotFoundError, KeyError, ValueError):
+            pass
+    target = None
+    try:
+        target = os.readlink("/etc/localtime")
+    except OSError:
+        try:
+            target = os.path.realpath("/etc/localtime")
+        except OSError:
+            target = None
+    if target and "zoneinfo/" in target:
+        name = target.split("zoneinfo/", 1)[1]
+        try:
+            ZoneInfo(name)
+            return ZoneInfo(name), name
+        except (ZoneInfoNotFoundError, KeyError, ValueError):
+            pass
+    try:
+        result = subprocess.run(
+            ["timedatectl", "show", "-p", "Timezone", "--value"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            errors="replace",
+            timeout=2,
+            check=False,
+        )
+        name = (result.stdout or "").strip()
+        if result.returncode == 0 and name:
+            try:
+                ZoneInfo(name)
+                return ZoneInfo(name), name
+            except (ZoneInfoNotFoundError, KeyError, ValueError):
+                pass
+    except (OSError, subprocess.SubprocessError):
+        pass
+    print("ticktick: could not determine local timezone; using UTC", file=sys.stderr)
+    return ZoneInfo("UTC"), "UTC"
+
+
+def _strip_token(token):
+    return token.rstrip(",.;!")
+
+
+def _compact_minutes(text):
+    if not text:
+        return None
+    match = re.fullmatch(r"(?:(\d+)(?:h|hr|hrs))?(?:(\d+)(?:m|min|mins))?", text)
+    if not match:
+        return None
+    hours, mins = match.group(1), match.group(2)
+    if hours is None and mins is None:
+        return None
+    return int(hours or 0) * 60 + int(mins or 0)
+
+
+SPACED_UNITS = {
+    "m": 1, "min": 1, "mins": 1, "minute": 1, "minutes": 1,
+    "h": 60, "hr": 60, "hrs": 60, "hour": 60, "hours": 60,
+}
+
+
+def _format_day_full(d):
+    return f"{WEEKDAYS[d.weekday()]} {d.day} {MONTHS[d.month - 1]} {d.year}"
+
+
+def _format_date_short(d, now, with_year_if_different=True):
+    text = f"{WEEKDAYS[d.weekday()]} {d.day} {MONTHS[d.month - 1]}"
+    if with_year_if_different and d.year != now.year:
+        text += f" {d.year}"
+    return text
+
+
+def _next_weekday(today, target):
+    delta = (target - today.weekday()) % 7
+    if delta == 0:
+        delta = 7
+    return today + _dt.timedelta(days=delta)
+
+
+def _ambiguous_date_message(token, now):
+    parts = re.split(r"[./]", token)
+    try:
+        nums = [int(part) for part in parts]
+        if len(nums) == 2:
+            first, second = nums
+            year = now.year
+        else:
+            first, second, raw_year = nums
+            year = 2000 + raw_year if raw_year < 100 else raw_year
+        if first > 12:
+            day, month = first, second
+        elif second > 12:
+            month, day = first, second
+        else:
+            month, day = first, second
+        candidate = _dt.date(year, month, day)
+        day_word = f"{candidate.day} {MONTHS[candidate.month - 1].lower()}"
+        if candidate.year != now.year:
+            day_word += f" {candidate.year}"
+        iso = f"{candidate.year:04d}-{candidate.month:02d}-{candidate.day:02d}"
+        return f'"{token}" is ambiguous; write {day_word} or {iso}'
+    except (ValueError, IndexError):
+        return f'"{token}" is ambiguous; write a day and month or an ISO date'
+
+
+def _trim_title(text):
+    while text and text[0] in " -,:\t":
+        text = text[1:]
+    while text and text[-1] in " -,:\t":
+        text = text[:-1]
+    return text
+
+
+def _time_match_at(lower, match_tokens, i, n):
+    token = lower[i]
+    frag = match_tokens[i]
+
+    match = re.fullmatch(r"(\d+):(\d+)(am|pm)?", token)
+    if match:
+        hour_text, minute_text, ampm = match.groups()
+        hour, minute = int(hour_text), int(minute_text)
+        idxs = [i]
+        matched = [match_tokens[i]]
+        source = frag
+        if not ampm and i + 1 < n and lower[i + 1] in ("am", "pm"):
+            ampm = lower[i + 1]
+            idxs.append(i + 1)
+            matched.append(match_tokens[i + 1])
+            source = f"{frag} {match_tokens[i + 1]}"
+        if ampm:
+            if (
+                len(hour_text) > 2
+                or len(minute_text) != 2
+                or not 1 <= hour <= 12
+                or not 0 <= minute <= 59
+            ):
+                raise ParseError(f"not a time: {source}")
+            if hour == 12:
+                hour = 0
+            if ampm == "pm":
+                hour += 12
+            return {
+                "hour": hour, "minute": minute, "has_ampm": True,
+                "source": source, "tokens": idxs, "matched": matched,
+                "start": i,
+            }
+        if (
+            len(hour_text) > 2
+            or len(minute_text) != 2
+            or not 0 <= hour <= 23
+            or not 0 <= minute <= 59
+        ):
+            raise ParseError(f"not a time: {source}")
+        return {
+            "hour": hour, "minute": minute, "has_ampm": False,
+            "source": source, "tokens": idxs, "matched": matched,
+            "start": i,
+        }
+
+    match = re.fullmatch(r"(\d+)(am|pm)", token)
+    if match:
+        hour_text, ampm = match.groups()
+        hour = int(hour_text)
+        if not 1 <= hour <= 12:
+            raise ParseError(f"not a time: {frag}")
+        if hour == 12:
+            hour = 0
+        if ampm == "pm":
+            hour += 12
+        return {
+            "hour": hour, "minute": 0, "has_ampm": True,
+            "source": frag, "tokens": [i], "matched": [match_tokens[i]],
+            "start": i,
+        }
+
+    if (
+        re.fullmatch(r"\d+", token)
+        and i + 1 < n
+        and lower[i + 1] in ("am", "pm")
+    ):
+        ampm = lower[i + 1]
+        hour = int(token)
+        source = f"{match_tokens[i]} {match_tokens[i + 1]}"
+        if not 1 <= hour <= 12:
+            raise ParseError(f"not a time: {source}")
+        if hour == 12:
+            hour = 0
+        if ampm == "pm":
+            hour += 12
+        return {
+            "hour": hour, "minute": 0, "has_ampm": True,
+            "source": source,
+            "tokens": [i, i + 1],
+            "matched": [match_tokens[i], match_tokens[i + 1]],
+            "start": i,
+        }
+    return None
+
+
+def _date_from_parts(year, month, day, explicit_year, source, token_idxs, matched,
+                     start, now, today):
+    if explicit_year:
+        try:
+            candidate = _dt.date(year, month, day)
+        except ValueError:
+            raise ParseError(f"not a date: {source}") from None
+        if candidate < today:
+            raise ParseError(f"{source} is in the past")
+        return {
+            "kind": "date", "date": candidate, "source": source,
+            "tokens": token_idxs, "matched": matched, "start": start,
+        }
+    candidate = None
+    for offset in range(0, 9):
+        try:
+            trial = _dt.date(now.year + offset, month, day)
+        except ValueError:
+            continue
+        if trial >= today:
+            candidate = trial
+            break
+    if candidate is None:
+        raise ParseError(f"not a date: {source}")
+    return {
+        "kind": "date", "date": candidate, "source": source,
+        "tokens": token_idxs, "matched": matched, "start": start,
+    }
+
+
+def _date_match_at(lower, match_tokens, tokens, i, n, now, today):
+    token = lower[i]
+    frag = match_tokens[i]
+
+    iso = re.fullmatch(r"(\d{4})-(\d{2})-(\d{2})", token)
+    if iso:
+        year, month, day = (int(part) for part in iso.groups())
+        return _date_from_parts(
+            year, month, day, True, frag, [i], [tokens[i]], i, now, today
+        )
+
+    numeric = re.fullmatch(r"(\d{1,2})[./](\d{1,2})(?:[./](\d{2,4}))?", token)
+    if numeric:
+        raise ParseError(_ambiguous_date_message(frag, now))
+
+    day_match = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?", token)
+    if day_match and i + 1 < n and lower[i + 1] in MONTH_NAMES:
+        day = int(day_match.group(1))
+        month = MONTH_NAMES[lower[i + 1]]
+        idxs = [i, i + 1]
+        pieces = [match_tokens[i], match_tokens[i + 1]]
+        orig = [tokens[i], tokens[i + 1]]
+        year = None
+        if i + 2 < n and re.fullmatch(r"\d{4}", lower[i + 2]):
+            year = int(lower[i + 2])
+            idxs.append(i + 2)
+            pieces.append(match_tokens[i + 2])
+            orig.append(tokens[i + 2])
+        source = " ".join(pieces)
+        if year is None:
+            return _date_from_parts(
+                None, month, day, False, source, idxs, orig, i, now, today
+            )
+        return _date_from_parts(
+            year, month, day, True, source, idxs, orig, i, now, today
+        )
+
+    if token in MONTH_NAMES and i + 1 < n:
+        next_match = re.fullmatch(r"(\d{1,2})(?:st|nd|rd|th)?", lower[i + 1])
+        if next_match:
+            month = MONTH_NAMES[token]
+            day = int(next_match.group(1))
+            idxs = [i, i + 1]
+            pieces = [match_tokens[i], match_tokens[i + 1]]
+            orig = [tokens[i], tokens[i + 1]]
+            year = None
+            if i + 2 < n and re.fullmatch(r"\d{4}", lower[i + 2]):
+                year = int(lower[i + 2])
+                idxs.append(i + 2)
+                pieces.append(match_tokens[i + 2])
+                orig.append(tokens[i + 2])
+            source = " ".join(pieces)
+            if year is None:
+                return _date_from_parts(
+                    None, month, day, False, source, idxs, orig, i, now, today
+                )
+            return _date_from_parts(
+                year, month, day, True, source, idxs, orig, i, now, today
+            )
+    return None
+
+
+def _local_dt(day, hour, minute, zone):
+    aware = _dt.datetime(
+        day.year, day.month, day.day, hour, minute, 0, tzinfo=zone
+    )
+    roundtrip = aware.astimezone(_dt.timezone.utc).astimezone(zone)
+    if (
+        roundtrip.year, roundtrip.month, roundtrip.day,
+        roundtrip.hour, roundtrip.minute,
+    ) != (day.year, day.month, day.day, hour, minute):
+        raise ParseError(
+            f"{hour:02d}:{minute:02d} does not exist on "
+            f"{_format_day_full(day)} (clock change)"
+        )
+    return aware
+
+
+def parse(text, now):
+    tokens = str(text).split()
+    match_tokens = [_strip_token(token) for token in tokens]
+    lower = [token.lower() for token in match_tokens]
+    n = len(tokens)
+    consumed = [False] * n
+    matched_positions = []
+
+    zone = now.tzinfo or _dt.timezone.utc
+    today = now.date()
+
+    relatives = []
+    days = []
+    times = []
+
+    def record_consumed(idxs, matched):
+        for idx in idxs:
+            consumed[idx] = True
+        for idx, frag in zip(idxs, matched):
+            matched_positions.append((idx, frag))
+
+    try:
+        i = 0
+        while i < n:
+            token = lower[i]
+            if not token:
+                i += 1
+                continue
+
+            # R1: relative durations
+            relative = None
+            if token == "in" and i + 1 < n:
+                compact = _compact_minutes(lower[i + 1])
+                if compact is not None:
+                    relative = {
+                        "total": compact,
+                        "source": " ".join(match_tokens[i:i + 2]),
+                        "tokens": [i, i + 1],
+                        "matched": [tokens[i], tokens[i + 1]],
+                        "start": i,
+                    }
+                elif (
+                    re.fullmatch(r"\d+", lower[i + 1])
+                    and i + 2 < n
+                    and lower[i + 2] in SPACED_UNITS
+                ):
+                    total = int(lower[i + 1]) * SPACED_UNITS[lower[i + 2]]
+                    relative = {
+                        "total": total,
+                        "source": " ".join(match_tokens[i:i + 3]),
+                        "tokens": [i, i + 1, i + 2],
+                        "matched": [tokens[i], tokens[i + 1], tokens[i + 2]],
+                        "start": i,
+                    }
+            else:
+                compact = _compact_minutes(token)
+                if compact is not None:
+                    relative = {
+                        "total": compact,
+                        "source": match_tokens[i],
+                        "tokens": [i],
+                        "matched": [tokens[i]],
+                        "start": i,
+                    }
+            if relative is not None:
+                if not 1 <= relative["total"] <= 10080:
+                    raise ParseError(
+                        f'"{relative["source"]}" must be between 1 minute and 7 days'
+                    )
+                relatives.append(relative)
+                record_consumed(relative["tokens"], relative["matched"])
+                i = max(relative["tokens"]) + 1
+                continue
+
+            # R2: time, optionally preceded by "at"
+            if token == "at" and i + 1 < n:
+                time_info = _time_match_at(lower, match_tokens, i + 1, n)
+                if time_info is not None:
+                    time_info["tokens"] = [i] + time_info["tokens"]
+                    time_info["matched"] = [tokens[i]] + time_info["matched"]
+                    time_info["start"] = i
+                    times.append(time_info)
+                    record_consumed(time_info["tokens"], time_info["matched"])
+                    i = max(time_info["tokens"]) + 1
+                    continue
+            else:
+                time_info = _time_match_at(lower, match_tokens, i, n)
+                if time_info is not None:
+                    times.append(time_info)
+                    record_consumed(time_info["tokens"], time_info["matched"])
+                    i = max(time_info["tokens"]) + 1
+                    continue
+
+            # Day expressions, optionally preceded by "on" for weekdays/dates.
+            day_info = None
+            if token == "on" and i + 1 < n:
+                j = i + 1
+                weekday = lower[j] in WEEKDAY_NAMES
+                date_info = None
+                if not weekday:
+                    date_info = _date_match_at(
+                        lower, match_tokens, tokens, j, n, now, today
+                    )
+                if weekday:
+                    target = _next_weekday(today, WEEKDAY_NAMES[lower[j]])
+                    day_info = {
+                        "kind": "weekday", "date": target,
+                        "source": match_tokens[j], "tokens": [i, j],
+                        "matched": [tokens[i], tokens[j]], "start": i,
+                    }
+                elif date_info is not None:
+                    day_info = date_info
+                    day_info["tokens"] = [i] + day_info["tokens"]
+                    day_info["matched"] = [tokens[i]] + day_info["matched"]
+                    day_info["start"] = i
+                if day_info is not None:
+                    days.append(day_info)
+                    record_consumed(day_info["tokens"], day_info["matched"])
+                    i = max(day_info["tokens"]) + 1
+                    continue
+
+            if token == "next" and i + 1 < n:
+                nxt = lower[i + 1]
+                if nxt == "week":
+                    monday = _next_weekday(today, 0)
+                    day_info = {
+                        "kind": "next-week", "date": monday,
+                        "source": " ".join(match_tokens[i:i + 2]),
+                        "tokens": [i, i + 1],
+                        "matched": [tokens[i], tokens[i + 1]],
+                        "start": i,
+                    }
+                elif nxt in WEEKDAY_NAMES:
+                    weekday_frag = match_tokens[i + 1]
+                    source = f"{match_tokens[i]} {weekday_frag}"
+                    first = _next_weekday(today, WEEKDAY_NAMES[nxt])
+                    second = first + _dt.timedelta(days=7)
+                    raise ParseError(
+                        f'"{source}" could mean '
+                        f"{_format_date_short(first, now, False)} or "
+                        f"{_format_date_short(second, now, False)}; "
+                        f'type "{weekday_frag}" or a date'
+                    )
+            elif token in ("today", "tonight", "tomorrow"):
+                if token == "tomorrow":
+                    when = today + _dt.timedelta(days=1)
+                else:
+                    when = today
+                day_info = {
+                    "kind": token, "date": when,
+                    "source": match_tokens[i], "tokens": [i],
+                    "matched": [tokens[i]], "start": i,
+                    "tonight": token == "tonight",
+                }
+            elif token in WEEKDAY_NAMES and token != "next":
+                target = _next_weekday(today, WEEKDAY_NAMES[token])
+                day_info = {
+                    "kind": "weekday", "date": target,
+                    "source": match_tokens[i], "tokens": [i],
+                    "matched": [tokens[i]], "start": i,
+                }
+            else:
+                day_info = _date_match_at(
+                    lower, match_tokens, tokens, i, n, now, today
+                )
+
+            if day_info is not None:
+                days.append(day_info)
+                record_consumed(day_info["tokens"], day_info["matched"])
+                i = max(day_info["tokens"]) + 1
+                continue
+
+            i += 1
+
+        # Conflict checks
+        if relatives and (len(relatives) > 1 or days or times):
+            first_rel = relatives[0]
+            others = relatives[1:] + days + times
+            other = min(others, key=lambda item: item["start"])
+            raise ParseError(
+                f'"{first_rel["source"]}" and "{other["source"]}" both set the time'
+            )
+        if len(days) > 1:
+            raise ParseError(
+                f"two dates: {days[0]['source']}, {days[1]['source']}"
+            )
+        if len(times) > 1:
+            raise ParseError(
+                f"two times: {times[0]['source']}, {times[1]['source']}"
+            )
+
+        due = None
+        all_day = False
+        note = None
+
+        if relatives:
+            rel = relatives[0]
+            due = now + _dt.timedelta(minutes=rel["total"])
+            due = due.replace(second=0, microsecond=0)
+        elif days or times:
+            day = days[0] if days else None
+            time_info = times[0] if times else None
+            if day is not None and time_info is not None:
+                hour = time_info["hour"]
+                minute = time_info["minute"]
+                if (
+                    day.get("tonight")
+                    and not time_info["has_ampm"]
+                    and 1 <= hour <= 11
+                ):
+                    hour += 12
+                due = _local_dt(day["date"], hour, minute, zone)
+                if due <= now:
+                    if day["date"] == today:
+                        raise ParseError(
+                            f"today {hour:02d}:{minute:02d} has already passed"
+                        )
+                    raise ParseError(
+                        f"{_format_day_full(day['date'])} "
+                        f"{hour:02d}:{minute:02d} has already passed"
+                    )
+                all_day = False
+            elif day is not None:
+                if day.get("tonight"):
+                    due = _local_dt(day["date"], 20, 0, zone)
+                    if due <= now:
+                        raise ParseError("today 20:00 has already passed")
+                    all_day = False
+                else:
+                    due = day["date"]
+                    all_day = True
+            else:
+                hour = time_info["hour"]
+                minute = time_info["minute"]
+                due = _local_dt(today, hour, minute, zone)
+                if due <= now:
+                    due = _local_dt(today + _dt.timedelta(days=1), hour, minute, zone)
+                    note = f"{hour:02d}:{minute:02d} has passed today, so tomorrow"
+                all_day = False
+
+        remaining = [tokens[idx] for idx in range(n) if not consumed[idx]]
+        title = _trim_title(" ".join(remaining))
+        if not title:
+            raise ParseError("nothing left for the title")
+
+        matched_positions.sort(key=lambda item: item[0])
+        matched = [frag for _, frag in matched_positions]
+        return ParseResult(
+            title=title,
+            due=due,
+            all_day=all_day,
+            matched=matched,
+            note=note,
+            error=None,
+        )
+    except ParseError as exc:
+        remaining = [tokens[idx] for idx in range(n) if not consumed[idx]]
+        title = _trim_title(" ".join(remaining))
+        matched_positions.sort(key=lambda item: item[0])
+        return ParseResult(
+            title=title,
+            due=None,
+            all_day=False,
+            matched=[frag for _, frag in matched_positions],
+            note=None,
+            error=str(exc),
+        )
+
+
+# --------------------------------------------------------------------------
+# Display, payload and menu rows
+
+
+def format_when(due, all_day, now):
+    if due is None:
+        return "no date"
+    if isinstance(due, _dt.datetime):
+        day = due.date()
+        text = _format_date_short(day, now)
+        return f"{text} {due.hour:02d}:{due.minute:02d}"
+    return _format_date_short(due, now)
+
+
+def summary_text(parsed, now):
+    title = parsed["title"]
+    if parsed["due"] is None:
+        return f"{title} · no date"
+    when = format_when(parsed["due"], parsed["all_day"], now)
+    if parsed["all_day"]:
+        return f"{title} · {when} · all day, no reminder"
+    return f"{title} · {when} · reminder at time"
+
+
+def build_payload(parsed, project, zone_name=None, zone=None):
+    title = parsed["title"]
+    if parsed["due"] is None:
+        return {"title": title, "projectId": project}
+    if zone is None:
+        due_value = parsed["due"]
+        if (
+            zone_name is None
+            and isinstance(due_value, _dt.datetime)
+            and due_value.tzinfo is not None
+        ):
+            zone = due_value.tzinfo
+            zone_name = getattr(zone, "key", None) or str(zone)
+        elif zone_name is None:
+            zone, zone_name = local_zone()
+        else:
+            zone = ZoneInfo(zone_name)
+    if zone_name is None:
+        zone_name = getattr(zone, "key", None) or "UTC"
+    if parsed["all_day"]:
+        due_date = parsed["due"]
+        midnight = _dt.datetime(
+            due_date.year, due_date.month, due_date.day, 0, 0, 0, tzinfo=zone
+        )
+        stamp = midnight.strftime("%Y-%m-%dT%H:%M:%S%z")
+        return {
+            "title": title,
+            "projectId": project,
+            "startDate": stamp,
+            "dueDate": stamp,
+            "timeZone": zone_name,
+            "isAllDay": True,
+        }
+    due = parsed["due"]
+    stamp = due.strftime("%Y-%m-%dT%H:%M:%S%z")
+    return {
+        "title": title,
+        "projectId": project,
+        "startDate": stamp,
+        "dueDate": stamp,
+        "timeZone": zone_name,
+        "isAllDay": False,
+        "reminders": ["TRIGGER:PT0S"],
+    }
+
+
+def build_rows(parsed, raw_text, now):
+    raw_row = clip_title(raw_text)
+    if parsed["error"] is not None:
+        return [
+            f"Not added: {_clean_text(parsed['error'])}",
+            f'Add "{raw_row}" without date',
+        ]
+    title_row = clip_title(parsed["title"])
+    if parsed["due"] is None:
+        return [f'Add "{title_row}" · no date']
+    when = format_when(parsed["due"], parsed["all_day"], now)
+    if parsed["all_day"]:
+        first = f'Add "{title_row}" · {when} · all day, no reminder'
+    else:
+        first = f'Add "{title_row}" · {when} · reminder at time'
+    second = f'Add "{raw_row}" without date'
+    return [first, second]
+
+
+def confirmation_row(parsed, raw_text, now):
+    rows = build_rows(parsed, raw_text, now)
+    if parsed["error"] is not None:
+        return rows[0]
+    return rows[0]
+
+
+# --------------------------------------------------------------------------
+# HTTP
+
+
+class HttpResponse:
+    def __init__(self, status, body=b"", headers=None):
+        self.status = status
+        self.body = body
+        self.headers = headers or {}
+
+    def text(self):
+        try:
+            return self.body.decode("utf-8", "replace")
+        except Exception:
+            return ""
+
+    def json(self):
+        return json.loads(self.text())
+
+
+def http_request(method, url, headers=None, data=None, timeout=HTTP_TIMEOUT):
+    request_headers = {"User-Agent": "case-os-ticktick"}
+    if headers:
+        request_headers.update(headers)
+    req = urllib.request.Request(url, data=data, headers=request_headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as response:
+            body = response.read()
+            return HttpResponse(response.status, body, dict(response.headers or {}))
+    except urllib.error.HTTPError as exc:
+        try:
+            body = exc.read()
+        except Exception:
+            body = b""
+        try:
+            exc.close()
+        except Exception:
+            pass
+        return HttpResponse(exc.code, body, dict(exc.headers or {}))
+
+
+def _network_error_info(exc):
+    cause = getattr(exc, "reason", None)
+    if cause is None:
+        cause = exc
+    maybe_sent = True
+    if isinstance(cause, ConnectionRefusedError):
+        maybe_sent = False
+    elif isinstance(cause, socket.gaierror):
+        maybe_sent = False
+    elif isinstance(cause, OSError):
+        if cause.errno in (
+            errno.ECONNREFUSED, errno.ENETUNREACH, errno.EHOSTUNREACH,
+        ):
+            maybe_sent = False
+        elif isinstance(cause, (ConnectionResetError, BrokenPipeError)):
+            maybe_sent = True
+    if isinstance(exc, urllib.error.URLError) and not isinstance(
+        cause, (OSError, socket.timeout)
+    ):
+        text = str(cause)
+        if "refused" in text.lower() or "name or service" in text.lower() or \
+           "temporary failure in name resolution" in text.lower() or \
+           "no route" in text.lower():
+            maybe_sent = False
+    try:
+        detail = str(cause) or exc.__class__.__name__
+    except Exception:
+        detail = exc.__class__.__name__
+    return "offline", maybe_sent, detail
+
+
+def _post_json(url, token, payload):
+    data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    try:
+        response = http_request("POST", url, headers=headers, data=data)
+    except (
+        urllib.error.URLError, ConnectionError, socket.timeout, TimeoutError,
+        http.client.HTTPException, OSError,
+    ) as exc:
+        reason, maybe_sent, detail = _network_error_info(exc)
+        return {
+            "kind": "network", "reason": reason, "maybe_sent": maybe_sent,
+            "error": detail,
+        }
+    if response.status in (200, 201):
+        return {"kind": "ok", "status": response.status}
+    if response.status == 401:
+        return {"kind": "auth", "status": 401, "maybe_sent": False,
+                "error": "HTTP 401"}
+    if response.status == 429 or 500 <= response.status <= 599:
+        return {
+            "kind": "server", "status": response.status, "reason": "server",
+            "maybe_sent": True, "error": f"HTTP {response.status}",
+        }
+    if 400 <= response.status < 500:
+        return {
+            "kind": "refused", "status": response.status,
+            "maybe_sent": False, "error": f"HTTP {response.status}",
+        }
+    return {
+        "kind": "refused", "status": response.status, "maybe_sent": False,
+        "error": f"HTTP {response.status}",
+    }
+
+
+def _search_tasks(token, keywords, api_base):
+    data = json.dumps(
+        {"keywords": keywords, "status": [0, 2]}, ensure_ascii=False
+    ).encode("utf-8")
+    headers = {
+        "Authorization": f"Bearer {token}",
+        "Content-Type": "application/json",
+    }
+    try:
+        response = http_request(
+            "POST", f"{api_base}/open/v1/task/search", headers=headers, data=data
+        )
+    except (
+        urllib.error.URLError, ConnectionError, socket.timeout, TimeoutError,
+        http.client.HTTPException, OSError,
+    ) as exc:
+        reason, maybe_sent, detail = _network_error_info(exc)
+        return {
+            "kind": "network", "status": None, "error": detail,
+            "maybe_sent": maybe_sent,
+        }
+    if response.status == 200:
+        try:
+            body = response.json()
+        except ValueError:
+            return {"kind": "bad", "status": 200, "error": "invalid search JSON"}
+        if not isinstance(body, list):
+            return {"kind": "bad", "status": 200, "error": "invalid search result"}
+        return {"kind": "ok", "status": 200, "tasks": body}
+    if response.status == 401:
+        return {"kind": "auth", "status": 401, "error": "HTTP 401"}
+    if response.status == 429 or 500 <= response.status <= 599:
+        return {
+            "kind": "server", "status": response.status,
+            "error": f"HTTP {response.status}",
+        }
+    if 400 <= response.status < 500:
+        return {
+            "kind": "refused", "status": response.status,
+            "error": f"HTTP {response.status}",
+        }
+    return {
+        "kind": "server", "status": response.status,
+        "error": f"HTTP {response.status}",
+    }
+
+
+def _parse_due_value(value):
+    if value is None or value == "":
+        return None
+    if not isinstance(value, str):
+        return "raw:" + str(value)
+    for fmt in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%S.%f%z"):
+        try:
+            parsed = _dt.datetime.strptime(value, fmt)
+            return parsed.astimezone(_dt.timezone.utc)
+        except ValueError:
+            continue
+    return value
+
+
+def _same_due(left, right):
+    a = _parse_due_value(left)
+    b = _parse_due_value(right)
+    if a is None and b is None:
+        return True
+    if a is None or b is None:
+        return False
+    return a == b
+
+
+def _task_matches(task, wanted):
+    if not isinstance(task, dict):
+        return False
+    if task.get("title") != wanted.get("title"):
+        return False
+    return _same_due(task.get("dueDate"), wanted.get("dueDate"))
+
+
+# --------------------------------------------------------------------------
+# Queue
+
+
+@contextlib.contextmanager
+def queue_lock():
+    ensure_state_dir()
+    path = lock_path()
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        try:
+            os.chmod(path, 0o600)
+        except OSError:
+            pass
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+
+
+def _read_queue_unlocked():
+    path = queue_path()
+    entries = []
+    corrupt = []
+    try:
+        text = path.read_text(encoding="utf-8", errors="surrogateescape")
+    except FileNotFoundError:
+        return entries, corrupt
+    except OSError:
+        return entries, corrupt
+    for line in text.splitlines():
+        if not line:
+            continue
+        try:
+            data = json.loads(line)
+        except ValueError:
+            corrupt.append(line)
+            print(f"ticktick: corrupt queue line kept: {line}", file=sys.stderr)
+            continue
+        if not isinstance(data, dict):
+            corrupt.append(line)
+            print(f"ticktick: corrupt queue line kept: {line}", file=sys.stderr)
+            continue
+        entries.append(data)
+    return entries, corrupt
+
+
+def _write_queue_unlocked(entries, corrupt):
+    path = queue_path()
+    if not entries and not corrupt:
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            pass
+        except OSError:
+            pass
+        return
+    ensure_state_dir()
+    lines = []
+    for entry in entries:
+        lines.append(json.dumps(entry, ensure_ascii=False, separators=(",", ":")))
+    lines.extend(corrupt)
+    data = "\n".join(lines) + "\n"
+    atomic_write(path, data, 0o600)
+
+
+def queue_snapshot():
+    with queue_lock():
+        entries, _corrupt = _read_queue_unlocked()
+    return entries
+
+
+def _due_key(task):
+    value = task.get("dueDate")
+    return value if value not in ("", None) else None
+
+
+def enqueue_entry(entry):
+    with queue_lock():
+        entries, corrupt = _read_queue_unlocked()
+        new_task = entry.get("task") or {}
+        for existing in entries:
+            old_task = existing.get("task") or {}
+            if (
+                old_task.get("title") == new_task.get("title")
+                and _due_key(old_task) == _due_key(new_task)
+            ):
+                _write_queue_unlocked(entries, corrupt)
+                duplicate = True
+                break
+        else:
+            entries.append(entry)
+            _write_queue_unlocked(entries, corrupt)
+            duplicate = False
+    if duplicate:
+        notify("TickTick: already queued", entry.get("summary") or entry.get("text") or "")
+        return False
+    return True
+
+
+def _entry_iso_now():
+    return _dt.datetime.now().astimezone().isoformat(timespec="seconds")
+
+
+# --------------------------------------------------------------------------
+# Replay
+
+
+def _parse_entry_time(value):
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = _dt.datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.astimezone()
+    return parsed
+
+
+def replay_queue(quiet=False, auth_notified=False):
+    def info(message):
+        if not quiet:
+            print(message, file=sys.stdout)
+
+    def error(message):
+        print(f"ticktick: {message}", file=sys.stderr)
+
+    token = secret_lookup()
+    api_base = None
+    sent = 0
+    sent_summaries = []
+    auth_announced = auth_notified
+
+    with queue_lock():
+        entries, corrupt = _read_queue_unlocked()
+        if not entries:
+            _write_queue_unlocked(entries, corrupt)
+            return 0
+        if not token:
+            error(
+                f"not signed in; {len(entries)} queued task(s) kept "
+                "(case-os ticktick login)"
+            )
+            return 0
+        _auth_base, api_base = resolve_bases()
+        remaining = []
+        stopped = False
+        changed = False
+        for index, entry in enumerate(entries):
+            if stopped:
+                remaining.append(entry)
+                continue
+            task = entry.get("task")
+            if not isinstance(task, dict):
+                task = {}
+            title = task.get("title") or entry.get("text") or ""
+            maybe_sent = bool(entry.get("maybe_sent"))
+            summary = entry.get("summary") or title
+
+            search = _search_tasks(token, title, api_base)
+            drop = False
+            continue_after = False
+            if search["kind"] == "ok":
+                for server_task in search["tasks"]:
+                    if _task_matches(server_task, task):
+                        drop = True
+                        info(f"already in TickTick: {summary}")
+                        break
+            elif search["kind"] == "auth":
+                stopped = True
+                if not auth_announced:
+                    notify(
+                        "TickTick: sign in again",
+                        "Run case-os ticktick login to send the queued tasks.",
+                    )
+                    auth_announced = True
+                remaining.append(entry)
+                continue
+            elif search["kind"] in ("network", "server", "bad"):
+                if maybe_sent:
+                    error(f"kept \"{title}\": {search.get('error') or 'search failed'}")
+                    remaining.append(entry)
+                    continue_after = True
+            # refused search (other 4xx) or no match or not maybe_sent failure:
+            if drop:
+                changed = True
+                continue
+            if continue_after:
+                continue
+
+            result = _post_json(f"{api_base}/open/v1/task", token, task)
+            if result["kind"] == "ok":
+                sent += 1
+                sent_summaries.append(summary)
+                changed = True
+                info(f"added queued task: {summary}")
+            elif result["kind"] == "auth":
+                stopped = True
+                if not auth_announced:
+                    notify(
+                        "TickTick: sign in again",
+                        "Run case-os ticktick login to send the queued tasks.",
+                    )
+                    auth_announced = True
+                remaining.append(entry)
+            elif result["kind"] == "refused":
+                changed = True
+                notify(
+                    f"TickTick refused the task (HTTP {result['status']})",
+                    entry.get("text") or title,
+                    urgency="critical",
+                )
+            else:
+                # network/server/429/5xx: keep and update the entry
+                updated = dict(entry)
+                updated["attempts"] = int(entry.get("attempts") or 0) + 1
+                updated["last_error"] = result.get("error") or "send failed"
+                updated["maybe_sent"] = bool(
+                    entry.get("maybe_sent") or result.get("maybe_sent")
+                )
+                if result.get("reason") in ("offline", "server"):
+                    updated["reason"] = result["reason"]
+                remaining.append(updated)
+                changed = True
+                error(f"kept \"{title}\": {updated['last_error']}")
+
+        if changed or len(remaining) != len(entries):
+            _write_queue_unlocked(remaining, corrupt)
+        elif not remaining and not corrupt:
+            _write_queue_unlocked([], [])
+
+    if sent:
+        notify(
+            f"TickTick: {sent} queued task(s) added",
+            "\n".join(sent_summaries),
+        )
+    return 0
+
+
+# --------------------------------------------------------------------------
+# Add
+
+
+def _enqueue_failure(raw_text, title, summary, task, reason, maybe_sent, last_error):
+    entry = {
+        "v": 1,
+        "id": uuid.uuid4().hex,
+        "queued_at": _entry_iso_now(),
+        "text": raw_text,
+        "summary": summary,
+        "task": task,
+        "reason": reason,
+        "maybe_sent": bool(maybe_sent),
+        "attempts": 0,
+        "last_error": last_error,
+    }
+    return enqueue_entry(entry)
+
+
+def add_task(raw_text, parsed, cfg, dry_run=False, yes=False, no_date=False,
+             from_gui=False):
+    now = _dt.datetime.now().astimezone()
+    zone, zone_name = local_zone()
+    now = _dt.datetime.now(zone)
+    project = resolve_project(cfg)
+    if parsed is not None:
+        payload = build_payload(parsed, project, zone_name=zone_name, zone=zone)
+        summary = summary_text(parsed, now)
+        row = confirmation_row(parsed, raw_text, now)
+        title = parsed["title"]
+    else:
+        payload = {"title": raw_text, "projectId": project}
+        summary = f"{raw_text} · no date"
+        parsed_no = ParseResult(
+            title=raw_text, due=None, all_day=False, matched=[],
+            note=None, error=None,
+        )
+        row = confirmation_row(parsed_no, raw_text, now)
+        title = raw_text
+
+    if not from_gui:
+        print(row)
+        if dry_run:
+            print(json.dumps(payload, ensure_ascii=False))
+            return 0
+        if not yes and not os.isatty(0):
+            print(
+                "ticktick: stdin is not a terminal; pass --yes to add without asking",
+                file=sys.stderr,
+            )
+            return 2
+        if not yes:
+            try:
+                answer = input("Add? [y/N] ")
+            except EOFError:
+                answer = ""
+            if answer.strip().lower() not in ("y", "yes"):
+                return 0
+
+    token = secret_lookup()
+    if not token:
+        if not _enqueue_failure(
+            raw_text, title, summary, payload, "signed-out", False, "not signed in"
+        ):
+            replay_queue(quiet=True)
+            return 3
+        notify(
+            "TickTick: not signed in",
+            f'Kept "{title}"; it is added after case-os ticktick login',
+        )
+        replay_queue(quiet=True)
+        return 3
+
+    _auth_base, api_base = resolve_bases()
+    result = _post_json(f"{api_base}/open/v1/task", token, payload)
+    if result["kind"] == "ok":
+        notify("Added to TickTick", summary)
+        replay_queue(quiet=True)
+        return 0
+    if result["kind"] == "auth":
+        added = _enqueue_failure(
+            raw_text, title, summary, payload, "auth", False, "HTTP 401"
+        )
+        if added:
+            notify(
+                "TickTick: sign in again",
+                f'Kept "{title}"; it is added after case-os ticktick login',
+            )
+        replay_queue(quiet=True, auth_notified=True)
+        return 3
+    if result["kind"] == "refused":
+        notify(
+            f"TickTick refused the task (HTTP {result['status']})",
+            raw_text,
+            urgency="critical",
+        )
+        replay_queue(quiet=True)
+        return 1
+    reason = result.get("reason") or "offline"
+    maybe_sent = bool(result.get("maybe_sent"))
+    last_error = result.get("error") or "send failed"
+    added = _enqueue_failure(
+        raw_text, title, summary, payload, reason, maybe_sent, last_error
+    )
+    if added:
+        notify(
+            "TickTick: queued",
+            f"{summary} — retrying every {RETRY_MINUTES} minutes and on the next add",
+        )
+    replay_queue(quiet=True)
+    return 3
+
+
+# --------------------------------------------------------------------------
+# Menu
+
+
+def _menu_fuzzel_argv(prompt, index, width, lines):
+    argv = ["fuzzel", "--dmenu", f"--prompt={prompt} > "]
+    if index:
+        argv.append("--index")
+    if width is not None:
+        argv.append(f"--width={width}")
+    if lines is not None:
+        argv.append(f"--lines={lines}")
+    return argv
+
+
+def _menu_argv(menu, prompt, index, width, lines):
+    argv = [menu]
+    if index:
+        argv.append("--index")
+    if width is not None:
+        argv += ["--width", str(width)]
+    if lines is not None:
+        argv += ["--lines", str(lines)]
+    argv.append(prompt)
+    return argv
+
+
+def _run_menu_process(argv, input_text):
+    kwargs = {
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.PIPE,
+        "text": True,
+        "errors": "replace",
+        "timeout": MENU_TIMEOUT,
+        "check": False,
+    }
+    if input_text is None:
+        kwargs["stdin"] = subprocess.DEVNULL
+    else:
+        kwargs["input"] = input_text
+    try:
+        return subprocess.run(argv, **kwargs)
+    except FileNotFoundError:
+        raise
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def run_menu(prompt, index=False, width=None, lines=None, input_text=None):
+    menu = os.environ.get("CASE_OS_MENU") or DEFAULT_MENU
+    argv = _menu_argv(menu, prompt, index, width, lines)
+    try:
+        result = _run_menu_process(argv, input_text)
+    except FileNotFoundError:
+        fuzzel_argv = _menu_fuzzel_argv(prompt, index, width, lines)
+        try:
+            result = _run_menu_process(fuzzel_argv, input_text)
+        except FileNotFoundError:
+            return None
+    if result is None:
+        return None
+    if result.returncode == 1:
+        return None
+    if result.returncode != 0:
+        return None
+    return result.stdout or ""
+
+
+def _pick_row(rows):
+    width = max(40, min(100, max(len(row) for row in rows)))
+    output = run_menu(
+        "TickTick",
+        index=True,
+        width=width,
+        lines=len(rows),
+        input_text="\n".join(rows) + "\n",
+    )
+    if output is None:
+        return None
+    first = output.strip().splitlines()
+    if not first:
+        return None
+    try:
+        index = int(first[0].strip())
+    except ValueError:
+        return None
+    if not 0 <= index < len(rows):
+        return None
+    return index
+
+
+def gui_add(cfg):
+    raw = run_menu("Add to TickTick", width=60, lines=0, input_text=None)
+    if raw is None:
+        return 0
+    raw = raw.strip()
+    if not raw:
+        return 0
+    zone, _zone_name = local_zone()
+    now = _dt.datetime.now(zone)
+    parsed = parse(raw, now)
+    rows = build_rows(parsed, raw, now)
+    index = _pick_row(rows)
+    if index is None:
+        return 0
+    if parsed["error"] is not None:
+        if index == 0:
+            return 0
+        return add_task(
+            raw, None, cfg, no_date=True, yes=True, from_gui=True
+        )
+    if parsed["due"] is not None and index == 1:
+        return add_task(raw, None, cfg, no_date=True, yes=True, from_gui=True)
+    if parsed["due"] is None:
+        return add_task(raw, parsed, cfg, yes=True, from_gui=True)
+    return add_task(raw, parsed, cfg, yes=True, from_gui=True)
+
+
+# --------------------------------------------------------------------------
+# OAuth / token login, logout, status
+
+
+class _CallbackServer(http.server.HTTPServer):
+    allow_reuse_address = True
+
+    def __init__(self, address, handler, expected_path, expected_state):
+        self.expected_path = expected_path
+        self.expected_state = expected_state
+        self.result = None
+        self.done_event = threading.Event()
+        self.stopped = False
+        super().__init__(address, handler)
+
+
+def _callback_handler(server):
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, fmt, *args):
+            return
+
+        def _reply(self, status, title, message=""):
+            body = (
+                "<!doctype html><html><head><meta charset='utf-8'>"
+                f"<title>{html.escape(title)}</title></head><body>"
+                f"<p>{html.escape(message or title)}</p></body></html>"
+            ).encode("utf-8")
+            self.send_response(status)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            try:
+                self.wfile.write(body)
+            except OSError:
+                pass
+
+        def do_GET(self):
+            parsed = urllib.parse.urlsplit(self.path)
+            if parsed.path != server.expected_path:
+                self._reply(404, "Not found", "Not found")
+                return
+            query = urllib.parse.parse_qs(parsed.query, keep_blank_values=True)
+            error = query.get("error", [None])[0]
+            if error is not None:
+                self._reply(400, "Sign-in failed", f"TickTick sign-in failed: {error}")
+                server.result = ("error", error)
+                server.done_event.set()
+                return
+            state = query.get("state", [None])[0]
+            if state is None or not hmac.compare_digest(
+                state, server.expected_state
+            ):
+                self._reply(400, "Sign-in failed", "Sign-in state mismatch.")
+                server.result = ("state", None)
+                server.done_event.set()
+                return
+            code = query.get("code", [None])[0]
+            if not code:
+                self._reply(400, "Sign-in failed", "No code was returned.")
+                server.result = ("error", "missing code")
+                server.done_event.set()
+                return
+            self._reply(200, "Signed in to TickTick",
+                        "Signed in to TickTick. You can close this tab.")
+            server.result = ("code", code)
+            server.done_event.set()
+
+    return Handler
+
+
+def open_browser(url):
+    try:
+        subprocess.Popen(
+            ["xdg-open", url],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            close_fds=True,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
+
+
+def _serve_callback(server):
+    while not server.done_event.is_set():
+        if server.stopped:
+            break
+        try:
+            server.handle_request()
+        except OSError:
+            if server.stopped:
+                break
+
+
+def oauth_login(redirect_uri=None):
+    cfg = load_config()
+    validate_base_env()
+    auth_base, _api_base = resolve_bases()
+    client_id, client_secret, _source = resolve_credentials(cfg)
+    if not client_id or not client_secret:
+        raise TickTickError(
+            "missing TickTick client credentials: set TICKTICK_CLIENT_ID and "
+            "TICKTICK_CLIENT_SECRET (for example with `with-secrets case-os ticktick login`) "
+            f"or put client_id and client_secret in {config_path()} at mode 0600"
+        )
+    uri, port, path = resolve_redirect_uri(cfg, redirect_uri)
+
+    handler = None
+    try:
+        server = _CallbackServer(("127.0.0.1", port), None, path, "")
+    except OSError as exc:
+        raise TickTickError(
+            f"cannot listen on 127.0.0.1:{port}: {exc.strerror or exc}"
+        ) from exc
+    state = secrets.token_urlsafe(24)
+    server.expected_state = state
+    server.RequestHandlerClass = _callback_handler(server)
+    server.timeout = 0.2
+
+    serve_thread = threading.Thread(
+        target=_serve_callback, args=(server,), daemon=True
+    )
+    serve_thread.start()
+
+    params = [
+        ("scope", SCOPES),
+        ("client_id", client_id),
+        ("state", state),
+        ("redirect_uri", uri),
+        ("response_type", "code"),
+    ]
+    authorize_url = (
+        f"{auth_base}/oauth/authorize?"
+        + urllib.parse.urlencode(params, quote_via=urllib.parse.quote)
+    )
+    open_browser(authorize_url)
+    print(f"If no browser opened, open: {authorize_url}", file=sys.stderr)
+
+    deadline = time.monotonic() + LOGIN_TIMEOUT
+    try:
+        while not server.done_event.is_set():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TickTickError("timed out waiting for the TickTick sign-in")
+            server.done_event.wait(min(0.2, remaining))
+    finally:
+        server.stopped = True
+        server.server_close()
+        serve_thread.join(timeout=2)
+
+    kind, value = server.result or ("error", "no response")
+    if kind == "state":
+        raise TickTickError("TickTick sign-in state mismatch")
+    if kind != "code":
+        raise TickTickError(f"TickTick sign-in failed: {value}")
+
+    code = value
+    basic = base64.b64encode(
+        f"{client_id}:{client_secret}".encode("utf-8")
+    ).decode("ascii")
+    body = urllib.parse.urlencode({
+        "code": code,
+        "grant_type": "authorization_code",
+        "scope": SCOPES,
+        "redirect_uri": uri,
+    }).encode("utf-8")
+    try:
+        response = http_request(
+            "POST",
+            f"{auth_base}/oauth/token",
+            headers={
+                "Authorization": f"Basic {basic}",
+                "Content-Type": "application/x-www-form-urlencoded",
+            },
+            data=body,
+        )
+    except (
+        urllib.error.URLError, ConnectionError, socket.timeout, TimeoutError,
+        http.client.HTTPException, OSError,
+    ) as exc:
+        _reason, _maybe, detail = _network_error_info(exc)
+        raise TickTickError(f"token request failed: {detail}") from None
+    if response.status != 200:
+        raise TickTickError(f"token request failed (HTTP {response.status})")
+    try:
+        payload = response.json()
+    except ValueError:
+        raise TickTickError("token response was not JSON") from None
+    if not isinstance(payload, dict):
+        raise TickTickError("token response was not an object")
+    token = payload.get("access_token")
+    if not isinstance(token, str) or not token:
+        raise TickTickError("token response had no access_token")
+    expires_in = payload.get("expires_in")
+    scope = payload.get("scope") if isinstance(payload.get("scope"), str) else SCOPES
+    secret_store(token)
+    write_metadata("oauth", expires_in=expires_in, scope=scope)
+    notify("Signed in to TickTick", "")
+    print("Signed in to TickTick")
+    replay_queue(quiet=True)
+    return 0
+
+
+def token_login():
+    validate_base_env()
+    _auth_base, api_base = resolve_bases()
+    if "TICKTICK_TOKEN" in os.environ:
+        token = os.environ.get("TICKTICK_TOKEN") or ""
+    else:
+        token = ""
+    if not token:
+        if os.isatty(0):
+            try:
+                token = getpass.getpass("TickTick API token: ")
+            except (EOFError, OSError):
+                token = ""
+        else:
+            try:
+                token = sys.stdin.readline().strip()
+            except OSError:
+                token = ""
+    token = (token or "").strip()
+    if not token:
+        raise TickTickError("no TickTick API token given")
+    try:
+        response = http_request(
+            "GET",
+            f"{api_base}/open/v1/project",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    except (
+        urllib.error.URLError, ConnectionError, socket.timeout, TimeoutError,
+        http.client.HTTPException, OSError,
+    ) as exc:
+        _reason, _maybe, detail = _network_error_info(exc)
+        raise TickTickError(f"could not verify the token: {detail}") from None
+    if response.status == 401:
+        raise TickTickError("TickTick refused the token (HTTP 401)")
+    if response.status != 200:
+        raise TickTickError(
+            f"could not verify the token (HTTP {response.status})"
+        )
+    secret_store(token)
+    write_metadata("personal", expires_in=None, scope=SCOPES)
+    notify("Signed in to TickTick", "")
+    print("Signed in to TickTick")
+    replay_queue(quiet=True)
+    return 0
+
+
+def logout():
+    secret_clear()
+    try:
+        metadata_path().unlink()
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        log(f"could not remove metadata: {exc}")
+    print("Signed out on this machine.")
+    print(
+        "To revoke the grant itself, remove the app in TickTick's own "
+        "account settings."
+    )
+    return 0
+
+
+def _format_age(seconds):
+    if seconds < 0:
+        seconds = 0
+    if seconds < 60:
+        return f"{seconds}s"
+    if seconds < 3600:
+        return f"{seconds // 60}m"
+    if seconds < 86400:
+        return f"{seconds // 3600}h{(seconds % 3600) // 60}m"
+    return f"{seconds // 86400}d{(seconds % 86400) // 3600}h"
+
+
+def _queue_stats():
+    entries = queue_snapshot()
+    now = _dt.datetime.now().astimezone()
+    oldest = None
+    for entry in entries:
+        queued = _parse_entry_time(entry.get("queued_at"))
+        if queued is not None and (oldest is None or queued < oldest):
+            oldest = queued
+    age_seconds = None
+    if oldest is not None:
+        age_seconds = int((now - oldest).total_seconds())
+        if age_seconds < 0:
+            age_seconds = 0
+    return len(entries), age_seconds
+
+
+def status(doctor=False):
+    cfg = load_config()
+    state = secret_state()
+    uri, _port, _path = resolve_redirect_uri(cfg)
+    project = resolve_project(cfg)
+    _cid, _secret, source = resolve_credentials(cfg)
+    meta = read_metadata()
+    count, age_seconds = _queue_stats()
+
+    if doctor:
+        if state == "signed-in":
+            print("OK\tTickTick: signed in")
+        elif state == "signed-out":
+            print("INFO\tTickTick: not signed in (case-os ticktick login)")
+        else:
+            print("INFO\tTickTick: sign-in state unknown (Secret Service unavailable)")
+        if count == 0:
+            print("OK\tTickTick: queue empty")
+        else:
+            age = _format_age(age_seconds or 0)
+            base = f"TickTick: {count} task(s) queued, oldest {age}"
+            if age_seconds is not None and age_seconds >= 3600:
+                print(f"WARN\t{base} (case-os ticktick retry)")
+            else:
+                print(f"INFO\t{base}")
+        return 0
+
+    if state == "signed-in":
+        signed_text = "yes"
+    elif state == "signed-out":
+        signed_text = "no"
+    else:
+        signed_text = "unknown: Secret Service unavailable"
+    kind = meta.get("kind") if isinstance(meta.get("kind"), str) else "unknown"
+    print(f"signed in: {signed_text}")
+    print(f"kind: {kind}")
+    if isinstance(meta.get("signed_in_at"), str):
+        print(f"signed in at: {meta['signed_in_at']}")
+    if isinstance(meta.get("expires_at"), str):
+        print(f"expires at: {meta['expires_at']}")
+    print(f"redirect URI: {uri}")
+    print(f"credentials: {source}")
+    print(f"project: {project}")
+    if count == 0:
+        print("queue: 0 task(s)")
+    else:
+        age = _format_age(age_seconds or 0)
+        print(f"queue: {count} task(s), oldest {age}")
+    return 0
+
+
+# --------------------------------------------------------------------------
+# CLI
+
+
+USAGE = """usage: ticktick add [--yes] [--dry-run] [--no-date] [TEXT...]
+       ticktick login [--token]
+       ticktick logout
+       ticktick status [--doctor]
+       ticktick retry [--quiet]"""
+
+
+def cmd_add(args):
+    yes = False
+    dry_run = False
+    no_date = False
+    text_parts = []
+    literal = False
+    for arg in args:
+        if literal:
+            text_parts.append(arg)
+        elif arg == "--":
+            literal = True
+        elif arg == "--yes":
+            yes = True
+        elif arg == "--dry-run":
+            dry_run = True
+        elif arg == "--no-date":
+            no_date = True
+        elif arg.startswith("-") and not text_parts:
+            raise TickTickError(f"unknown option: {arg}")
+        else:
+            text_parts.append(arg)
+    cfg = load_config()
+    if not text_parts:
+        return gui_add(cfg)
+    raw = " ".join(text_parts)
+    zone, _zone_name = local_zone()
+    now = _dt.datetime.now(zone)
+    if no_date:
+        return add_task(raw, None, cfg, dry_run=dry_run, yes=yes, no_date=True)
+    parsed = parse(raw, now)
+    if parsed["error"] is not None:
+        log(parsed["error"])
+        return 1
+    return add_task(raw, parsed, cfg, dry_run=dry_run, yes=yes, no_date=False)
+
+
+def login(redirect_uri=None, token=False):
+    if token:
+        return token_login()
+    return oauth_login(redirect_uri=redirect_uri)
+
+
+def retry(quiet=False):
+    return replay_queue(quiet=quiet)
+
+
+def cmd_login(args):
+    if args == []:
+        return oauth_login()
+    if args == ["--token"]:
+        return token_login()
+    raise TickTickError("usage: ticktick login [--token]")
+
+
+def cmd_logout(args):
+    if args:
+        raise TickTickError("usage: ticktick logout")
+    return logout()
+
+
+def cmd_status(args):
+    if args == []:
+        return status(False)
+    if args == ["--doctor"]:
+        return status(True)
+    raise TickTickError("usage: ticktick status [--doctor]")
+
+
+def cmd_retry(args):
+    quiet = False
+    for arg in args:
+        if arg == "--quiet":
+            quiet = True
+        else:
+            raise TickTickError("usage: ticktick retry [--quiet]")
+    return replay_queue(quiet=quiet)
+
+
+COMMANDS = ("add", "login", "logout", "status", "retry")
+
+
+def main(argv):
+    if not argv:
+        print(USAGE, file=sys.stderr)
+        return 2
+    if argv[0] in COMMANDS or argv[0] in ("-h", "--help", "help"):
+        args = list(argv)
+    else:
+        args = list(argv[1:])
+    command = args[0] if args else ""
+    if command in ("-h", "--help", "help"):
+        print(USAGE)
+        return 0
+    try:
+        validate_base_env()
+        if command == "add":
+            return cmd_add(args[1:])
+        if command == "login":
+            return cmd_login(args[1:])
+        if command == "logout":
+            return cmd_logout(args[1:])
+        if command == "status":
+            return cmd_status(args[1:])
+        if command == "retry":
+            return cmd_retry(args[1:])
+        print(f"ticktick: unknown command: {command}", file=sys.stderr)
+        print(USAGE, file=sys.stderr)
+        return 2
+    except TickTickError as exc:
+        log(str(exc))
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

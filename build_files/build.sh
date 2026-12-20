@@ -715,11 +715,28 @@ rm -rf "$T"
 # Links and web apps: the chooser desktop entry must validate, the new Python must parse, and
 # the synthetic tests must pass without leaving __pycache__ in /usr/libexec/case-os.
 desktop-file-validate /usr/share/applications/case-os-links.desktop
+desktop-file-validate /usr/share/applications/case-os-ticktick.desktop
 for f in /usr/libexec/case-os/zenlib.py /usr/libexec/case-os/open-url /usr/libexec/case-os/webapp; do
     python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$f"
 done
+chmod 0755 /usr/libexec/case-os/ticktick
+python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' /usr/libexec/case-os/ticktick
+for f in /usr/lib/systemd/user/case-os-ticktick-retry.service /usr/lib/systemd/user/case-os-ticktick-retry.timer; do
+    [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
+done
+systemctl --global enable case-os-ticktick-retry.timer
+state=$(systemctl --global is-enabled case-os-ticktick-retry.timer 2>/dev/null || true)
+[[ $state == enabled ]] || { echo "case-os-ticktick-retry.timer is not enabled globally: $state" >&2; exit 1; }
+find /usr/share/icons/Adwaita -name 'alarm-symbolic.svg' | grep -q . ||
+    { echo "missing: Adwaita alarm-symbolic.svg" >&2; exit 1; }
 [[ -f /ctx/test-zenlinks.py ]] || { echo "missing: /ctx/test-zenlinks.py" >&2; exit 1; }
 python3 -B /ctx/test-zenlinks.py /usr/libexec/case-os
+[[ -f /ctx/test-ticktick.py && -f /ctx/ticktick-mock.py ]] ||
+    { echo "missing: /ctx/test-ticktick.py or /ctx/ticktick-mock.py" >&2; exit 1; }
+for z in America/New_York Europe/Berlin; do
+    [[ -e /usr/share/zoneinfo/$z ]] || { echo "missing tzdata zone $z (test-ticktick.py needs it)" >&2; exit 1; }
+done
+python3 -B /ctx/test-ticktick.py /usr/libexec/case-os
 if find /usr/libexec/case-os -name __pycache__ | grep -q .; then echo "__pycache__ left in /usr/libexec/case-os" >&2; exit 1; fi
 
 ### Theme defaults: compile the dconf system database, register the fonts.
