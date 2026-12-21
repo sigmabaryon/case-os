@@ -466,52 +466,52 @@ group = "Screenshots"
 [[modes.resize]]
 mods = "NONE"
 key = "h"
-action = "smartresizewin,-40,+0"
+action = "resizewin,-40,+0"
 desc = "Resize narrower"
 
 [[modes.resize]]
 mods = "NONE"
 key = "l"
-action = "smartresizewin,+40,+0"
+action = "resizewin,+40,+0"
 desc = "Resize wider"
 
 [[modes.resize]]
 mods = "NONE"
 key = "k"
-action = "smartresizewin,+0,-40"
+action = "resizewin,+0,-40"
 desc = "Resize shorter"
 
 [[modes.resize]]
 mods = "NONE"
 key = "j"
-action = "smartresizewin,+0,+40"
+action = "resizewin,+0,+40"
 desc = "Resize taller"
 
 [[modes.resize]]
 mods = "NONE"
 key = "Left"
-action = "smartresizewin,-40,+0"
+action = "resizewin,-40,+0"
 desc = "Resize narrower"
 hide_cheatsheet = true
 
 [[modes.resize]]
 mods = "NONE"
 key = "Right"
-action = "smartresizewin,+40,+0"
+action = "resizewin,+40,+0"
 desc = "Resize wider"
 hide_cheatsheet = true
 
 [[modes.resize]]
 mods = "NONE"
 key = "Up"
-action = "smartresizewin,+0,-40"
+action = "resizewin,+0,-40"
 desc = "Resize shorter"
 hide_cheatsheet = true
 
 [[modes.resize]]
 mods = "NONE"
 key = "Down"
-action = "smartresizewin,+0,+40"
+action = "resizewin,+0,+40"
 desc = "Resize taller"
 hide_cheatsheet = true
 
