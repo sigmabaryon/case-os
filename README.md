@@ -437,9 +437,13 @@ picker of web apps that have a launcher, autostarted ones first, each row `<name
 that is not running starts visibly, visible clients are minimized, and a hidden one is focused.
 `case-os webapp start [--hidden] <name-or-id>` starts a web app or focuses an existing window;
 with `--hidden` an existing client is left alone, otherwise it launches the app and hides it as
-soon as its window appears. `start --hidden` keeps the window hidden for 20 s after it first
-appears (re-hiding it if Zen maps or activates it again, which happened at login in the test VM),
-so showing it in those first seconds from the picker can be undone once.
+soon as its window appears. Hidden starts take an exclusive lock on
+`$XDG_RUNTIME_DIR/case-os-webapp-start.lock` until the window is minimized, so simultaneous
+autostart entries do not launch Zen cold twice; each waits up to 120 s for its turn, then logs one
+line and carries on without the lock. `start --hidden` keeps the
+window hidden for 20 s after it first appears (re-hiding it if Zen maps or activates it again,
+which happened at login in the test VM), so showing it in those first seconds from the picker can
+be undone once.
 
 Hiding is MangoWC's own minimize through `/usr/libexec/case-os/mango-ipc`: `mango-ipc dispatch
 minimized,client,<id>` puts the client in the scratchpad pool (hidden), and `mango-ipc dispatch
@@ -772,10 +776,11 @@ mise's `PATH`.
 so `jq` blanks it at zero. Under do-not-disturb the bell is crossed out and yellow.
 
 The centre has a "Notifications" title with a "Clear all" button, a Do Not Disturb switch, a
-Summarize button that closes it and runs `case-os notify-summary`, media controls, inhibitors and
-compact palette cards with the app icon, semibold summary, muted body and time, a 1-px border and
-12-px rounding. Popups use the same cards, critical notifications get an error-coloured left stripe
-and summary, and an empty list shows a centred, dim "No notifications".
+Summarize button that runs `case-os notify-summary --from-panel` in its own systemd user scope,
+media controls, inhibitors and compact palette cards with the app icon, semibold summary, muted
+body and time, a 1-px border and 12-px rounding. Popups use the same cards, critical notifications
+get an error-coloured left stripe and summary, and an empty list shows a centred, dim "No
+notifications".
 
 ### Notification summary
 
@@ -817,8 +822,11 @@ added for the most important apps in the captured records (critical urgency firs
 recent) when they resolve to a running window (`mango-ipc get all-clients`, focused with
 `dispatch focusid,client,<id>`) or an installed desktop entry (`gtk-launch`). The process stays to
 handle clicks until its notification is closed or the server goes away; a new run closes the
-previous summary first, so there is at most one listener. The Summarize button backgrounds it so
-the centre is not blocked.
+previous summary first, so there is at most one listener. The Summarize button runs `notify-summary
+--from-panel` in its own `systemd-run --user --scope` so swaync crashing cannot kill the summary;
+it selects the open entries first, then closes the centre with `swaync-client -cp`, then posts its
+progress. If the notification daemon restarts meanwhile, the summary is posted to the new one as a
+new notification.
 
 `${XDG_CONFIG_HOME:-~/.config}/case-os/summarize.toml` can override `model` (default
 `opencode-go/deepseek-v4.1-flash`), `timeout` (60 seconds) and `command` (an argv run instead of
