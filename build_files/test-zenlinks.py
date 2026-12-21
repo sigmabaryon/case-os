@@ -7,6 +7,7 @@ The default LIBEXEC_DIR is system_files/usr/libexec/case-os relative to the
 repository. Synthetic fixtures only; standard library only.
 """
 
+import fcntl
 import importlib.util
 import json
 import os
@@ -1556,6 +1557,184 @@ if "-taskbar-tab" in args:
         elapsed = time.monotonic() - started
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertLess(elapsed, 5.0)
+
+    def test_hidden_starts_serialize_with_start_lock(self):
+        self.write_tabs([(UUID_A, "First App"), (UUID_B, "Second App")])
+        self.write_launcher(UUID_A, "First App")
+        self.write_launcher(UUID_B, "Second App")
+        runtime = self.root / "runtime"
+        runtime.mkdir(mode=0o700)
+        events = self.root / "events.jsonl"
+        clients = self.root / "clients.json"
+        write_text(clients, "[]")
+        flatpak = self.write_stub("flatpak", f"""
+import json, os, pathlib, sys, time
+events = pathlib.Path({str(events)!r})
+clients = pathlib.Path({str(clients)!r})
+args = sys.argv[1:]
+ident = args[args.index("-taskbar-tab") + 1] if "-taskbar-tab" in args else ""
+with events.open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps({{"event": "launch", "app": ident, "t": time.monotonic()}}) + "\\n")
+time.sleep(0.3)
+data = json.loads(clients.read_text(encoding="utf-8")) if clients.exists() else []
+data.append({{
+    "id": "90" + ident[-1],
+    "appid": "app.zen_browser.zen.webapp-" + ident,
+    "is_visible": True,
+}})
+tmp = clients.with_name(clients.name + "." + str(os.getpid()))
+tmp.write_text(json.dumps(data), encoding="utf-8")
+os.replace(tmp, clients)
+""")
+        ipc = self.write_stub("mango-ipc", f"""
+import json, os, pathlib, sys, time
+events = pathlib.Path({str(events)!r})
+clients = pathlib.Path({str(clients)!r})
+args = sys.argv[1:]
+if args[:2] == ["get", "all-clients"]:
+    data = json.loads(clients.read_text(encoding="utf-8")) if clients.exists() else []
+    sys.stdout.write(json.dumps({{"clients": data}}))
+elif args[:1] == ["dispatch"]:
+    parts = args[1].split(",") if len(args) > 1 else []
+    if parts and parts[0] in ("minimized", "focusid") and len(parts) >= 3:
+        data = json.loads(clients.read_text(encoding="utf-8")) if clients.exists() else []
+        for client in data:
+            if str(client.get("id")) == parts[2]:
+                client["is_visible"] = parts[0] == "focusid"
+                if parts[0] == "minimized":
+                    ident = client.get("appid", "").split("webapp-", 1)[-1]
+                    with events.open("a", encoding="utf-8") as fh:
+                        fh.write(json.dumps({{
+                            "event": "minimized", "app": ident, "t": time.monotonic()
+                        }}) + "\\n")
+        tmp = clients.with_name(clients.name + "." + str(os.getpid()))
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        os.replace(tmp, clients)
+    sys.stdout.write(json.dumps({{"success": True}}))
+sys.exit(0)
+""")
+        env = {
+            "HOME": str(self.home),
+            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "CASE_OS_ZEN_RUNNING": "0",
+            "CASE_OS_FLATPAK": str(flatpak),
+            "CASE_OS_MANGO_IPC": str(ipc),
+            "XDG_RUNTIME_DIR": str(runtime),
+            "CASE_OS_WEBAPP_WAIT": "5",
+            "CASE_OS_WEBAPP_SETTLE": "0",
+        }
+        procs = [
+            subprocess.Popen(
+                [sys.executable, str(WEBAPP), "start", "--hidden", name],
+                env=env,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            for name in ("First App", "Second App")
+        ]
+        outputs = [proc.communicate(timeout=8) for proc in procs]
+        for proc, (_, stderr) in zip(procs, outputs):
+            self.assertEqual(proc.returncode, 0, stderr)
+        log = self.log_lines(events)
+        launches = {e["app"]: e["t"] for e in log if e["event"] == "launch"}
+        minimized = {e["app"]: e["t"] for e in log if e["event"] == "minimized"}
+        self.assertEqual(set(launches), {UUID_A, UUID_B})
+        self.assertEqual(set(minimized), {UUID_A, UUID_B})
+        self.assertTrue(
+            minimized[UUID_A] <= launches[UUID_B]
+            or minimized[UUID_B] <= launches[UUID_A],
+            log,
+        )
+        lock_path = runtime / "case-os-webapp-start.lock"
+        self.assertEqual(stat.S_IMODE(lock_path.stat().st_mode), 0o600)
+
+    def test_start_hidden_releases_lock_before_settle(self):
+        self.write_tabs([(UUID_A, "Shopping App")])
+        self.write_launcher(UUID_A, "Shopping App")
+        runtime = self.root / "runtime"
+        runtime.mkdir(mode=0o700)
+        extra = self.setup_webapp_tools([])
+        extra.update({
+            "XDG_RUNTIME_DIR": str(runtime),
+            "CASE_OS_WEBAPP_WAIT": "5",
+            "CASE_OS_WEBAPP_SETTLE": "1.0",
+        })
+        env = {"HOME": str(self.home), "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+        env.setdefault("CASE_OS_ZEN_RUNNING", "0")
+        env.update(extra)
+        proc = subprocess.Popen(
+            [sys.executable, str(WEBAPP), "start", "--hidden", "Shopping App"],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        deadline = time.time() + 4
+        while time.time() < deadline:
+            if any(
+                line == ["dispatch", "minimized,client,9001"]
+                for line in self.log_lines(self.ipc_log)
+            ):
+                break
+            time.sleep(0.02)
+        else:
+            proc.kill()
+            self.fail("hidden start never minimized the window")
+        self.assertIsNone(proc.poll())
+        lock_path = runtime / "case-os-webapp-start.lock"
+        self.assertTrue(lock_path.exists())
+        self.assertEqual(stat.S_IMODE(lock_path.stat().st_mode), 0o600)
+        fd = os.open(lock_path, os.O_RDWR)
+        try:
+            free_deadline = time.monotonic() + 0.4
+            acquired = False
+            while time.monotonic() < free_deadline:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    acquired = True
+                    break
+                except BlockingIOError:
+                    time.sleep(0.01)
+            self.assertTrue(acquired, "start lock was still held in the settle loop")
+            self.assertIsNone(proc.poll())
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
+        proc.communicate(timeout=4)
+        self.assertEqual(proc.returncode, 0)
+
+    def test_start_hidden_gives_up_when_lock_is_held(self):
+        self.write_tabs([(UUID_A, "Shopping App")])
+        self.write_launcher(UUID_A, "Shopping App")
+        runtime = self.root / "runtime"
+        runtime.mkdir(mode=0o700)
+        lock_path = runtime / "case-os-webapp-start.lock"
+        extra = self.setup_webapp_tools([])
+        extra.update({
+            "XDG_RUNTIME_DIR": str(runtime),
+            "CASE_OS_WEBAPP_WAIT": "0.4",
+            "CASE_OS_WEBAPP_SETTLE": "0",
+        })
+        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            started = time.monotonic()
+            result = self.run_webapp("start", "--hidden", "Shopping App", extra=extra)
+            elapsed = time.monotonic() - started
+        finally:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+            os.close(fd)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertGreaterEqual(elapsed, 0.3)
+        self.assertLess(elapsed, 4.0)
+        self.assertEqual(len(self.log_lines(self.flatpak_log)), 1)
+        lock_lines = [
+            line for line in result.stderr.splitlines() if "lock" in line.lower()
+        ]
+        self.assertEqual(len(lock_lines), 1, result.stderr)
 
     def test_toggle_name_for_three_states(self):
         self.write_tabs([(UUID_A, "Shopping App")])

@@ -34,6 +34,8 @@ once. toggle_named_scratchpad without a command argument crashes MangoWC
 0.19.8 when no client matches, so it is never used here.
 """
 
+import errno
+import fcntl
 import json
 import os
 import re
@@ -66,6 +68,7 @@ IPC_TIMEOUT = 5
 WEBAPP_WAIT = 120.0
 WEBAPP_SETTLE = 20.0
 POLL_INTERVAL = 0.5
+START_LOCK_NAME = "case-os-webapp-start.lock"
 
 
 class WebappError(Exception):
@@ -1177,6 +1180,53 @@ def webapp_settle():
     return max(0.0, value)
 
 
+def acquire_start_lock(timeout):
+    # Hidden starts serialize on this lock so two autostart units do not launch Zen cold at once.
+    runtime = os.environ.get("XDG_RUNTIME_DIR")
+    if not runtime:
+        log("XDG_RUNTIME_DIR is not set; starting without the webapp start lock")
+        return None
+    path = os.path.join(runtime, START_LOCK_NAME)
+    try:
+        fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    except OSError as exc:
+        log(f"cannot open the webapp start lock {path}: {exc}")
+        return None
+    try:
+        os.fchmod(fd, 0o600)
+    except OSError:
+        pass
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return fd
+        except OSError as exc:
+            if exc.errno not in (errno.EACCES, errno.EAGAIN):
+                log(f"cannot take the webapp start lock {path}: {exc}")
+                os.close(fd)
+                return None
+        now = time.monotonic()
+        if now >= deadline:
+            log(f"webapp start lock {path} busy for {timeout:g} s; starting without it")
+            os.close(fd)
+            return None
+        time.sleep(min(POLL_INTERVAL, max(0.0, deadline - now)))
+
+
+def release_start_lock(fd):
+    if fd is None:
+        return
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
+    try:
+        os.close(fd)
+    except OSError:
+        pass
+
+
 def start_target(target, hidden, info=None):
     if info is None:
         info = parse_launch(target)
@@ -1185,39 +1235,44 @@ def start_target(target, hidden, info=None):
             return no_launcher_error(target)
         return 1
     app_id = desktop_id_for(info["tab_id"])
-    ok, clients = get_clients()
-    if not ok:
-        print(
-            f"webapp: MangoWC IPC is not available; starting {target['name']} visibly",
-            file=sys.stderr,
-        )
-        return 0 if spawn_detached(launch_argv(info)) else 1
-    existing = app_clients(clients, app_id)
-    if existing:
-        if hidden:
-            return 0
-        first = existing[0]
-        return 0 if dispatch(f"focusid,client,{first.get('id')}") else 1
-    if not spawn_detached(launch_argv(info)):
-        return 1
-    if not hidden:
-        return 0
-    wait = webapp_wait()
-    deadline = time.monotonic() + wait
-    while True:
+    lock_fd = acquire_start_lock(webapp_wait()) if hidden else None
+    try:
         ok, clients = get_clients()
-        if ok:
-            found = app_clients(clients, app_id)
-            if found:
-                cid = found[0].get("id")
-                if not dispatch(f"minimized,client,{cid}"):
-                    return 1
-                break
-        now = time.monotonic()
-        if now >= deadline:
-            log(f"{target['name']} did not appear within {wait:g} s; it may still be opening")
+        if not ok:
+            print(
+                f"webapp: MangoWC IPC is not available; starting {target['name']} visibly",
+                file=sys.stderr,
+            )
+            return 0 if spawn_detached(launch_argv(info)) else 1
+        existing = app_clients(clients, app_id)
+        if existing:
+            if hidden:
+                return 0
+            first = existing[0]
+            return 0 if dispatch(f"focusid,client,{first.get('id')}") else 1
+        # spawn_detached closes all extra fds, so flatpak does not inherit the start lock.
+        if not spawn_detached(launch_argv(info)):
             return 1
-        time.sleep(min(POLL_INTERVAL, deadline - now))
+        if not hidden:
+            return 0
+        wait = webapp_wait()
+        deadline = time.monotonic() + wait
+        while True:
+            ok, clients = get_clients()
+            if ok:
+                found = app_clients(clients, app_id)
+                if found:
+                    cid = found[0].get("id")
+                    if not dispatch(f"minimized,client,{cid}"):
+                        return 1
+                    break
+            now = time.monotonic()
+            if now >= deadline:
+                log(f"{target['name']} did not appear within {wait:g} s; it may still be opening")
+                return 1
+            time.sleep(min(POLL_INTERVAL, deadline - now))
+    finally:
+        release_start_lock(lock_fd)
     settle = webapp_settle()
     if settle <= 0:
         return 0

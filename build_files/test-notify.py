@@ -108,6 +108,7 @@ def plain(value):
     return value
 
 def log(entry):
+    entry.setdefault("t", time.monotonic())
     with open(log_path, "a", encoding="utf-8") as fh:
         fh.write(json.dumps(entry, ensure_ascii=False) + "\n")
         fh.flush()
@@ -584,10 +585,10 @@ sys.stdout.write(os.environ.get("FAKE_MODEL_OUT", "A summary"))
         except (OSError, ValueError):
             return False
 
-    def run_summary(self, extra=None, *, wait_result=True):
+    def run_summary(self, extra=None, *, wait_result=True, args=()):
         before = len(self.notify_entries())
         proc = subprocess.Popen(
-            [sys.executable, str(SUMMARY)],
+            [sys.executable, str(SUMMARY), *args],
             env=self.env(extra),
             stdin=subprocess.DEVNULL,
             stdout=subprocess.PIPE,
@@ -815,6 +816,148 @@ sys.exit(1)
         self.assertEqual(entries[1]["summary"], "Notification summary failed")
         self.assertEqual(entries[1]["replaces_id"], entries[0]["id"])
         self.assertIn("timeout", entries[1]["body"])
+
+    def test_from_panel_selects_entries_before_closing_panel(self):
+        self.set_config(f'command = ["{sys.executable}", "{self.model_script}"]\n')
+        swaync_log = self.root / "swaync.jsonl"
+        self.write_stub("swaync-client", f"""
+import json, os, pathlib, sys, time
+log = pathlib.Path({str(swaync_log)!r})
+with log.open("a", encoding="utf-8") as fh:
+    fh.write(json.dumps({{"argv": sys.argv[1:], "t": time.monotonic()}}) + "\\n")
+store = pathlib.Path(os.environ["XDG_STATE_HOME"]) / "case-os" / "notifications.jsonl"
+store.write_text("", encoding="utf-8")
+""")
+        self.store_records([self.open_record(1, "Before App", "Before", "body")])
+        proc = self.run_summary(
+            {"CASE_OS_SUMMARY_PANEL_DELAY": "0.05", "FAKE_MODEL_OUT": "panel summary"},
+            args=["--from-panel"],
+        )
+        result = self.notify_entries()[-1]
+        self.assertEqual(result["summary"], "Summary of 1 notifications")
+        self.assertEqual(result["body"], "panel summary")
+        model_input = self.model_stdin.read_text(encoding="utf-8")
+        self.assertIn("Before App", model_input)
+        calls = [
+            json.loads(line)
+            for line in swaync_log.read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0]["argv"], ["-cp"])
+        progress = [
+            entry for entry in self.notify_entries()
+            if entry.get("summary", "").startswith("Summarizing ")
+        ]
+        self.assertEqual(len(progress), 1)
+        self.assertLess(calls[0]["t"], progress[0]["t"])
+        wait_for(self.listening)
+        self.server.send_signal("NotificationClosed", 3, result["id"])
+        self.assertEqual(wait_proc_exit(proc), 0)
+
+    def test_server_restart_while_panel_closes_spares_the_new_servers_notifications(self):
+        self.set_config(f'command = ["{sys.executable}", "{self.model_script}"]\n')
+        closing = self.root / "closing"
+        self.write_stub("swaync-client", f"""
+import pathlib
+pathlib.Path({str(closing)!r}).touch()
+""")
+        self.store_records([self.open_record(1, "App", "Before crash", "body")])
+        # A previous summary, still open on the server that is about to die.
+        (self.state / "case-os" / "notify-summary.current.json").write_text(json.dumps(
+            {"id": 7, "bus": bus_id(self.conn), "server": name_owner(self.conn)}
+        ), encoding="utf-8")
+        old_server = self.server
+        proc = self.run_summary(
+            {"CASE_OS_SUMMARY_PANEL_DELAY": "1.0", "FAKE_MODEL_OUT": "after crash"},
+            wait_result=False,
+            args=["--from-panel"],
+        )
+        wait_for(closing.exists)
+        old_server.stop()
+        self.server = FakeServer(self.bus, self.root, "server_new")
+        wait_for(self.listening)
+        entries = self.server.entries()
+        self.assertEqual(
+            [e for e in entries if e.get("method") == "CloseNotification"], [], entries
+        )
+        result = [e for e in entries if e.get("method") == "Notify"][-1]
+        self.assertEqual(result["body"], "after crash")
+        self.assertIn("Before crash", self.model_stdin.read_text(encoding="utf-8"))
+        self.server.send_signal("NotificationClosed", 3, result["id"])
+        self.assertEqual(wait_proc_exit(proc), 0)
+
+    def test_server_restart_during_model_posts_summary_on_new_server(self):
+        self.set_config(f'command = ["{sys.executable}", "{self.model_script}"]\n')
+        old_server = self.server
+        self.store_records([self.open_record(1, "Old App", "Before restart", "body")])
+        proc = self.run_summary(
+            {"FAKE_MODEL_SLEEP": "1.0", "FAKE_MODEL_OUT": "new server summary"},
+            wait_result=False,
+        )
+        wait_for(lambda: any(
+            entry.get("summary", "").startswith("Summarizing ")
+            for entry in old_server.entries()
+        ))
+        old_server.stop()
+        new_server = FakeServer(self.bus, self.root, "server_new")
+        self.server = new_server
+        self.store_records([
+            self.open_record(1, "Old App", "Before restart", "body"),
+            self.open_record(2, "New App", "After restart", "body", t=1700000100.0),
+        ])
+        wait_for(lambda: any(
+            entry.get("method") == "Notify"
+            and not entry.get("summary", "").startswith("Summarizing ")
+            for entry in new_server.entries()
+        ))
+        entries = [
+            entry for entry in new_server.entries()
+            if entry.get("method") == "Notify"
+        ]
+        self.assertEqual(len(entries), 1, entries)
+        result = entries[0]
+        self.assertEqual(result["summary"], "Summary of 1 notifications")
+        self.assertEqual(result["body"], "new server summary")
+        self.assertEqual(result["replaces_id"], 0)
+        model_input = self.model_stdin.read_text(encoding="utf-8")
+        self.assertIn("Old App", model_input)
+        self.assertNotIn("After restart", model_input)
+        wait_for(self.listening)
+        current = json.loads(
+            (self.state / "case-os" / "notify-summary.current.json").read_text(encoding="utf-8")
+        )
+        self.assertEqual(current["id"], result["id"])
+        self.assertEqual(current["server"], name_owner(self.conn))
+        self.assertEqual(current["bus"], bus_id(self.conn))
+        new_server.send_signal("NotificationClosed", 3, result["id"])
+        self.assertEqual(wait_proc_exit(proc), 0)
+
+    def test_server_restart_during_model_posts_failure_on_new_server(self):
+        self.set_config(f'command = ["{sys.executable}", "{self.model_script}"]\n')
+        old_server = self.server
+        self.store_records([self.open_record(1, "Old App", "Before restart", "body")])
+        proc = self.run_summary(
+            {"FAKE_MODEL_SLEEP": "1.0", "FAKE_MODEL_EXIT": "3"},
+            wait_result=False,
+        )
+        wait_for(lambda: any(
+            entry.get("summary", "").startswith("Summarizing ")
+            for entry in old_server.entries()
+        ))
+        old_server.stop()
+        new_server = FakeServer(self.bus, self.root, "server_new")
+        self.server = new_server
+        self.assertEqual(wait_proc_exit(proc), 1)
+        entries = [
+            entry for entry in new_server.entries()
+            if entry.get("method") == "Notify"
+        ]
+        self.assertEqual(len(entries), 1, entries)
+        failure = entries[0]
+        self.assertEqual(failure["summary"], "Notification summary failed")
+        self.assertEqual(failure["replaces_id"], 0)
+        self.assertIn("status 3", failure["body"])
 
     def test_new_run_closes_previous_and_server_loss_ends_listener(self):
         self.set_config(f'command = ["{sys.executable}", "{self.model_script}"]\n')

@@ -800,7 +800,7 @@ widgets['buttons-grid'] = {
     'buttons-per-row': 1,
     'actions': [{
         'label': 'Summarize',
-        'command': "sh -c 'swaync-client -cp; setsid case-os notify-summary >/dev/null 2>&1 &'",
+        'command': "sh -c 'setsid systemd-run --user --scope --collect --quiet case-os notify-summary --from-panel </dev/null >/dev/null 2>&1 &'",
     }],
 }
 json.dump(c, open(p, 'w'), indent=2)

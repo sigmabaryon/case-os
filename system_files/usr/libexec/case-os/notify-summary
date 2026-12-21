@@ -37,6 +37,11 @@ ICON = "view-list-symbolic"
 NOTIFY_BUS = "org.freedesktop.Notifications"
 NOTIFY_PATH = "/org/freedesktop/Notifications"
 NOTIFY_IFACE = "org.freedesktop.Notifications"
+PANEL_BEFORE_CLOSE_DELAY = 0.3
+PANEL_AFTER_CLOSE_DELAY = 0.5
+PANEL_CLOSE_TIMEOUT = 5
+OWNER_WAIT = 5.0
+OWNER_POLL = 0.05
 DEFAULT_MANGO_IPC = "/usr/libexec/case-os/mango-ipc"
 SHOW_ARGV = [
     "ghostty",
@@ -492,6 +497,18 @@ def get_name_owner(connection):
         return None
 
 
+def wait_for_name_owner(connection, timeout=OWNER_WAIT):
+    deadline = time.monotonic() + timeout
+    while True:
+        owner = get_name_owner(connection)
+        if owner:
+            return owner
+        now = time.monotonic()
+        if now >= deadline:
+            return None
+        time.sleep(min(OWNER_POLL, max(0.0, deadline - now)))
+
+
 def send_notify(connection, summary, body="", *, replaces_id=0, actions=None,
                 resident=False, expire_timeout=0):
     hints = {}
@@ -524,6 +541,25 @@ def send_notify(connection, summary, body="", *, replaces_id=0, actions=None,
     return int(reply.unpack()[0])
 
 
+def send_result_notification(connection, summary, body="", *, progress_id=None,
+                             progress_server=None, actions=None, resident=False,
+                             expire_timeout=-1):
+    owner = wait_for_name_owner(connection)
+    replaces = progress_id or 0
+    if not owner or owner != progress_server:
+        replaces = 0
+    ident = send_notify(
+        connection,
+        summary,
+        body,
+        replaces_id=replaces,
+        actions=actions,
+        resident=resident,
+        expire_timeout=expire_timeout,
+    )
+    return ident, get_name_owner(connection) or owner
+
+
 def close_notification(connection, ident):
     try:
         connection.call_sync(
@@ -541,7 +577,7 @@ def close_notification(connection, ident):
         pass
 
 
-def notify_failure(reason, connection=None, progress_id=None):
+def notify_failure(reason, connection=None, progress_id=None, progress_server=None):
     reason = one_line(reason) or "unknown error"
     if connection is None:
         connection = connect_session()
@@ -550,11 +586,12 @@ def notify_failure(reason, connection=None, progress_id=None):
         sys.stderr.flush()
         return
     try:
-        send_notify(
+        send_result_notification(
             connection,
             "Notification summary failed",
             escape_markup(reason[:500]),
-            replaces_id=progress_id or 0,
+            progress_id=progress_id,
+            progress_server=progress_server,
             expire_timeout=-1,
         )
     except Exception as exc:
@@ -562,16 +599,17 @@ def notify_failure(reason, connection=None, progress_id=None):
         sys.stderr.flush()
 
 
-def notify_needs_opencode(connection, progress_id):
+def notify_needs_opencode(connection, progress_id, progress_server=None):
     try:
-        send_notify(
+        send_result_notification(
             connection,
             "Notification summary needs OpenCode",
             escape_markup(
                 "Install it with mise (it is in /etc/mise/config.toml) and run "
                 "`opencode auth login`, choosing OpenCode Go."
             ),
-            replaces_id=progress_id,
+            progress_id=progress_id,
+            progress_server=progress_server,
             expire_timeout=-1,
         )
     except Exception:
@@ -598,11 +636,12 @@ def close_previous(connection, bus_id, server):
         pass
 
 
-def clear_current(ident, bus_id):
+def clear_current(ident, bus_id, server=None):
     state = read_json_file(current_path())
     if state is None:
         return
-    if state.get("id") == ident and state.get("bus") == bus_id:
+    same_server = server is None or state.get("server") == server
+    if state.get("id") == ident and state.get("bus") == bus_id and same_server:
         try:
             os.unlink(current_path())
         except OSError:
@@ -960,7 +999,7 @@ def listen(connection, ident, bus_id, action_map, server):
     except Exception as exc:
         sys.stderr.write(f"notify-summary: could not listen: {exc}\n")
         sys.stderr.flush()
-        clear_current(ident, bus_id)
+        clear_current(ident, bus_id, server)
         return 1
     try:
         write_private_json(
@@ -979,26 +1018,64 @@ def listen(connection, ident, bus_id, action_map, server):
                 connection.signal_unsubscribe(subscription)
             except Exception:
                 pass
-        clear_current(ident, bus_id)
+        clear_current(ident, bus_id, server)
     return 0
+
+
+def panel_delay(default):
+    raw = os.environ.get("CASE_OS_SUMMARY_PANEL_DELAY")
+    if raw is None or not raw.strip():
+        return default
+    try:
+        value = float(raw)
+    except ValueError:
+        return default
+    if not math.isfinite(value):
+        return default
+    return max(0.0, value)
+
+
+def close_panel():
+    try:
+        subprocess.run(
+            ["swaync-client", "-cp"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=PANEL_CLOSE_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        pass
 
 
 def main(argv=None):
     args = sys.argv[1:] if argv is None else list(argv)
     if args == ["--show"]:
         return show_last()
-    if args:
-        sys.stderr.write("usage: notify-summary [--show]\n")
+    from_panel = args == ["--from-panel"]
+    if args and not from_panel:
+        sys.stderr.write("usage: notify-summary [--show] [--from-panel]\n")
         return 2
 
     connection = connect_session()
     if connection is None:
         return 1
     bus_id, server = bus_identity(connection)
-    close_previous(connection, bus_id, server)
-
-    entries = read_entries(store_path())
-    selected = open_entries(entries, bus_id, server)
+    if from_panel:
+        # Select before closing the panel: its notifications are what the user pressed Summarize on.
+        entries = read_entries(store_path())
+        selected = open_entries(entries, bus_id, server)
+        time.sleep(panel_delay(PANEL_BEFORE_CLOSE_DELAY))
+        close_panel()
+        time.sleep(panel_delay(PANEL_AFTER_CLOSE_DELAY))
+        # Asked again: closing the panel can crash swaync, and on its replacement the old id may
+        # belong to another notification.
+        close_previous(connection, bus_id, get_name_owner(connection))
+    else:
+        close_previous(connection, bus_id, server)
+        entries = read_entries(store_path())
+        selected = open_entries(entries, bus_id, server)
     if not selected:
         try:
             send_notify(
@@ -1018,23 +1095,38 @@ def main(argv=None):
         notify_failure("there were no notifications to summarize", connection)
         return 1
     count = len(kept)
+    progress_text = f"Summarizing {count} notifications\u2026"
     try:
         progress_id = send_notify(
             connection,
-            f"Summarizing {count} notifications\u2026",
+            progress_text,
             "",
             expire_timeout=0,
             resident=True,
         )
-    except Exception as exc:
-        sys.stderr.write(f"notify-summary: could not notify: {exc}\n")
-        sys.stderr.flush()
-        return 1
+        progress_server = get_name_owner(connection) or server
+    except Exception:
+        # The daemon may have died between connecting and posting; wait for its replacement once.
+        owner = wait_for_name_owner(connection)
+        try:
+            progress_id = send_notify(
+                connection,
+                progress_text,
+                "",
+                expire_timeout=0,
+                resident=True,
+            )
+            progress_server = get_name_owner(connection) or owner or server
+        except Exception as exc:
+            sys.stderr.write(f"notify-summary: could not notify: {exc}\n")
+            sys.stderr.flush()
+            return 1
 
     # Recorded now, not when the result is in, so a second run closes this one's notification.
     try:
         write_private_json(
-            current_path(), {"id": progress_id, "bus": bus_id, "server": server}
+            current_path(),
+            {"id": progress_id, "bus": bus_id, "server": progress_server},
         )
     except Exception:
         pass
@@ -1042,14 +1134,14 @@ def main(argv=None):
     try:
         cfg = load_config()
     except ConfigError as exc:
-        notify_failure(str(exc), connection, progress_id)
+        notify_failure(str(exc), connection, progress_id, progress_server)
         return 1
 
     opencode = None
     if cfg["command"] is None:
         opencode = find_executable("opencode")
         if opencode is None or not has_opencode_credential(opencode):
-            notify_needs_opencode(connection, progress_id)
+            notify_needs_opencode(connection, progress_id, progress_server)
             return 1
 
     try:
@@ -1059,46 +1151,53 @@ def main(argv=None):
             f"the model timed out after {cfg['timeout']} seconds",
             connection,
             progress_id,
+            progress_server,
         )
         return 1
     except ModelError as exc:
-        notify_failure(str(exc), connection, progress_id)
+        notify_failure(str(exc), connection, progress_id, progress_server)
         return 1
     except ConfigError as exc:
-        notify_failure(str(exc), connection, progress_id)
+        notify_failure(str(exc), connection, progress_id, progress_server)
         return 1
     except Exception:
-        notify_failure("an unexpected error occurred", connection, progress_id)
+        notify_failure("an unexpected error occurred", connection, progress_id, progress_server)
         return 1
 
     # A newer run closed this one's notification and took over while the model was working.
     current = read_json_file(current_path())
-    if current is not None and (current.get("id"), current.get("bus")) != (progress_id, bus_id):
+    if current is not None and (
+        current.get("id"), current.get("bus"), current.get("server")
+    ) != (progress_id, bus_id, progress_server):
         return 0
 
     try:
         save_last_summary(summary, kept)
     except Exception:
-        notify_failure("could not save the summary", connection, progress_id)
+        notify_failure(
+            "could not save the summary", connection, progress_id, progress_server
+        )
         return 1
 
     actions, action_map = resolve_buttons(kept)
     try:
-        final_id = send_notify(
+        final_id, final_server = send_result_notification(
             connection,
             f"Summary of {count} notifications",
             escape_markup(summary[:MAX_BODY_CHARS]),
-            replaces_id=progress_id,
+            progress_id=progress_id,
+            progress_server=progress_server,
             actions=actions,
             resident=True,
             expire_timeout=0,
         )
     except Exception:
-        notify_failure("could not send the summary", connection, progress_id)
+        notify_failure(
+            "could not send the summary", connection, progress_id, progress_server
+        )
         return 1
 
-    listener_server = get_name_owner(connection) or server
-    return listen(connection, final_id, bus_id, action_map, listener_server)
+    return listen(connection, final_id, bus_id, action_map, final_server)
 
 
 if __name__ == "__main__":
