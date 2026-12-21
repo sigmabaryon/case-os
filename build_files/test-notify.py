@@ -836,4 +836,4 @@ sys.exit(1)
 
 
 if __name__ == "__main__":
-    unittest.main()
+    unittest.main(argv=[sys.argv[0]], verbosity=2)
