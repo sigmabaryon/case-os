@@ -399,6 +399,7 @@ desktop-file-validate /etc/xdg/autostart/com.onepassword.OnePassword.desktop
 # Every file a config here points at must exist, or the screen it draws comes up broken.
 for f in /usr/share/backgrounds/case-os/default.png \
          /usr/share/backgrounds/case-os/case-os-2560x1440.png /usr/share/backgrounds/case-os/case-os-3840x2160.png \
+         /usr/share/backgrounds/case-os/case-os-1920x1200.png \
          /usr/share/icons/hicolor/512x512/apps/case-os.png /usr/share/pixmaps/case-os.png \
          /etc/xdg/fuzzel/fuzzel.ini /etc/xdg/wlr-which-key/config.yaml \
          "/usr/share/ghostty/themes/Dark Modern HC" /usr/libexec/lxqt-policykit-agent \
@@ -425,6 +426,10 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /usr/lib/NetworkManager/conf.d/50-case-os-wifi-powersave-off.conf \
          /usr/share/case-os/bat/config /usr/share/case-os/bat/cache "/usr/share/case-os/bat/themes/Dark Modern HC.tmTheme" /usr/share/case-os/eza/theme.yml /usr/share/case-os/lazygit/config.yml /usr/share/case-os/ripgrep/config \
          /usr/share/case-os/theme/env.sh /usr/share/case-os/theme/glamour.json /usr/share/case-os/inputrc /usr/share/btop/themes/dark-modern-hc.theme \
+         /usr/share/case-os/opencode/themes/dark-modern-hc.json /usr/share/case-os/agy/themes/dark-modern-hc.json \
+         /usr/share/case-os/codex/themes/dark-modern-hc.tmTheme /usr/share/case-os/wiremix/wiremix.toml \
+         /usr/share/case-os/calinator/dark-modern-hc/colors.toml \
+         /usr/libexec/case-os/notify-capture /usr/libexec/case-os/notify-summary \
          /usr/share/case-os/yazi/yazi.toml /usr/share/case-os/yazi/init.lua /usr/share/case-os/yazi/plugins/git.yazi/main.lua \
          /etc/gitconfig; do
     [[ -e $f ]] || { echo "missing: $f" >&2; exit 1; }
@@ -756,6 +761,15 @@ find /usr/share/icons/Adwaita -name 'alarm-symbolic.svg' | grep -q . ||
     { echo "missing: Adwaita alarm-symbolic.svg" >&2; exit 1; }
 [[ -f /ctx/test-zenlinks.py ]] || { echo "missing: /ctx/test-zenlinks.py" >&2; exit 1; }
 python3 -B /ctx/test-zenlinks.py /usr/libexec/case-os
+for t in test-greeter.sh test-wallpaper.sh test-notify.py test-tui-themes.py; do
+    [[ -f /ctx/$t ]] || { echo "missing: /ctx/$t" >&2; exit 1; }
+done
+bash -n /ctx/test-greeter.sh
+bash /ctx/test-greeter.sh /usr/libexec/case-os/greeter
+bash -n /ctx/test-wallpaper.sh
+bash /ctx/test-wallpaper.sh /usr/libexec/case-os/wallpaper
+python3 -B /ctx/test-notify.py /usr/libexec/case-os
+python3 -B /ctx/test-tui-themes.py
 [[ -f /ctx/test-ticktick.py && -f /ctx/ticktick-mock.py ]] ||
     { echo "missing: /ctx/test-ticktick.py or /ctx/ticktick-mock.py" >&2; exit 1; }
 for z in America/New_York Europe/Berlin; do
@@ -786,7 +800,7 @@ widgets['buttons-grid'] = {
     'buttons-per-row': 1,
     'actions': [{
         'label': 'Summarize',
-        'command': "sh -c 'swaync-client -cp; case-os notify-summary'",
+        'command': "sh -c 'swaync-client -cp; setsid case-os notify-summary >/dev/null 2>&1 &'",
     }],
 }
 json.dump(c, open(p, 'w'), indent=2)
@@ -1013,6 +1027,7 @@ for f in /usr/libexec/case-os/claude-statusline \
          /usr/libexec/case-os/user-setup.d/14-claude-theme \
          /usr/libexec/case-os/user-setup.d/15-claude-settings \
          /usr/libexec/case-os/user-setup.d/16-zed-config \
+         /usr/libexec/case-os/user-setup.d/17-tui-themes \
          /usr/libexec/case-os/user-setup.d/30-herdr-integrations \
          /usr/libexec/case-os/user-setup.d/31-codex-plugin \
          /usr/libexec/case-os/user-setup.d/40-zen-prefs \

@@ -20,6 +20,7 @@ ALLOWED_SCHEMES = ("http", "https")
 
 FLATPAK = "/usr/bin/flatpak"
 ZEN_APP = "app.zen_browser.zen"
+CONTAINER_LINK_EXTENSION = "{f069aec0-43c5-4bbf-b6b4-df95c4326b98}"
 
 
 class UrlError(ValueError):
@@ -244,6 +245,42 @@ def parse_containers(data):
             "icon": ident.get("icon") if isinstance(ident.get("icon"), str) else "",
         })
     return result
+
+
+def parse_extension_active(data, extension_id=CONTAINER_LINK_EXTENSION):
+    """Whether the profile's extensions.json marks extension_id installed and active."""
+    if not isinstance(data, dict):
+        return False
+    addons = data.get("addons")
+    if not isinstance(addons, list):
+        return False
+    for addon in addons:
+        if not isinstance(addon, dict) or addon.get("id") != extension_id:
+            continue
+        if addon.get("active") is True and not addon.get("userDisabled"):
+            return True
+    return False
+
+
+def read_extension_active(profile, attempts=3, delay=0.05):
+    """Whether the Open external links in a container extension is active in a profile.
+
+    A missing or unreadable extensions.json means it is not.
+    """
+    path = Path(profile) / "extensions.json"
+    for attempt in range(attempts):
+        try:
+            text = path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return False
+        except (OSError, UnicodeDecodeError):
+            return False
+        try:
+            return parse_extension_active(json.loads(text))
+        except json.JSONDecodeError:
+            if attempt + 1 < attempts:
+                time.sleep(delay)
+    return False
 
 
 def read_containers(profile, attempts=3, delay=0.05):

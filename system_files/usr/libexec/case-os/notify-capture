@@ -2,12 +2,13 @@
 """Capture desktop notifications for `case-os notify-summary`.
 
 Runs as a user service beside the graphical session. It opens its own session-bus connection,
-becomes a passive monitor for org.freedesktop.Notifications.Notify, drops notifications from
-1Password, our own summaries and apps in ${XDG_CONFIG_HOME:-~/.config}/case-os/summarize-exclude,
-redacts secrets, and appends one JSON object per line to
-${XDG_STATE_HOME:-~/.local/state}/case-os/notifications.jsonl. The directory is 0700 and the
-file 0600; entries older than 48 hours are dropped and at most the newest 500 are kept. Errors go
-to stderr without notification text; nothing is ever sent anywhere.
+becomes a passive monitor for the notification server's Notify calls, replies, close signals and
+bus-name changes, drops notifications from 1Password, our own summaries and apps in
+${XDG_CONFIG_HOME:-~/.config}/case-os/summarize-exclude, redacts secrets, and records each
+notification with its server id, open/closed state, desktop-entry hint and session/server
+identity in ${XDG_STATE_HOME:-~/.local/state}/case-os/notifications.jsonl. The directory is 0700
+and the file 0600; entries older than 48 hours are dropped and at most the newest 500 are kept.
+Errors go to stderr without notification text; nothing is ever sent anywhere.
 """
 
 import gi
@@ -28,8 +29,15 @@ from html.parser import HTMLParser
 MAX_FIELD_CHARS = 500
 MAX_AGE = 48 * 3600
 MAX_ENTRIES = 500
-PRUNE_EVERY = 50
-NOTIFY_RULE = "type='method_call',interface='org.freedesktop.Notifications',member='Notify'"
+NOTIFY_BUS = "org.freedesktop.Notifications"
+NOTIFY_RULES = [
+    "type='method_call',interface='org.freedesktop.Notifications',member='Notify'",
+    "type='method_return',sender='org.freedesktop.Notifications'",
+    "type='signal',interface='org.freedesktop.Notifications',member='NotificationClosed'",
+    "type='signal',sender='org.freedesktop.DBus',path='/org/freedesktop/DBus',"
+    "interface='org.freedesktop.DBus',member='NameOwnerChanged',"
+    "arg0='org.freedesktop.Notifications'",
+]
 
 KEYWORD_RE = re.compile(
     r"(?<![A-Za-z0-9])(password|passcode|passwd|pin|otp|code|token|secret|key)"
@@ -144,19 +152,14 @@ def ensure_state_dir():
     return directory
 
 
-def prune(path, now, max_age=MAX_AGE, max_entries=MAX_ENTRIES):
-    """Drop entries older than max_age and keep at most the newest max_entries.
-
-    Rewrites through a 0600 temporary file in the same directory and os.replace. Returns the
-    number of entries kept. A missing file is left alone.
-    """
+def load_records(path):
+    """Valid JSON objects from the store, without dropping unknown fields."""
+    records = []
     try:
         with open(path, "r", encoding="utf-8", errors="replace") as fh:
             raw_lines = fh.read().splitlines()
     except FileNotFoundError:
-        return 0
-    cutoff = now - max_age
-    rows = []
+        return records
     for raw in raw_lines:
         if not raw.strip():
             continue
@@ -173,24 +176,56 @@ def prune(path, now, max_age=MAX_AGE, max_entries=MAX_ENTRIES):
             t = float(t)
         except (OverflowError, ValueError):
             continue
+        if not math.isfinite(t):
+            continue
+        obj["t"] = t
+        records.append(obj)
+    records.sort(key=lambda item: item["t"])
+    return records
+
+
+def save_records(path, records, now=None, max_age=MAX_AGE, max_entries=MAX_ENTRIES):
+    """Atomically write records after enforcing the age and count limits (0600, 0700 dir)."""
+    if now is None:
+        now = time.time()
+    cutoff = now - max_age
+    kept = []
+    for record in records:
+        if not isinstance(record, dict):
+            continue
+        t = record.get("t")
+        if isinstance(t, bool) or not isinstance(t, (int, float)):
+            continue
+        try:
+            t = float(t)
+        except (OverflowError, ValueError):
+            continue
         if not math.isfinite(t) or t < cutoff:
             continue
-        rows.append((t, raw))
-    rows.sort(key=lambda item: item[0])
+        record = dict(record)
+        record["t"] = t
+        kept.append(record)
+    kept.sort(key=lambda item: item["t"])
     if max_entries is not None:
         limit = max(0, int(max_entries))
-        if len(rows) > limit:
-            rows = rows[-limit:] if limit else []
-    kept = [raw for _, raw in rows]
+        if len(kept) > limit:
+            kept = kept[-limit:] if limit else []
     directory = os.path.dirname(path) or "."
     os.makedirs(directory, mode=0o700, exist_ok=True)
+    try:
+        if (os.stat(directory).st_mode & 0o777) != 0o700:
+            os.chmod(directory, 0o700)
+    except OSError:
+        pass
     fd, tmp = tempfile.mkstemp(prefix=".notifications.", suffix=".tmp", dir=directory)
     try:
         os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fd = -1
-            for raw in kept:
-                fh.write(raw + "\n")
+            for record in kept:
+                fh.write(
+                    json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
+                )
             fh.flush()
             os.fsync(fh.fileno())
         os.replace(tmp, path)
@@ -209,23 +244,15 @@ def prune(path, now, max_age=MAX_AGE, max_entries=MAX_ENTRIES):
     return len(kept)
 
 
-def append_record(path, record):
-    data = (
-        json.dumps(record, ensure_ascii=False, separators=(",", ":")) + "\n"
-    ).encode("utf-8")
-    flags = os.O_WRONLY | os.O_CREAT | os.O_APPEND | getattr(os, "O_CLOEXEC", 0)
-    fd = os.open(path, flags, 0o600)
+def prune(path, now, max_age=MAX_AGE, max_entries=MAX_ENTRIES):
+    """Drop entries older than max_age and keep at most the newest max_entries."""
     try:
-        if (os.fstat(fd).st_mode & 0o777) != 0o600:
-            os.fchmod(fd, 0o600)
-        view = memoryview(data)
-        while view:
-            written = os.write(fd, view)
-            if written <= 0:
-                raise OSError("short write")
-            view = view[written:]
-    finally:
-        os.close(fd)
+        with open(path, "r", encoding="utf-8", errors="replace"):
+            pass
+    except FileNotFoundError:
+        return 0
+    records = load_records(path)
+    return save_records(path, records, now, max_age, max_entries)
 
 
 class ExcludeList:
@@ -305,48 +332,170 @@ def log_error(where, exc):
     sys.stderr.flush()
 
 
-def handle_notify(message, excludes, counter, now=None):
-    args = message.get_body().unpack()
-    if not isinstance(args, (tuple, list)) or len(args) < 8:
-        raise ValueError("unexpected Notify arguments")
-    app_name, _replaces_id, _app_icon, summary, body, _actions, hints, _expiry = args[:8]
-    if not isinstance(hints, dict):
-        hints = {}
-    desktop_entry = hints.get("desktop-entry")
-    if not isinstance(desktop_entry, str):
-        desktop_entry = ""
-    if not isinstance(app_name, str):
-        app_name = "" if app_name is None else str(app_name)
-    if is_1password(app_name, desktop_entry) or is_own_summary(app_name):
-        return
-    if excludes.matches(app_name, desktop_entry):
-        return
-    record = {
-        "t": time.time() if now is None else float(now),
-        "app": clean_app(app_name or desktop_entry),
-        "summary": clean_text(summary),
-        "body": clean_text(body),
-        "urgency": parse_urgency(hints),
-    }
-    path = store_path()
-    append_record(path, record)
-    counter[0] += 1
-    if counter[0] >= PRUNE_EVERY:
-        prune(path, time.time())
-        counter[0] = 0
+class Capture:
+    """Pending Notify calls and the identity of the current bus and server."""
 
+    def __init__(self, path=None, excludes=None, bus_id="", server=None, now=None):
+        self.path = path if path is not None else store_path()
+        self.excludes = excludes if excludes is not None else ExcludeList()
+        self.bus_id = bus_id
+        self.server = server
+        self.pending = {}
+        self.clock = now if now is not None else time.time
 
-def make_filter(excludes, counter):
-    def filter_message(_connection, message, incoming):
+    def records(self):
+        return load_records(self.path)
+
+    def save(self, records):
+        return save_records(self.path, records, self.clock())
+
+    def handle_notify_message(self, message):
+        args = message.get_body().unpack()
+        if not isinstance(args, (tuple, list)) or len(args) < 8:
+            raise ValueError("unexpected Notify arguments")
+        app_name, replaces_id, _app_icon, summary, body, _actions, hints, _expiry = args[:8]
+        if not isinstance(hints, dict):
+            hints = {}
+        desktop_entry = hints.get("desktop-entry")
+        if not isinstance(desktop_entry, str):
+            desktop_entry = ""
+        if not isinstance(app_name, str):
+            app_name = "" if app_name is None else str(app_name)
+        if is_1password(app_name, desktop_entry) or is_own_summary(app_name):
+            return
+        if self.excludes.matches(app_name, desktop_entry):
+            return
+        if isinstance(replaces_id, bool) or not isinstance(replaces_id, int):
+            replaces_id = 0
+        if replaces_id < 0:
+            replaces_id = 0
+        caller = message.get_sender()
+        serial = message.get_serial()
+        self.pending[(serial, caller)] = {
+            "replaces_id": replaces_id,
+            "record": {
+                "t": self.clock(),
+                "app": clean_app(app_name or desktop_entry),
+                "summary": clean_text(summary),
+                "body": clean_text(body),
+                "urgency": parse_urgency(hints),
+                "desktop_entry": clean_app(desktop_entry),
+            },
+        }
+
+    def handle_reply_message(self, message):
+        serial = message.get_reply_serial()
+        caller = message.get_destination()
+        sender = message.get_sender()
+        if self.server is not None and sender != self.server:
+            return
+        pending = self.pending.pop((serial, caller), None)
+        if pending is None:
+            return
+        body = message.get_body()
+        try:
+            args = body.unpack()
+        except Exception:
+            return
+        if not isinstance(args, (tuple, list)) or not args:
+            return
+        ident = args[0]
+        if isinstance(ident, bool) or not isinstance(ident, int) or ident < 0:
+            return
+        record = pending["record"]
+        record.update(
+            id=ident,
+            open=True,
+            bus=self.bus_id,
+            server=sender,
+        )
+        records = self.records()
+        replaces_id = pending["replaces_id"]
+        updated = False
+        if replaces_id:
+            for index, existing in enumerate(records):
+                if (
+                    existing.get("id") == replaces_id
+                    and existing.get("server") == sender
+                    and existing.get("bus") == self.bus_id
+                ):
+                    records[index] = record
+                    updated = True
+                    break
+        if not updated:
+            records.append(record)
+        self.save(records)
+
+    def handle_closed_message(self, message):
+        args = message.get_body().unpack()
+        if not isinstance(args, (tuple, list)) or len(args) < 2:
+            raise ValueError("unexpected NotificationClosed arguments")
+        ident, _reason = args[:2]
+        sender = message.get_sender()
+        if isinstance(ident, bool) or not isinstance(ident, int):
+            return
+        if self.server is not None and sender != self.server:
+            return
+        changed = False
+        records = self.records()
+        for record in records:
+            if (
+                record.get("open") is True
+                and record.get("id") == ident
+                and record.get("server") == sender
+                and record.get("bus") == self.bus_id
+            ):
+                record["open"] = False
+                changed = True
+        if changed:
+            self.save(records)
+
+    def handle_name_owner_changed(self, message):
+        args = message.get_body().unpack()
+        if not isinstance(args, (tuple, list)) or len(args) < 3:
+            raise ValueError("unexpected NameOwnerChanged arguments")
+        name, _old_owner, new_owner = args[:3]
+        if name != NOTIFY_BUS:
+            return
+        self.pending.clear()
+        self.server = new_owner if isinstance(new_owner, str) and new_owner else None
+        changed = False
+        records = self.records()
+        for record in records:
+            if record.get("open") is True:
+                record["open"] = False
+                changed = True
+        if changed:
+            self.save(records)
+
+    def filter_message(self, _connection, message, incoming):
         if not incoming:
             return message
         try:
-            if message.get_message_type() == Gio.DBusMessageType.METHOD_CALL:
-                if (
-                    message.get_interface() == "org.freedesktop.Notifications"
-                    and message.get_member() == "Notify"
+            mtype = message.get_message_type()
+            if (
+                mtype == Gio.DBusMessageType.METHOD_CALL
+                and message.get_interface() == NOTIFY_BUS
+                and message.get_member() == "Notify"
+            ):
+                self.handle_notify_message(message)
+            elif mtype == Gio.DBusMessageType.METHOD_RETURN:
+                self.handle_reply_message(message)
+            elif mtype == Gio.DBusMessageType.ERROR:
+                self.pending.pop(
+                    (message.get_reply_serial(), message.get_destination()), None
+                )
+            elif mtype == Gio.DBusMessageType.SIGNAL:
+                interface = message.get_interface()
+                member = message.get_member()
+                if interface == NOTIFY_BUS and member == "NotificationClosed":
+                    self.handle_closed_message(message)
+                elif (
+                    interface == "org.freedesktop.DBus"
+                    and member == "NameOwnerChanged"
+                    and message.get_path() == "/org/freedesktop/DBus"
                 ):
-                    handle_notify(message, excludes, counter)
+                    self.handle_name_owner_changed(message)
         except Exception as exc:
             log_error("message", exc)
         # Drop the monitor's local copy: GDBus would otherwise process the incoming method call
@@ -354,7 +503,42 @@ def make_filter(excludes, counter):
         # real recipient has already happened on the bus.
         return None
 
-    return filter_message
+
+def bus_identity(connection):
+    """The session bus id and the notification server's unique name (or None)."""
+    bus_id = ""
+    try:
+        reply = connection.call_sync(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetId",
+            None,
+            GLib.VariantType.new("(s)"),
+            Gio.DBusCallFlags.NONE,
+            -1,
+            None,
+        )
+        bus_id = reply.unpack()[0]
+    except Exception:
+        pass
+    server = None
+    try:
+        reply = connection.call_sync(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetNameOwner",
+            GLib.Variant("(s)", (NOTIFY_BUS,)),
+            GLib.VariantType.new("(s)"),
+            Gio.DBusCallFlags.NONE,
+            -1,
+            None,
+        )
+        server = reply.unpack()[0]
+    except Exception:
+        server = None
+    return bus_id, server
 
 
 def main():
@@ -373,18 +557,20 @@ def main():
         connection = Gio.DBusConnection.new_for_address_sync(
             address, flags, None, None
         )
+        bus_id, server = bus_identity(connection)
         connection.call_sync(
             "org.freedesktop.DBus",
             "/org/freedesktop/DBus",
             "org.freedesktop.DBus.Monitoring",
             "BecomeMonitor",
-            GLib.Variant("(asu)", ([NOTIFY_RULE], 0)),
+            GLib.Variant("(asu)", (NOTIFY_RULES, 0)),
             None,
             Gio.DBusCallFlags.NONE,
             -1,
             None,
         )
-        connection.add_filter(make_filter(ExcludeList(), [0]))
+        capture = Capture(path, ExcludeList(), bus_id, server)
+        connection.add_filter(capture.filter_message)
     except Exception as exc:
         log_error("monitor", exc)
         return 1

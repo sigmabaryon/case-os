@@ -3,60 +3,208 @@
 #
 # cage has no output scale option and GTK3 ignores GDK_SCALE on Wayland, so the launcher sets
 # the output scale with wlr-randr from inside cage before gtkgreet starts; GTK then renders at
-# that scale. The scale is chosen from the widest connected output's preferred mode: 2 at
-# 2800 px and up (2880x1800 laptop panels and 4K), 1 below (2560x1440 stays at 1). A file
-# /etc/case-os/greeter-scale holding 1, 2 or 3 overrides the choice.
+# that scale. One output is chosen: the one with the largest preferred mode (by width, then
+# height). Its scale comes from its own width: 2 at 2800 px and up (2880x1800 laptop panels and
+# 4K), 1 below (2560x1440 stays at 1). A file /etc/case-os/greeter-scale holding 1, 2 or 3
+# overrides the choice. The chosen output is moved to 0,0 and the other outputs are turned off
+# so cage does not stretch the login window across them. A failed --off is ignored.
+#
+# While gtkgreet runs, a watcher polls the outputs and, if the chosen one disappears (for
+# example a monitor unplugged at the login screen), turns on and scales a remaining output.
 #
 # gtkgreet's -b draws the 2560x1440 wallpaper PNG at native pixel size from the top-left corner,
 # covering only part of a larger screen, and the window CSS's background-size: cover cannot
 # apply to it. The wallpaper is therefore set in gtkgreet.css as a CSS background on the window
 # (no -b here), where background-size: cover does apply.
 #
-# CASE_OS_SYSFS overrides the sysfs root, for testing.
+# CASE_OS_SYSFS overrides the sysfs root and CASE_OS_GREETER_SCALE_FILE overrides the scale
+# file, for testing. CASE_OS_GREETER_POLL sets the watcher interval in seconds (default 2).
+
+scale_file=${CASE_OS_GREETER_SCALE_FILE:-/etc/case-os/greeter-scale}
+sysfs=${CASE_OS_SYSFS:-/sys}
+poll=${CASE_OS_GREETER_POLL:-2}
+
+# Print one line per output: NAME<TAB>ENABLED(1/0)<TAB>PREFERRED_WIDTH<TAB>PREFERRED_HEIGHT.
+# wlr-randr --json knows the preferred modes; if it is unavailable, fall back to plain
+# wlr-randr output names and the connector's first mode from sysfs.
+outputs_tsv() {
+    if json=$(wlr-randr --json 2>/dev/null); then
+        if printf '%s' "$json" | python3 -c '
+import json, sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+if not isinstance(data, list):
+    sys.exit(1)
+for output in data:
+    if not isinstance(output, dict):
+        continue
+    name = output.get("name")
+    if not isinstance(name, str) or not name:
+        continue
+    modes = [m for m in (output.get("modes") or []) if isinstance(m, dict)]
+    mode = next((m for m in modes if m.get("preferred")), None)
+    if mode is None:
+        mode = next((m for m in modes if m.get("current")), modes[0] if modes else {})
+    try:
+        width = int(mode.get("width") or 0)
+        height = int(mode.get("height") or 0)
+    except (TypeError, ValueError):
+        width = height = 0
+    enabled = 1 if output.get("enabled") else 0
+    print(f"{name}\t{enabled}\t{width}\t{height}")
+'; then
+            return 0
+        fi
+    fi
+    names=$(wlr-randr 2>/dev/null) || return 1
+    printf '%s\n' "$names" | while IFS= read -r line; do
+        case $line in
+            ''|' '*|'	'*) continue ;;
+        esac
+        name=${line%%[[:space:]]*}
+        width=0
+        height=0
+        for status in "$sysfs"/class/drm/card*-"$name"/status; do
+            [ -r "$status" ] || continue
+            [ "$(cat "$status")" = connected ] || continue
+            modes=${status%/status}/modes
+            [ -r "$modes" ] || continue
+            mode=
+            IFS= read -r mode < "$modes" || true
+            mode_width=${mode%%x*}
+            mode_height=${mode#*x}
+            mode_height=${mode_height%%[!0-9]*}
+            case $mode_width in
+                ''|*[!0-9]*) continue ;;
+            esac
+            case $mode_height in
+                ''|*[!0-9]*) mode_height=0 ;;
+            esac
+            if [ "$mode_width" -gt "$width" ] ||
+                { [ "$mode_width" -eq "$width" ] && [ "$mode_height" -gt "$height" ]; }; then
+                width=$mode_width
+                height=$mode_height
+            fi
+        done
+        printf '%s\t1\t%s\t%s\n' "$name" "$width" "$height"
+    done
+}
+
+# Best output from TSV on stdin. $1 is 1 to consider only enabled outputs, 0 for all. Prints
+# "NAME<TAB>WIDTH<TAB>HEIGHT".
+best_output() {
+    awk -F '\t' -v only_on="$1" '
+        NF >= 4 && (only_on == 0 || $2 == 1) {
+            w = $3 + 0; h = $4 + 0
+            if (name == "" || w > bw || (w == bw && h > bh)) {
+                name = $1; bw = w; bh = h
+            }
+        }
+        END { if (name != "") printf "%s\t%d\t%d\n", name, bw, bh }
+    '
+}
+
+scale_for_width() {
+    scale=
+    if [ -r "$scale_file" ]; then
+        override=
+        IFS= read -r override < "$scale_file" || true
+        case $override in
+            1|2|3) scale=$override ;;
+        esac
+    fi
+    if [ -z "$scale" ]; then
+        if [ "${1:-0}" -ge 2800 ]; then
+            scale=2
+        else
+            scale=1
+        fi
+    fi
+    printf '%s\n' "$scale"
+}
+
+watcher() {
+    chosen=$1
+    gtkpid=$2
+    while kill -0 "$gtkpid" 2>/dev/null; do
+        sleep "$poll" || break
+        kill -0 "$gtkpid" 2>/dev/null || break
+        tsv=$(outputs_tsv) || continue
+        # The chosen output is still there and on: nothing to do.
+        if printf '%s\n' "$tsv" | awk -F '\t' -v n="$chosen" '
+            NF >= 4 && $1 == n && $2 == 1 { found = 1 }
+            END { exit !found }
+        '; then
+            continue
+        fi
+        next=$(printf '%s\n' "$tsv" | awk -F '\t' -v old="$chosen" '
+            NF >= 4 && $1 != old {
+                w = $3 + 0; h = $4 + 0
+                if (name == "" || w > bw || (w == bw && h > bh)) {
+                    name = $1; bw = w; bh = h
+                }
+            }
+            END { if (name != "") printf "%s\t%d\t%d\n", name, bw, bh }
+        ')
+        if [ -z "$next" ]; then
+            # Only the old output remains, disabled: turn it back on.
+            next=$(printf '%s\n' "$tsv" | awk -F '\t' -v n="$chosen" '
+                NF >= 4 && $1 == n { printf "%s\t%d\t%d\n", $1, $3 + 0, $4 + 0; exit }
+            ')
+        fi
+        [ -n "$next" ] || continue
+        name=${next%%	*}
+        rest=${next#*	}
+        width=${rest%%	*}
+        scale=$(scale_for_width "$width")
+        wlr-randr --output "$name" --on --pos 0,0 --scale "$scale" || true
+        chosen=$name
+    done
+}
 
 if [ "$1" = --in-cage ]; then
-    scale=$2
-    if [ "$scale" != 1 ]; then
-        wlr-randr | while IFS= read -r line; do
-            case $line in
-                ''|' '*) continue ;;
-            esac
-            name=${line%%[[:space:]]*}
-            wlr-randr --output "$name" --scale "$scale" || true
-        done
+    tsv=$(outputs_tsv) || tsv=
+    chosen=
+    chosen_enabled=0
+    if [ -n "$tsv" ]; then
+        next=$(printf '%s\n' "$tsv" | best_output 1)
+        if [ -z "$next" ]; then
+            next=$(printf '%s\n' "$tsv" | best_output 0)
+            chosen_enabled=1
+        fi
+        if [ -n "$next" ]; then
+            chosen=${next%%	*}
+            rest=${next#*	}
+            width=${rest%%	*}
+            scale=$(scale_for_width "$width")
+            if [ "$chosen_enabled" -eq 1 ]; then
+                wlr-randr --output "$chosen" --on --pos 0,0 --scale "$scale" || true
+            else
+                wlr-randr --output "$chosen" --pos 0,0 --scale "$scale" || true
+            fi
+            printf '%s\n' "$tsv" | while IFS='	' read -r name _rest; do
+                [ -n "$name" ] || continue
+                [ "$name" != "$chosen" ] || continue
+                wlr-randr --output "$name" --off || true
+            done
+        fi
     fi
-    exec gtkgreet -s /etc/greetd/gtkgreet.css -c mango
-fi
-
-sysfs=${CASE_OS_SYSFS:-/sys}
-width=0
-for status in "$sysfs"/class/drm/card*-*/status; do
-    [ -r "$status" ] || continue
-    [ "$(cat "$status")" = connected ] || continue
-    modes=${status%/status}/modes
-    [ -r "$modes" ] || continue
-    mode=
-    IFS= read -r mode < "$modes" || true
-    mode_width=${mode%%x*}
-    case $mode_width in
-        ''|*[!0-9]*) continue ;;
-    esac
-    [ "$mode_width" -gt "$width" ] && width=$mode_width
-done
-
-if [ "$width" -ge 2800 ]; then
-    scale=2
-else
-    scale=1
-fi
-
-if [ -r /etc/case-os/greeter-scale ]; then
-    override=
-    IFS= read -r override < /etc/case-os/greeter-scale || true
-    case $override in
-        1|2|3) scale=$override ;;
-    esac
+    gtkgreet -s /etc/greetd/gtkgreet.css -c mango &
+    gtkpid=$!
+    if [ -n "$chosen" ]; then
+        watcher "$chosen" "$gtkpid" &
+        watcher_pid=$!
+    fi
+    wait "$gtkpid"
+    status=$?
+    if [ -n "${watcher_pid:-}" ]; then
+        kill "$watcher_pid" 2>/dev/null || true
+        wait "$watcher_pid" 2>/dev/null || true
+    fi
+    exit "$status"
 fi
 
 exec env GTK_THEME=adw-gtk3-dark XCURSOR_THEME=Adwaita \
-    cage -s -d -- "$0" --in-cage "$scale"
+    cage -s -d -- "$0" --in-cage

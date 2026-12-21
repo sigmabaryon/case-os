@@ -2019,6 +2019,274 @@ def render_zed(pal, c) -> str:
     return json.dumps(family, indent=2) + "\n"
 
 
+def render_opencode(pal, c) -> str:
+    def hue_scale(role):
+        base = c[role]
+        steps = {
+            "100": blend(base, c["fg_bright"], 0.55),
+            "200": blend(base, c["fg_bright"], 0.30),
+            "300": blend(base, c["fg_bright"], 0.12),
+            "400": base,
+            "500": blend(base, c["bg"], 0.20),
+            "600": blend(base, c["bg"], 0.40),
+            "700": blend(base, c["bg"], 0.58),
+            "800": blend(base, c["bg"], 0.74),
+            "900": blend(base, c["bg"], 0.86),
+        }
+        return steps
+
+    hue = {"gray": hue_scale("fg")}
+    for name, role in (("red", "red"), ("orange", "string"), ("yellow", "yellow"),
+                       ("green", "green"), ("cyan", "cyan"), ("blue", "blue"),
+                       ("purple", "control")):
+        hue[name] = hue_scale(role)
+    hue["accent"] = "$hue.blue"
+    hue["interactive"] = "$hue.blue"
+    hue["neutral"] = "$hue.gray"
+    theme = {
+        "$schema": "https://opencode.ai/theme.json",
+        "base": {
+            "categorical": ["blue", "purple", "green", "orange", "red"],
+            "text": {
+                "base": c["fg"],
+                "muted": c["fg_dim"],
+                "action": {
+                    "primary": {
+                        "base": c["accent_fg"],
+                        "$disabled": c["muted"],
+                        "$focused": c["fg_bright"],
+                        "$selected": c["bg_list_active"],
+                    },
+                    "secondary": {"base": c["fg_dim"], "$hovered": c["fg_bright"]},
+                    "destructive": {"base": c["error"], "$disabled": c["muted"]},
+                },
+                "formfield": {
+                    "base": c["fg"],
+                    "$hovered": c["fg_bright"],
+                    "$focused": c["accent_fg"],
+                    "$pressed": c["accent_fg"],
+                    "$disabled": c["muted"],
+                    "$selected": c["fg_bright"],
+                },
+                "feedback": {
+                    "error": {"base": c["error"]},
+                    "warning": {"base": c["warning"]},
+                    "success": {"base": c["success"]},
+                    "info": {"base": c["info"]},
+                },
+            },
+            "background": {
+                "base": c["bg"],
+                "raised": {
+                    "base": c["bg_dark"],
+                    "high": c["bg_popup"],
+                    "max": c["bg_surface"],
+                },
+                "action": {
+                    "primary": {
+                        "base": "transparent",
+                        "$hovered": c["bg_list_inactive"],
+                        "$focused": c["accent"],
+                        "$selected": "transparent",
+                    },
+                    "secondary": {"base": "transparent"},
+                    "destructive": {"base": c["error"]},
+                },
+                "formfield": {"base": c["bg_dark"]},
+                "feedback": {
+                    "error": {"base": c["bg_diff_delete"]},
+                    "warning": {"base": c["bg_search"]},
+                    "success": {"base": c["bg_diff_add"]},
+                    "info": {"base": c["bg_diff_change"]},
+                },
+            },
+            "border": {"base": c["border"]},
+            "scrollbar": {"base": c["subtle"]},
+            "diff": {
+                "text": {
+                    "added": c["added"],
+                    "removed": c["removed"],
+                    "context": c["fg_dim"],
+                    "hunkHeader": c["accent_fg"],
+                },
+                "background": {
+                    "added": c["bg_diff_add"],
+                    "removed": c["bg_diff_delete"],
+                    "context": c["bg_dark"],
+                },
+                "highlight": {
+                    "added": blend(c["added"], c["bg"], 0.30),
+                    "removed": blend(c["removed"], c["bg"], 0.30),
+                },
+                "lineNumber": {
+                    "text": c["muted"],
+                    "background": {
+                        "added": c["bg_diff_add"],
+                        "removed": c["bg_diff_delete"],
+                    },
+                },
+            },
+            "syntax": {
+                "comment": c["comment"],
+                "keyword": c["keyword"],
+                "function": c["function"],
+                "variable": c["variable"],
+                "string": c["string"],
+                "number": c["number"],
+                "type": c["type"],
+                "operator": c["operator"],
+                "punctuation": c["punctuation"],
+            },
+            "markdown": {
+                "text": c["fg"],
+                "heading": c["heading"],
+                "link": c["link"],
+                "linkText": c["accent_fg"],
+                "code": c["string"],
+                "blockQuote": c["comment"],
+                "emphasis": c["control"],
+                "strong": c["fg_bright"],
+                "horizontalRule": c["border"],
+                "listItem": c["accent_fg"],
+                "listEnumeration": c["cyan"],
+                "image": c["link"],
+                "imageText": c["accent_fg"],
+                "codeBlock": c["fg"],
+            },
+            "@dialog": {
+                "background": {
+                    "base": c["bg_popup"],
+                    "raised": {
+                        "base": c["bg_popup"],
+                        "high": c["bg_surface"],
+                        "max": c["bg_surface"],
+                    },
+                    "action": {
+                        "primary": {"$hovered": c["bg_list_inactive"]},
+                    },
+                },
+            },
+        },
+        "dark": {"hue": hue},
+    }
+    return json.dumps(theme, indent=2, ensure_ascii=False) + "\n"
+
+
+def render_agy(pal, c) -> str:
+    colors = {
+        "bg": c["bg"],
+        "fg": c["fg"],
+        "accent": c["accent_fg"],
+        "border": c["border"],
+        "userFg": c["blue"],
+        "agentFg": c["success"],
+        "addFg": c["added"],
+        "addBg": c["bg_diff_add"],
+        "addWordBg": blend(c["added"], c["bg"], 0.30),
+        "removeFg": c["removed"],
+        "removeBg": c["bg_diff_delete"],
+        "removeWordBg": blend(c["removed"], c["bg"], 0.30),
+        "lineNumFg": c["muted"],
+        "toolFg": c["control"],
+        "taskFg": c["type"],
+        "errorFg": c["error"],
+        "warningFg": c["warning"],
+        "linkFg": c["link"],
+        "mutedFg": c["fg_dim"],
+        "dimFg": c["subtle"],
+        "hoverBg": c["bg_list_inactive"],
+        "searchBg": c["bg_search"],
+        "searchActiveBg": c["bg_search_current"],
+    }
+    code = {
+        "keyword": c["keyword"],
+        "string": c["string"],
+        "comment": c["comment"],
+        "number": c["number"],
+        "type": c["type"],
+        "func": c["function"],
+        "atom": c["constant"],
+        "variable": c["variable"],
+        "builtin": c["function"],
+        "operator": c["operator"],
+        "meta": c["control"],
+        "property": c["variable"],
+        "tag": c["keyword"],
+    }
+    theme = {
+        "name": "Dark Modern HC",
+        "base": "dark",
+        "light": False,
+        "paintScreen": False,
+        "cursor": c["cursor"],
+        "colors": colors,
+        "code": code,
+    }
+    return json.dumps(theme, indent=2, ensure_ascii=False) + "\n"
+
+
+def render_wiremix(pal, c) -> str:
+    styles = {
+        "default_device": ("accent_fg", None, "BOLD"),
+        "default_stream": ("accent_fg", None, "BOLD"),
+        "selector": ("accent_fg", None, "BOLD"),
+        "tab": ("fg_dim", None, None),
+        "tab_selected": ("fg_bright", "bg_list_active", "BOLD"),
+        "tab_marker": ("accent_fg", None, None),
+        "list_more": ("muted", None, None),
+        "node_title": ("fg", None, None),
+        "node_target": ("fg_dim", None, None),
+        "volume": ("fg", None, None),
+        "volume_empty": ("border", None, None),
+        "volume_filled": ("accent_fg", None, None),
+        "meter_inactive": ("border", None, None),
+        "meter_active": ("green", None, None),
+        "meter_overload": ("error", None, None),
+        "meter_center_inactive": ("border", None, None),
+        "meter_center_active": ("green", None, None),
+        "config_device": ("fg", None, None),
+        "config_profile": ("accent_fg", None, None),
+        "dropdown_icon": ("fg_dim", None, None),
+        "dropdown_border": ("border", None, None),
+        "dropdown_item": ("fg", None, None),
+        "dropdown_selected": ("fg_bright", "bg_list_active", "BOLD"),
+        "dropdown_more": ("muted", None, None),
+        "help_border": ("border", None, None),
+        "help_item": ("fg", None, None),
+        "help_more": ("muted", None, None),
+    }
+    lines = [
+        f"# {pal['name']} theme for wiremix.",
+        f"# {GENERATED}",
+        'theme = "dark-modern-hc"',
+        "",
+        "[themes.dark-modern-hc]",
+    ]
+    for key, (fg, bg, modifier) in styles.items():
+        parts = []
+        if fg:
+            parts.append(f'fg = "{c[fg]}"')
+        if bg:
+            parts.append(f'bg = "{c[bg]}"')
+        if modifier:
+            parts.append(f'add_modifier = "{modifier}"')
+        lines.append(f"{key} = {{ " + ", ".join(parts) + " }")
+    return "\n".join(lines) + "\n"
+
+
+def render_calinator(pal, c) -> str:
+    # Calinator's custom colours: its "match-omarchy" theme reads this file (crates/themes/src/omarchy.rs
+    # in v0.2.8) and derives every other shade from it.
+    keys = (
+        ("background", "bg"), ("foreground", "fg"), ("muted", "muted"), ("selection", "border"),
+        ("accent", "accent_fg"), ("red", "error"), ("green", "green"), ("yellow", "yellow"),
+        ("blue", "blue"), ("magenta", "magenta"),
+    )
+    lines = [f"# {pal['name']} colours for Calinator.", f"# {GENERATED}", 'mode = "dark"']
+    lines += [f'{key} = "{c[role]}"' for key, role in keys]
+    return "\n".join(lines) + "\n"
+
+
 def targets(pal, c):
     return {
         "system_files/usr/share/ghostty/themes/Dark Modern HC": render_ghostty(pal, c),
@@ -2041,6 +2309,11 @@ def targets(pal, c):
         "system_files/usr/share/case-os/claude/themes/vscode-dark-modern.json": render_claude(pal, c),
         "system_files/usr/share/case-os/herdr/theme.toml": render_herdr_theme(pal, c),
         "system_files/usr/share/case-os/zed/themes/Dark Modern HC.json": render_zed(pal, c),
+        "system_files/usr/share/case-os/opencode/themes/dark-modern-hc.json": render_opencode(pal, c),
+        "system_files/usr/share/case-os/agy/themes/dark-modern-hc.json": render_agy(pal, c),
+        "system_files/usr/share/case-os/codex/themes/dark-modern-hc.tmTheme": render_tmtheme(pal, c),
+        "system_files/usr/share/case-os/wiremix/wiremix.toml": render_wiremix(pal, c),
+        "system_files/usr/share/case-os/calinator/dark-modern-hc/colors.toml": render_calinator(pal, c),
     }
 
 

@@ -12,7 +12,7 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | --- | --- | --- |
 | Base | `quay.io/fedora/fedora-sway-atomic:45` | Fedora's maintained wlroots desktop: audio, portals, polkit agent, network, firmware, `tuned-ppd`, `thermald`, `intel_lpmd`, `systemd-resolved`. SELinux enforcing. The kernel is signed by Fedora, so Secure Boot works with no key to enrol. Updates are whole images and the previous one stays in the boot menu, which is the rollback. |
 | Compositor | `mango` 0.19.8, Fedora's package | Tiled layouts with nothing off screen, key modes built in, monitor rules by name, virtual outputs for remote streaming, plain-text config. Fedora's packaged version, not upstream's tip, which releases several times a week. |
-| Login | `greetd` running `/usr/libexec/case-os/greeter` (`gtkgreet` inside `cage`), all Fedora packages | A styled graphical login over the logo-less `default.png` matching the lock screen's card (the centred card would cover the wordmark); the pixel-art wave SVG sits above `label#clock` via GTK CSS, whose `shape-rendering="crispEdges"` keeps it crisp since GTK3 has no `image-rendering`. The launcher sets cage's output scale to 2 (with `wlr-randr`, since GTK3 ignores `GDK_SCALE` on Wayland) when the widest connected output's preferred mode is at least 2800 px wide and 1 below that (2560x1440 stays at 1; 2880x1800 panels and 4K use 2), unless `/etc/case-os/greeter-scale` holds 1, 2 or 3. `ReGreet` was declined (not packaged in Fedora; heavy Rust/GTK4/Relm4 build for a single-session system). Unused `tuigreet` and `sddm` are removed. |
+| Login | `greetd` running `/usr/libexec/case-os/greeter` (`gtkgreet` inside `cage`), all Fedora packages | A styled graphical login over the logo-less `default.png` matching the lock screen's card (the centred card would cover the wordmark); the pixel-art wave SVG sits above `label#clock` via GTK CSS, whose `shape-rendering="crispEdges"` keeps it crisp since GTK3 has no `image-rendering`. Inside cage the launcher picks the one output with the largest preferred mode (by width, then height), moves it to 0,0, sets its scale with `wlr-randr` (since GTK3 ignores `GDK_SCALE` on Wayland) from that output's own width: 2 at 2800 px and up (2880x1800 panels and 4K) and 1 below (2560x1440 stays at 1), unless `/etc/case-os/greeter-scale` holds 1, 2 or 3, and turns the other outputs off (a failed `--off` is ignored). While gtkgreet runs, a watcher polls every 2 s and turns on and scales a remaining output if the chosen one disappears. `ReGreet` was declined (not packaged in Fedora; heavy Rust/GTK4/Relm4 build for a single-session system). Unused `tuigreet` and `sddm` are removed. |
 | Lock and idle | `gtklock`, `gtklock-{userinfo,playerctl,battery}-module` (built in a Containerfile stage for gtklock 4.0), `swayidle`, `wlopm` | Clock, date, user/avatar line, media controls (when playing) and battery pill (when present) over the logo-less `default.png`, with the same SVG mark above `#clock-label` for the same reason; userinfo uses AccountsService's icon (new accounts get `~/.face` from `/etc/skel`) and falls back to `/usr/share/pixmaps/case-os.png` when none is set. After 15 s without input only the clock stays (screensaver). Unused `swaylock` is removed. Dims at 4 min, locks at 5, screens off at 6, and always locks before sleep. Not in a VM. |
 | Boot splash | Plymouth `two-step` (Fedora's own plugin), with a case-os theme generated at build time | The wave on the wallpaper's navy, a pixel ring while booting and a passphrase card in the login screen's style. See [Boot splash](#boot-splash). |
 | Bar, notifications, menus | `waybar` (in `/etc/xdg/waybar`), `swaync`, `swayosd` (`erikreider/swayosd` COPR), `vicinae` (`scottames/vicinae` COPR), `fuzzel`, `wlr-which-key` (v1.3.0, built in a Containerfile stage) | Pill-shaped modules with Nerd Font icons; a notification centre with a Notifications title and Clear all, do-not-disturb, a Summarize button (`case-os notify-summary`), media controls, compact cards and a critical-urgency stripe; `swayosd` (replacing `wob`) for volume, brightness and caps-lock OSD, with SwayOSD's own keycap icons for the lock keys and its volume and microphone names linked to Adwaita's symbolic icons, which its GResource lacks; Vicinae as the app launcher (see [Launcher](#launcher)); Vicinae also for clipboard history, the window list and the power, Wi-Fi, keybind, display and share pickers; `fuzzel` (replacing `rofi` and `wlogout`) for those pickers and the launcher while Vicinae's server is down; a layer-shell which-key popup (`$mod+d`). All Dark Modern HC, the dotfiles' palette. |
@@ -20,7 +20,7 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Displays | `ddcutil` (Fedora), `wlr-randr` (in the base), `/usr/libexec/case-os/brightness`, `/usr/libexec/case-os/display` | Brightness keys and `$mod+d h d b`/`B` act on the focused monitor: the laptop panel through its backlight, any other monitor over DDC/CI with `ddcutil` (its I2C bus found once with `ddcutil detect` and cached in `$XDG_RUNTIME_DIR`; a held key is coalesced into writes of the newest value only). Fedora's package loads `i2c-dev` and tags the buses `uaccess`, so there is no `i2c` group and no out-of-tree `ddcci` driver, which Secure Boot would refuse to load. `$mod+d h d s` sets the focused monitor's scale (with a suggestion from its EDID size, about 110 logical PPI) and its place left of, right of or above the other monitor, by writing one `monitor_rule` per monitor, matched by make, model and serial, into `~/.config/mango/monitors.conf`, which MangoWC re-applies on hotplug and reloads on change. `kanshi` and `wdisplays` were declined: that file is the setting. |
 | Audio, network and Bluetooth | `wiremix`, `bluetui` (v0.8.3, pinned musl binary in a Containerfile stage), `nmtui`, `nm-applet`, `nm-connection-editor` | Keyboard TUIs in a floating Ghostty popup (`org.case_os.popup`) opened from the leader menu or bar icons. `pavucontrol` and `blueman` were removed (Waybar's native Bluetooth module replaces `blueman-applet`). |
 | Screenshots | `grim`, `slurp`, `swappy`, `/usr/libexec/case-os/color-picker` | Region, focused-window (via MangoWC IPC) and full-screen captures annotated in `swappy`, plus a zero-dependency colour picker (`slurp -p` + `grim` PPM + `wl-copy` + swatch notification) instead of `hyprpicker` so the Hyprland stack stays out of the image. |
-| Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, fuzzel, Vicinae, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The same palette generates bat, btop, eza, lazygit and ripgrep themes, plus the shell's colour variables (LS_COLORS, fzf, grep, jq, less, gh's glamour style), written to `/usr/share/case-os/` (btop's to `/usr/share/btop/themes/`), and git's colours in `/etc/gitconfig`, which also sets `init.defaultBranch = main`. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
+| Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, fuzzel, Vicinae, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The same palette generates bat, btop, eza, lazygit, ripgrep, herdr, OpenCode, Antigravity CLI (agy), Codex, wiremix and Calinator themes, plus the shell's colour variables (LS_COLORS, fzf, grep, jq, less, gh's glamour style), written to `/usr/share/case-os/` (btop's to `/usr/share/btop/themes/`), and git's colours in `/etc/gitconfig`, which also sets `init.defaultBranch = main`. OpenCode, Codex, agy and wiremix are seeded per user by `17-tui-themes`; yazi and starship use ANSI colour names so they follow Ghostty's palette, and bluetui and nmtui use the terminal's ANSI colours; Calinator has built-in palettes only, so it is left at its own theme. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
 | File managers | `yazi` & `ya` (v26.9.1 musl zip in a Containerfile stage), `Thunar`, plus preview deps (`file`, `ffmpeg` (RPM Fusion, see Media codecs), `7zip`, `jq`, `poppler-utils`, `fd-find`, `ripgrep`, `fzf`, `zoxide`, `ImageMagick`, `wl-clipboard`) | `yazi` in a floating Ghostty popup (`$mod+e`) is the primary keyboard file manager with image/video/PDF/archive previews; its default config is `/usr/share/case-os/yazi` (git signs, `user@host` in the header, Zed as a second opener, smart-enter, toggle-pane, mount and chmod plugins), used through `YAZI_CONFIG_HOME` unless `~/.config/yazi` exists; it is read-only, so `ya pkg` needs a copy in `~/.config/yazi` first. `Thunar` stays as the graphical fallback (`$mod+Shift+e`). |
 | Terminal | `ghostty` (`scottames/ghostty` COPR, disabled after install), `/usr/share/case-os/ghostty/config`, `case-os-ghostty-config.service` | Image defaults live in `/usr/share/case-os/ghostty/config` so every `bootc upgrade` reaches existing accounts. Because Ghostty loads `config-file` entries *after* the file that declares them, `/etc/skel/.config/ghostty/config.ghostty` (and `case-os-ghostty-config.service`, which migrates unedited pre-existing skel copies by exact SHA-256 and leaves edited files alone) includes `/usr/share/case-os/ghostty/config` followed by `?local.conf` so per-user overrides in `~/.config/ghostty/local.conf` win. Defaults tuned for a keyboard-driven tiling session: `mouse-hide-while-typing`, `window-padding-balance`, `resize-overlay = never`, `confirm-close-surface = false` (no modal nag on `Super+q` for TUI popups or herdr), unfocused command-finish notifications after 15 s (`bell,notify` -> swaync + MangoWC urgent hint for `Super+u`), and a wlroots layer-shell quick-terminal dropdown (`Super+Shift+s`, `ghostty +toggle-quick-terminal`). `copy-on-select` stays at `primary` so selecting text never pollutes Vicinae's clipboard history; `sudo` shell integration stays off because Fedora installs `/usr/share/terminfo/x/xterm-ghostty` system-wide; scrollback (50 MB, compressed), working-directory inheritance and URL/OSC 8 links stay at Ghostty 1.4's defaults. |
 | Command-line tools | `bat`, `btop`, `duf`, `eza`, `fd-find`, `fzf`, `gh`, `jq`, `lazygit`, `ripgrep`, `zoxide` from Fedora; `starship` v1.28.0 as a pinned musl release in a Containerfile stage | The default tool set updates with the image (`duf` gives a clean, readable disk-free table on composefs/btrfs where raw `df -h` is noisy). `/etc/profile.d/zz-case-os-shell.sh` turns them on for an account without the dotfiles: starship's plain two-line prompt from `/usr/share/case-os/starship.toml` (unless `STARSHIP_CONFIG` or `~/.config/starship.toml` exists), a 100000-line timestamped history appended after every command, `zoxide init`, `fzf --bash` with `fd` as the search command and previews (bat for files, `eza --tree` for directories, the whole command for Ctrl-R with Ctrl-Y to copy), `eza` aliases for `ls`/`ll`/`la`/`lt`, the `lg`/`cm` aliases, `y` (yazi that leaves the shell where yazi was), mise activation when the account has mise, `EDITOR=zed --wait` in a graphical session when Zed is installed, and `bat` as `MANPAGER` (only when unset). The text the tools print for `eval` is cached in `~/.cache/case-os/bash/`, keyed on the binary and on a build-time stamp for `/usr` (ostree's mtimes are all 0), so a shell starts without running them. Their configs and colours are image defaults too — bat (theme and a cache built at image build time), eza, lazygit, ripgrep, yazi, readline (`inputrc`) and the shell's colour variables, all generated from the palette except yazi's config and the inputrc. Each is reached through an environment variable set only while the account has no file of its own, re-decided in every shell; lazygit layers the user's `config.yml` over the image's. The interactive part is bash and interactive only, skips its interactive part when `CASE_OS_SHELL=off`, and a user's own `~/.bashrc` wins. The agent CLIs, language toolchains and servers come from `/etc/mise/config.toml` and install per user at login (see [Per-user setup](#per-user-setup)); that file leaves out the tools the image ships. `starship` is not packaged in Fedora and the `atim/starship` COPR has failed every Fedora build since 1.19. `git-delta` was not added because nothing uses it. |
@@ -55,11 +55,15 @@ SVG and `case-os-symbolic`, with `places/distributor-logo.png` and `places/start
 in every size so anything asking for the distribution logo finds it (the hicolor cache is rebuilt
 after the files are copied); `/usr/share/pixmaps/case-os.png` and `/etc/skel/.face` (with
 `.face.icon` linked to it) give new users the same mark as their avatar. The desktop wallpaper
-uses the logo version at 3840x2160 and 2560x1440 because pixel art only stays crisp at
-whole-number scale factors: `/usr/libexec/case-os/wallpaper` picks 2560 for outputs whose current
-mode is 1280, 2560 or 5120 px wide and 3840 for 1920/3840/7680 (with a `*` default for later
-hotplugs) before `swaybg` renders it; login and lock keep the logo-less `default.png` because
-their centred card would cover the wordmark.
+uses the logo version at 3840x2160, 2560x1440 and 1920x1200 because pixel art only stays crisp at
+whole-number scale factors: the 1920x1200 image is a 480x300 crop of the native art at x4
+nearest neighbour (keeping the bright diagonal beam and dark lower-right corner), rendered by
+`build_files/wallpaper/render.py` with the wordmark sized for a 1920-wide canvas.
+`/usr/libexec/case-os/wallpaper` picks 3840 fill for outputs whose current mode exact-fits it
+(1920/3840/7680 wide), 2560 fill for 1280/2560/5120, the 1920x1200 fill where it is an exact
+whole or reciprocal scale (1920x1200, 3840x2400), and only then the fit choices, with a `*`
+default for later hotplugs, before `swaybg` renders it; login and lock keep the logo-less
+`default.png` because their centred card would cover the wordmark.
 `/usr/lib/os-release` keeps `ID=fedora` and gets `VARIANT_ID=case-os`, `VARIANT="case-os"`,
 `IMAGE_ID="case-os"`, `LOGO=case-os`, and `(case-os)` in place of `(Sway Atomic)` in
 `VERSION`/`PRETTY_NAME`; `LOGO=case-os` points menus and system pages at the icon above.
@@ -174,8 +178,8 @@ the initramfs is built: IBM Plex Sans on this image.
 | `system_files/usr/share/case-os/zed/`, `system_files/usr/libexec/case-os/zed-config`, `system_files/usr/libexec/case-os/user-setup.d/16-zed-config` | Zed's seed settings, keymap, tasks and generated theme, and the setup step that copies them once per user and links the theme | ours |
 | `system_files/usr/libexec/case-os/agent-usage` | the bar's agent quota line: reads the Claude Code limits file the image's status line writes, `agy usage --json` (cached, refreshed in the background) and `opencode stats` | ours |
 | `system_files/usr/libexec/case-os/backup`, `system_files/usr/lib/systemd/user/case-os-backup{,-plug}.service`, `system_files/usr/lib/systemd/user/case-os-backup.timer`, `system_files/usr/share/case-os/backup/excludes` | USB restic backup of the home directory: the `case-os backup` implementation, the plug and hourly timer units, and the generic restic exclude list | ours |
-| `system_files/usr/libexec/case-os/{notify-capture,notify-summary}`, `system_files/usr/lib/systemd/user/case-os-notify-capture.service`, `system_files/usr/share/case-os/notify-summary/opencode.json` | passive Notify capture service and per-user store, the on-demand notification summarizer, and its tool-less OpenCode agent config | ours |
-| `system_files/usr/libexec/case-os/claude-statusline`, `system_files/usr/libexec/case-os/user-setup.d/`, `system_files/usr/share/case-os/{claude,herdr,opencode}/`, `system_files/etc/skel/.config/btop/btop.conf` | Claude Code's status line wrapper (caches the `rate_limits` object `agent-usage` reads and draws the model · directory line), the `case-os-user-setup` steps that seed or merge per-account configs, and the seeded herdr and OpenCode configs, Claude theme, generated herdr theme and btop default | ours |
+| `system_files/usr/libexec/case-os/{notify-capture,notify-summary}`, `system_files/usr/lib/systemd/user/case-os-notify-capture.service`, `system_files/usr/share/case-os/notify-summary/opencode.json` | passive Notify capture service with open/closed server ids in the per-user store, the on-demand D-Bus notification summarizer (resident, clickable, with `--show` and app buttons), and its tool-less OpenCode agent config | ours |
+| `system_files/usr/libexec/case-os/claude-statusline`, `system_files/usr/libexec/case-os/user-setup.d/`, `system_files/usr/share/case-os/{claude,herdr,opencode,agy,codex,wiremix}/`, `system_files/etc/skel/.config/btop/btop.conf` | Claude Code's status line wrapper (caches the `rate_limits` object `agent-usage` reads and draws the model · directory line), the `case-os-user-setup` steps that seed or merge per-account configs, and the seeded herdr and OpenCode configs, Claude theme, generated herdr theme, generated OpenCode/agy/Codex/wiremix themes and btop default | ours |
 | `system_files/usr/lib/systemd/user/calinator.{service,path}`, `system_files/usr/share/applications/calinator.desktop`, `system_files/etc/skel/.config/calinator/config.toml` | Calinator's reminder daemon, its launcher entry (opens in the Ghostty popup; upstream's is `Terminal=true`, which fuzzel cannot open) and a first config that turns its self-updater off | ours |
 | `system_files/usr/libexec/case-os/ticktick` | TickTick quick-add tool (`case-os ticktick add\|login\|logout\|status\|retry`): parses a due time and reminder, queues when offline or signed out, and replays the queue | ours |
 | `system_files/usr/share/applications/case-os-ticktick.desktop` | "Add to TickTick" launcher entry running `/usr/libexec/case-os/ticktick add` | ours |
@@ -359,23 +363,30 @@ headed by host and path only, never the query. `Esc` does nothing; when no list 
 link opens in Zen with a notification. `CASE_OS_OPEN_URL_GUARD=1` skips the chooser on re-entry.
 Local files go straight to Zen.
 
-The rows are the default row, one per Space, and `Copy link`. Seen in the test VM on 2026-12-20
-with Zen 1.27.1b: the default row runs `flatpak run app.zen_browser.zen <url>`, so Zen applies its
-Space Routing. A matching route opens a full-window tab there with that Space's container;
-otherwise `little-window` opens Little Zen with the container of the Space in front (0 if none).
-It is labelled `<Space> (routed by Zen)`, `Little Zen`, or `Zen (Space in front)`.
+When Firefox's "Open external links in a container" extension
+(`{f069aec0-43c5-4bbf-b6b4-df95c4326b98}`) is installed and active in the profile's
+`extensions.json` and `containers.json` has public containers, the rows are the default row, one
+row per public container in `containers.json` order labelled with the container's name (also for
+routed links), and `Copy link`; there are no Space rows. A container row runs `flatpak run
+app.zen_browser.zen ext+container:id=firefox-container-<userContextId>&url=<urlencoded url>`,
+with that ext+container URL as one argv element (`ext+container:` is never accepted as an input
+scheme). Without the extension or with no containers, the rows are the default row, one per Space,
+and `Copy link`.
 
-A Space row's `flatpak run app.zen_browser.zen -space <uuid> <url>` switches the main window to
-that Space and opens the link in Little Zen with its container; `Ctrl+O` ("Open in <Space>") then
-moves it in, keeping the container. Rows are `Little Zen · <Space>` under `little-window` or `Zen
-· <Space>` otherwise, plus ` · <container>` if the Space's container is in `containers.json`. They
-are hidden for a routed link because a Space route matches before `-space` (`-space X <url>`
-routed to Y still lands in Y).
+The default row runs `flatpak run app.zen_browser.zen <url>`, so Zen applies its Space Routing.
+Seen in the test VM on 2026-12-20 with Zen 1.27.1b: a matching route opens a full-window tab
+there with that Space's container; otherwise `little-window` opens Little Zen with the container
+of the Space in front (0 if none). It is labelled `<Space> (routed by Zen)`, `Little Zen`, or
+`Zen (Space in front)`.
 
-There are no container rows or "open in web app" rows. A plain link to Little Zen takes the
-Space-in-front container; the `-space` row is how to get a given Space's container. A container
-that is no Space's default has no row because `-container` is only read after `-taskbar-tab`, with
-no `-container` flag outside web apps. `-taskbar-tab <id>` opens the web app's start URL
+Without the extension, a Space row's `flatpak run app.zen_browser.zen -space <uuid> <url>` switches
+the main window to that Space and opens the link in Little Zen with its container; `Ctrl+O`
+("Open in <Space>") then moves it in, keeping the container. Rows are `Little Zen · <Space>` under
+`little-window` or `Zen · <Space>` otherwise, plus ` · <container>` if the Space's container is in
+`containers.json`. They are hidden for a routed link because a Space route matches before `-space`
+(`-space X <url>` routed to Y still lands in Y).
+
+There are no "open in web app" rows: `-taskbar-tab <id>` opens the web app's start URL
 (`TaskbarTabs.openWindow` uses `aTaskbarTab.startUrl`).
 
 ### Little Zen
@@ -733,7 +744,7 @@ from the clock to start.
 
 ### Agent usage
 
-`/usr/libexec/case-os/agent-usage` prints `C 42% A 21% O 1.2M`: the highest used share of each
+`/usr/libexec/case-os/agent-usage` prints `CC 43% AG 21% OC 5.1k`: the highest used share of each
 tool's limits, and OpenCode's tokens today. Yellow from 80 %, red from 95 %. A click refreshes agy
 at once. Each source is optional and a missing one is left out:
 
@@ -770,34 +781,48 @@ and summary, and an empty list shows a centred, dim "No notifications".
 
 Nothing is sent anywhere until you press `Super+d n s` or the notification centre's Summarize
 button, which run `case-os notify-summary`. Its user service, `case-os-notify-capture.service`,
-runs with the graphical session and passively monitors
-`org.freedesktop.Notifications.Notify` on the session bus, appending one JSON object per line to
+runs with the graphical session and passively monitors the notification server's
+`org.freedesktop.Notifications.Notify` calls, replies, `NotificationClosed` signals and
+`NameOwnerChanged` on the session bus, recording one JSON object per line in
 `${XDG_STATE_HOME:-~/.local/state}/case-os/notifications.jsonl` (0700 directory, 0600 file, only
-the last 48 hours and at most the newest 500 entries). It drops 1Password notifications, its own
-`case-os summary` notifications and apps listed one per line in
+the last 48 hours and at most the newest 500 entries). Each record has the server's notification
+id, its open/closed state, the `desktop-entry` hint and the session-bus id and notification-server
+instance, so records from an earlier session or server are not open and restarting only
+`notify-capture` keeps the open state. It drops 1Password notifications, its own `case-os summary`
+notifications and apps listed one per line in
 `${XDG_CONFIG_HOME:-~/.config}/case-os/summarize-exclude`. Before writing, summaries and bodies
 mask text after a password/passcode/passwd/pin/otp/code/token/secret/key keyword, groups of 4-10
 digits, and 12+ character letter-and-digit tokens (API keys, base64, hex).
 
-On demand, it takes entries since
-`${XDG_STATE_HOME:-~/.local/state}/case-os/notify-summary.last` (or the last 12 hours when there
-is no mark or it is older than 12 hours), caps the list at the newest 200 entries / 24 kB, and
-sends it on stdin, never in argv, to OpenCode Go's DeepSeek V4.1 Flash by default:
-`opencode run --standalone --model opencode-go/deepseek-v4.1-flash --agent case-os-summarize`
-runs in a fresh temporary directory with `OPENCODE_CONFIG` pointing at
+On demand, it takes every notification still open on the current server, caps the list at the
+newest 200 entries / 24 kB, and sends it on stdin, never in argv, to OpenCode Go's DeepSeek V4.1
+Flash by default: `opencode run --standalone --model opencode-go/deepseek-v4.1-flash --agent
+case-os-summarize` runs in a fresh temporary directory with `OPENCODE_CONFIG` pointing at
 `/usr/share/case-os/notify-summary/opencode.json`, an agent with every permission denied and no
-tools, and a 60-second timeout. The result is one `notify-send -a "case-os summary"` notification
-titled `Notifications since HH:MM` (body truncated to 1500 characters), and the mark moves only
-after that succeeds. With nothing new it sends `No new notifications since HH:MM` and leaves the
-mark alone. If OpenCode is missing or `opencode auth list` shows no OpenCode credential, it sends
-`Notification summary needs OpenCode` (install with mise and run `opencode auth login`, choosing
-OpenCode Go) and exits 1; model errors, timeouts and empty output send `Notification summary
-failed` with a one-line reason and also leave the mark alone.
+tools, and a 60-second timeout. The notification is sent over D-Bus with Gio: first
+`Summarizing N notifications…`, then the result replaces it with the same id, titled `Summary of N
+notifications` with the body Pango-escaped and truncated to 1500 characters. It never expires
+(`expire_timeout 0`) and has the `resident` hint so clicking does not remove it. With nothing open
+it sends `No notifications to summarize`. If OpenCode is missing or `opencode auth list` shows no
+OpenCode credential, it replaces the progress notification with `Notification summary needs
+OpenCode` (install with mise and run `opencode auth login`, choosing OpenCode Go) and exits 1;
+model errors, timeouts and empty output replace it with `Notification summary failed` and a
+one-line reason.
+
+A click runs the default action `ghostty --class=org.case_os.popup --title=Summary -e
+/usr/libexec/case-os/hold case-os notify-summary --show`, which prints the last summary (saved
+0600 as `${XDG_STATE_HOME:-~/.local/state}/case-os/notify-summary.json`) followed by the
+notifications it covered grouped by app with their times. Up to three buttons `Open <app>` are
+added for the most important apps in the captured records (critical urgency first, then most
+recent) when they resolve to a running window (`mango-ipc get all-clients`, focused with
+`dispatch focusid,client,<id>`) or an installed desktop entry (`gtk-launch`). The process stays to
+handle clicks until its notification is closed or the server goes away; a new run closes the
+previous summary first, so there is at most one listener. The Summarize button backgrounds it so
+the centre is not blocked.
 
 `${XDG_CONFIG_HOME:-~/.config}/case-os/summarize.toml` can override `model` (default
-`opencode-go/deepseek-v4.1-flash`), `timeout` (60 seconds), `hours` (12, the look-back with no mark
-or an old mark) and `command` (an argv run instead of OpenCode, with the same stdin, cwd and
-timeout).
+`opencode-go/deepseek-v4.1-flash`), `timeout` (60 seconds) and `command` (an argv run instead of
+OpenCode, with the same stdin, cwd and timeout). An old `hours` key is ignored.
 
 ### Night light
 
@@ -930,6 +955,7 @@ choice wins and a pre-existing dotfiles setup keeps its own files.
   changes or removes an existing key, writes through symlinks keeping the mode, and prints which
   keys it added. An existing file that is not valid JSON gets a warning and is not written.
 - **`16-zed-config`** runs `/usr/libexec/case-os/zed-config`: seeds `~/.config/zed/settings.json`, `keymap.json` and `tasks.json` once per user and links the generated theme, leaving existing files and links alone.
+- **`17-tui-themes`** links the generated Dark Modern HC themes into `~/.config/opencode/themes/dark-modern-hc.json`, `~/.codex/themes/dark-modern-hc.tmTheme` and `~/.gemini/antigravity-cli/themes/dark-modern-hc.json`, and seeds `cli.json` (`theme.name = "dark-modern-hc"`, `mode = "dark"`), Codex `config.toml` (`[tui] theme = "dark-modern-hc"`), agy `settings.json` (`colorScheme = "Dark Modern HC"`) and `~/.config/wiremix/wiremix.toml` (`theme = "dark-modern-hc"` and its `[themes.dark-modern-hc]` table). Calinator's only custom theme follows Omarchy's colours, so without an Omarchy directory `~/.config/omarchy/current/theme` is linked to `/usr/share/case-os/calinator/dark-modern-hc`; a theme picked in the app still wins. It adds only missing files and keys, preserves existing files, symlinks and values, and writes through symlinks keeping their mode.
 - **`30-herdr-integrations`** installs herdr's integrations for the agent CLIs that are installed
   (Claude Code, Codex, OpenCode and agy). It exits 75 until herdr is installed; a tool that is not
   installed yet is skipped, and agy is skipped silently until `~/.gemini/config` exists.

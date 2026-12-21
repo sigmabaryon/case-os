@@ -57,7 +57,7 @@ def main():
     subprocess.run(["wl-copy", "-n"], input=hx, text=True, check=False)
     swatch = os.path.join(os.environ.get("XDG_RUNTIME_DIR", "/tmp"), "case-os-color-swatch.png")
     write_swatch_png(swatch, r, g, b)
-    subprocess.run(["notify-send", "-i", swatch, "Color picked", f"{hx}  rgb({r}, {g}, {b})"], check=False)
+    subprocess.run(["notify-send", "-i", swatch, "--", "Color picked", f"{hx}  rgb({r}, {g}, {b})"], check=False)
 
 
 if __name__ == "__main__":

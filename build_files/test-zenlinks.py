@@ -18,6 +18,7 @@ import time
 import unittest
 from pathlib import Path
 from unittest import mock
+from urllib.parse import quote
 
 sys.dont_write_bytecode = True
 
@@ -318,6 +319,32 @@ class Lz4AndProfileTests(unittest.TestCase):
         write_text(tmp / "taskbartabs/taskbartabs.json", json.dumps({"taskbarTabs": entries}))
         self.assertEqual(zenlib.read_taskbar_tabs(tmp), expected)
 
+    def test_container_link_extension_active(self):
+        ext = "{f069aec0-43c5-4bbf-b6b4-df95c4326b98}"
+        self.assertEqual(zenlib.CONTAINER_LINK_EXTENSION, ext)
+        self.assertTrue(zenlib.parse_extension_active({
+            "addons": [{"id": ext, "active": True, "userDisabled": False}],
+        }))
+        self.assertFalse(zenlib.parse_extension_active({
+            "addons": [{"id": ext, "active": False}],
+        }))
+        self.assertFalse(zenlib.parse_extension_active({
+            "addons": [{"id": ext, "active": True, "userDisabled": True}],
+        }))
+        self.assertFalse(zenlib.parse_extension_active({
+            "addons": [{"id": "other", "active": True}],
+        }))
+        self.assertFalse(zenlib.parse_extension_active({"addons": "bad"}))
+        self.assertFalse(zenlib.parse_extension_active([]))
+        tmp = Path(tempfile.mkdtemp())
+        self.assertFalse(zenlib.read_extension_active(tmp))
+        write_text(tmp / "extensions.json", json.dumps({
+            "addons": [{"id": ext, "active": True}],
+        }))
+        self.assertTrue(zenlib.read_extension_active(tmp))
+        write_text(tmp / "extensions.json", "{not json")
+        self.assertFalse(zenlib.read_extension_active(tmp, attempts=1))
+
     def test_urls_and_header(self):
         self.assertEqual(zenlib.validate_url("  https://example.org/path?x=1  "), "https://example.org/path?x=1")
         self.assertEqual(zenlib.validate_url("http://example.com/"), "http://example.com/")
@@ -385,7 +412,7 @@ class RowsTests(unittest.TestCase):
             {"id": 1, "name": "Personal Container", "color": "", "icon": ""},
         ]
 
-    def rows(self, routing, spaces=None, containers=None):
+    def rows(self, routing, spaces=None, containers=None, container_links=False):
         if spaces is None:
             spaces = self.spaces
         if containers is None:
@@ -395,6 +422,7 @@ class RowsTests(unittest.TestCase):
                 "spaces": spaces,
                 "routing": routing,
                 "containers": containers,
+                "container_links": container_links,
             })
 
     def test_default_labels_and_space_rows(self):
@@ -486,6 +514,59 @@ class RowsTests(unittest.TestCase):
         self.assertEqual(
             [r["label"] for r in rows if r["kind"] == "space"],
             ["Little Zen · Personal", "Little Zen · Work", "Little Zen · Shopping"],
+        )
+
+    def test_container_rows_with_extension_active(self):
+        url = "https://example.org/a b?x=1&y=2#frag%2B+plus"
+        containers = [
+            {"id": 3, "name": "Work"},
+            {"id": 1, "name": "Personal Container"},
+        ]
+        with mock.patch.dict(os.environ, {"CASE_OS_FLATPAK": "/test/flatpak"}):
+            routed = self.mod.rows(url, {
+                "spaces": self.spaces,
+                "routing": {
+                    "routes": [{"reference": "example.org", "matchType": "contains",
+                                "openIn": UUID_B}],
+                    "default": "little-window",
+                },
+                "containers": containers,
+                "container_links": True,
+            })
+        self.assertEqual(
+            [r["label"] for r in routed],
+            ["Work (routed by Zen)", "Work", "Personal Container", "Copy link"],
+        )
+        self.assertEqual([r["kind"] for r in routed],
+                         ["default", "container", "container", "copy"])
+        self.assertEqual(
+            routed[1]["argv"],
+            [
+                "/test/flatpak", "run", "app.zen_browser.zen",
+                "ext+container:id=firefox-container-3&url=" + quote(url, safe=""),
+            ],
+        )
+        self.assertEqual(len(routed[1]["argv"]), 4)
+        self.assertEqual(
+            routed[2]["argv"][-1],
+            "ext+container:id=firefox-container-1&url=" + quote(url, safe=""),
+        )
+
+        # No containers: keep the Space rows even with the extension active.
+        rows = self.rows(
+            {"routes": [], "default": "little-window"},
+            containers=[],
+            container_links=True,
+        )
+        self.assertEqual(
+            [r["label"] for r in rows],
+            [
+                "Little Zen",
+                "Little Zen · Personal",
+                "Little Zen · Work",
+                "Little Zen · Shopping",
+                "Copy link",
+            ],
         )
 
     def test_space_rows_order_and_copy_last(self):
@@ -763,6 +844,55 @@ sys.exit(2)
         menu = json.loads(wait_for(self.record_menu))
         self.assertEqual(menu["argv"][-2:], ["--", "example.org/path"])
         self.assertEqual(menu["stdin"], "Little Zen\nLittle Zen · Personal · Personal Container\nCopy link\n")
+
+    def test_container_rows_from_active_extension_in_profile(self):
+        profile = self.write_zen_profile(
+            [{"uuid": UUID_A, "name": "Personal", "containerTabId": 1}],
+            {"routes": [], "defaultRouteExternal": "little-window"},
+            containers={
+                "identities": [
+                    {"userContextId": 1, "name": "Personal", "public": True},
+                    {"userContextId": 2, "name": "Secret", "public": False},
+                    {"userContextId": 3, "l10nId": "user-context-work", "public": True},
+                ]
+            },
+        )
+        write_text(profile / "extensions.json", json.dumps({
+            "addons": [{
+                "id": "{f069aec0-43c5-4bbf-b6b4-df95c4326b98}",
+                "active": True,
+                "userDisabled": False,
+            }],
+        }))
+        url = "https://example.org/path?a=1&b=2#frag%25+plus space"
+        env = self.env(extra={"MENU_STUB_CHOICE": "1"})
+        result = self.run_open_url(url, env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = self.flatpak_record()
+        self.assertEqual(
+            record["argv"],
+            [
+                "run", "app.zen_browser.zen",
+                "ext+container:id=firefox-container-1&url=" + quote(url, safe=""),
+            ],
+        )
+        menu = json.loads(wait_for(self.record_menu))
+        self.assertEqual(menu["stdin"], "Little Zen\nPersonal\nWork\nCopy link\n")
+
+        # Without the extension the Space rows stay.
+        (profile / "extensions.json").unlink()
+        self.record_menu.unlink()
+        self.record_flatpak.unlink()
+        env = self.env(extra={"MENU_STUB_CHOICE": "1"})
+        result = self.run_open_url(url, env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        record = self.flatpak_record()
+        self.assertEqual(record["argv"], ["run", "app.zen_browser.zen", "-space", UUID_A, url])
+        menu = json.loads(wait_for(self.record_menu))
+        self.assertEqual(
+            menu["stdin"],
+            "Little Zen\nLittle Zen · Personal · Personal\nCopy link\n",
+        )
 
     def test_container_read_error_drops_only_suffix(self):
         self.write_zen_profile(

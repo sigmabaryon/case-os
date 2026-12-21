@@ -1,12 +1,15 @@
 #!/usr/bin/python3
-"""Summarize recent desktop notifications in one notification, only when asked.
+"""Summarize the notifications still in the desktop notification centre, only when asked.
 
-Reads the JSONL store written by case-os notify-capture, takes the entries since the last summary
-(or the look-back window), sends a prompt to OpenCode on stdin with no tools and every permission
-denied, then sends the resulting plain-text summary with notify-send. Nothing is sent anywhere
+Reads the JSONL store written by case-os notify-capture, keeps the entries still open on the
+current session bus and notification server, sends a prompt to OpenCode on stdin with no tools
+and every permission denied, then sends the resulting plain-text summary over D-Bus as a
+resident notification. A click opens the full text with `case-os notify-summary --show`; up to
+three buttons open the most important apps from captured records. Nothing is sent anywhere
 until this runs (`case-os notify-summary`).
 """
 
+import html
 import json
 import math
 import os
@@ -18,15 +21,33 @@ import tempfile
 import time
 import tomllib
 
+import gi
+
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+
 DEFAULT_MODEL = "opencode-go/deepseek-v4.1-flash"
 DEFAULT_TIMEOUT = 60
-DEFAULT_HOURS = 12
 MAX_ENTRIES = 200
 MAX_PROMPT_BYTES = 24 * 1024
 MAX_BODY_CHARS = 1500
 AUTH_CHECK_TIMEOUT = 15
 OWN_APP = "case-os summary"
 ICON = "view-list-symbolic"
+NOTIFY_BUS = "org.freedesktop.Notifications"
+NOTIFY_PATH = "/org/freedesktop/Notifications"
+NOTIFY_IFACE = "org.freedesktop.Notifications"
+DEFAULT_MANGO_IPC = "/usr/libexec/case-os/mango-ipc"
+SHOW_ARGV = [
+    "ghostty",
+    "--class=org.case_os.popup",
+    "--title=Summary",
+    "-e",
+    "/usr/libexec/case-os/hold",
+    "case-os",
+    "notify-summary",
+    "--show",
+]
 
 PROMPT_HEADER = (
     "Summarize these desktop notifications for the user in at most 5 short bullet lines. "
@@ -62,8 +83,12 @@ def store_path():
     return os.path.join(_state_dir(), "notifications.jsonl")
 
 
-def mark_path():
-    return os.path.join(_state_dir(), "notify-summary.last")
+def summary_path():
+    return os.path.join(_state_dir(), "notify-summary.json")
+
+
+def current_path():
+    return os.path.join(_state_dir(), "notify-summary.current.json")
 
 
 def config_path():
@@ -71,6 +96,52 @@ def config_path():
         os.path.expanduser("~"), ".config"
     )
     return os.path.join(base, "case-os", "summarize.toml")
+
+
+def ensure_state_dir():
+    directory = _state_dir()
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    try:
+        if (os.stat(directory).st_mode & 0o777) != 0o700:
+            os.chmod(directory, 0o700)
+    except OSError:
+        pass
+    return directory
+
+
+def write_private_json(path, obj):
+    directory = ensure_state_dir()
+    fd, tmp = tempfile.mkstemp(prefix=".notify-summary.", suffix=".tmp", dir=directory)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fd = -1
+            json.dump(obj, fh, ensure_ascii=False, separators=(",", ":"))
+            fh.write("\n")
+            fh.flush()
+            os.fsync(fh.fileno())
+        os.replace(tmp, path)
+        tmp = None
+    finally:
+        if fd >= 0:
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+
+
+def read_json_file(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            obj = json.load(fh)
+    except Exception:
+        return None
+    return obj if isinstance(obj, dict) else None
 
 
 def shipped_opencode_config():
@@ -83,7 +154,6 @@ def load_config():
     cfg = {
         "model": DEFAULT_MODEL,
         "timeout": DEFAULT_TIMEOUT,
-        "hours": DEFAULT_HOURS,
         "command": None,
     }
     path = config_path()
@@ -109,16 +179,6 @@ def load_config():
         ):
             raise ConfigError("invalid timeout in summarize.toml")
         cfg["timeout"] = value
-    if "hours" in data:
-        value = data["hours"]
-        if (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not math.isfinite(value)
-            or value <= 0
-        ):
-            raise ConfigError("invalid hours in summarize.toml")
-        cfg["hours"] = value
     if "command" in data:
         value = data["command"]
         if (
@@ -128,6 +188,7 @@ def load_config():
         ):
             raise ConfigError("invalid command in summarize.toml")
         cfg["command"] = list(value)
+    # An old "hours" key is ignored.
     return cfg
 
 
@@ -160,27 +221,57 @@ def read_entries(path):
             app = obj.get("app") if isinstance(obj.get("app"), str) else ""
             summary = obj.get("summary") if isinstance(obj.get("summary"), str) else ""
             body = obj.get("body") if isinstance(obj.get("body"), str) else ""
-            entries.append({"t": t, "app": app, "summary": summary, "body": body})
+            desktop_entry = (
+                obj.get("desktop_entry")
+                if isinstance(obj.get("desktop_entry"), str)
+                else ""
+            )
+            ident = obj.get("id")
+            if isinstance(ident, bool) or not isinstance(ident, int):
+                ident = None
+            bus = obj.get("bus") if isinstance(obj.get("bus"), str) else ""
+            server = obj.get("server") if isinstance(obj.get("server"), str) else ""
+            urgency = obj.get("urgency")
+            if isinstance(urgency, bool) or not isinstance(urgency, int):
+                urgency = 1
+            entries.append({
+                "t": t,
+                "app": app,
+                "summary": summary,
+                "body": body,
+                "desktop_entry": desktop_entry,
+                "urgency": urgency,
+                "id": ident,
+                "open": obj.get("open") is True,
+                "bus": bus,
+                "server": server,
+            })
     entries.sort(key=lambda entry: entry["t"])
     return entries
 
 
-def read_mark(path):
-    try:
-        with open(path, "r", encoding="utf-8") as fh:
-            text = fh.read().strip()
-        if not text:
-            return None
-        value = float(text)
-        if not math.isfinite(value):
-            return None
-        return value
-    except Exception:
-        return None
+def open_entries(entries, bus_id, server_owner):
+    if not bus_id or not server_owner:
+        return []
+    result = []
+    for entry in entries:
+        if (
+            entry["open"]
+            and entry["id"] is not None
+            and entry["bus"] == bus_id
+            and entry["server"] == server_owner
+        ):
+            result.append(entry)
+    result.sort(key=lambda entry: entry["t"])
+    return result
 
 
 def one_line(text):
     return re.sub(r"\s+", " ", str(text)).strip()
+
+
+def escape_markup(text):
+    return html.escape(str(text), quote=False)
 
 
 def format_entry(entry):
@@ -335,118 +426,679 @@ def call_model(prompt, cfg, opencode=None):
     return text
 
 
-def send_notification(summary, body=None):
-    argv = ["notify-send", "-a", OWN_APP, "-i", ICON, summary]
-    if body is not None:
-        argv.append(body)
+# D-Bus ----------------------------------------------------------------------------------------
+
+
+def connect_session():
     try:
-        subprocess.run(
+        return Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except Exception as exc:
+        sys.stderr.write(f"notify-summary: session bus unavailable: {exc}\n")
+        sys.stderr.flush()
+        return None
+
+
+def bus_identity(connection):
+    bus_id = ""
+    server = None
+    try:
+        reply = connection.call_sync(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetId",
+            None,
+            GLib.VariantType.new("(s)"),
+            Gio.DBusCallFlags.NONE,
+            5000,
+            None,
+        )
+        bus_id = reply.unpack()[0]
+    except Exception:
+        pass
+    try:
+        reply = connection.call_sync(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetNameOwner",
+            GLib.Variant("(s)", (NOTIFY_BUS,)),
+            GLib.VariantType.new("(s)"),
+            Gio.DBusCallFlags.NONE,
+            5000,
+            None,
+        )
+        server = reply.unpack()[0]
+    except Exception:
+        server = None
+    return bus_id, server
+
+
+def get_name_owner(connection):
+    try:
+        reply = connection.call_sync(
+            "org.freedesktop.DBus",
+            "/org/freedesktop/DBus",
+            "org.freedesktop.DBus",
+            "GetNameOwner",
+            GLib.Variant("(s)", (NOTIFY_BUS,)),
+            GLib.VariantType.new("(s)"),
+            Gio.DBusCallFlags.NONE,
+            5000,
+            None,
+        )
+        return reply.unpack()[0]
+    except Exception:
+        return None
+
+
+def send_notify(connection, summary, body="", *, replaces_id=0, actions=None,
+                resident=False, expire_timeout=0):
+    hints = {}
+    if resident:
+        hints["resident"] = GLib.Variant("b", True)
+    params = GLib.Variant(
+        "(susssasa{sv}i)",
+        (
+            OWN_APP,
+            int(replaces_id),
+            ICON,
+            summary,
+            body,
+            actions or [],
+            hints,
+            int(expire_timeout),
+        ),
+    )
+    reply = connection.call_sync(
+        NOTIFY_BUS,
+        NOTIFY_PATH,
+        NOTIFY_IFACE,
+        "Notify",
+        params,
+        GLib.VariantType.new("(u)"),
+        Gio.DBusCallFlags.NONE,
+        5000,
+        None,
+    )
+    return int(reply.unpack()[0])
+
+
+def close_notification(connection, ident):
+    try:
+        connection.call_sync(
+            NOTIFY_BUS,
+            NOTIFY_PATH,
+            NOTIFY_IFACE,
+            "CloseNotification",
+            GLib.Variant("(u)", (int(ident),)),
+            None,
+            Gio.DBusCallFlags.NONE,
+            5000,
+            None,
+        )
+    except Exception:
+        pass
+
+
+def notify_failure(reason, connection=None, progress_id=None):
+    reason = one_line(reason) or "unknown error"
+    if connection is None:
+        connection = connect_session()
+    if connection is None:
+        sys.stderr.write(f"notify-summary: {reason}\n")
+        sys.stderr.flush()
+        return
+    try:
+        send_notify(
+            connection,
+            "Notification summary failed",
+            escape_markup(reason[:500]),
+            replaces_id=progress_id or 0,
+            expire_timeout=-1,
+        )
+    except Exception as exc:
+        sys.stderr.write(f"notify-summary: failure notification failed: {exc}\n")
+        sys.stderr.flush()
+
+
+def notify_needs_opencode(connection, progress_id):
+    try:
+        send_notify(
+            connection,
+            "Notification summary needs OpenCode",
+            escape_markup(
+                "Install it with mise (it is in /etc/mise/config.toml) and run "
+                "`opencode auth login`, choosing OpenCode Go."
+            ),
+            replaces_id=progress_id,
+            expire_timeout=-1,
+        )
+    except Exception:
+        pass
+
+
+def close_previous(connection, bus_id, server):
+    state = read_json_file(current_path())
+    if state is not None:
+        ident = state.get("id")
+        same_bus = state.get("bus") == bus_id
+        same_server = state.get("server") == server and bool(server)
+        if (
+            isinstance(ident, int)
+            and not isinstance(ident, bool)
+            and ident >= 0
+            and same_bus
+            and same_server
+        ):
+            close_notification(connection, ident)
+    try:
+        os.unlink(current_path())
+    except OSError:
+        pass
+
+
+def clear_current(ident, bus_id):
+    state = read_json_file(current_path())
+    if state is None:
+        return
+    if state.get("id") == ident and state.get("bus") == bus_id:
+        try:
+            os.unlink(current_path())
+        except OSError:
+            pass
+
+
+# Last summary and --show ------------------------------------------------------
+
+
+def save_last_summary(summary, covered):
+    payload = {
+        "saved_at": time.time(),
+        "summary": summary,
+        "notifications": [
+            {
+                "t": entry["t"],
+                "app": entry["app"],
+                "summary": entry["summary"],
+                "body": entry["body"],
+                "urgency": entry["urgency"],
+                "desktop_entry": entry["desktop_entry"],
+            }
+            for entry in covered
+        ],
+    }
+    write_private_json(summary_path(), payload)
+
+
+def format_show(payload):
+    lines = [str(payload.get("summary") or "").rstrip("\n")]
+    notifications = payload.get("notifications")
+    if not isinstance(notifications, list):
+        notifications = []
+    entries = []
+    for item in notifications:
+        if not isinstance(item, dict):
+            continue
+        t = item.get("t")
+        if isinstance(t, bool) or not isinstance(t, (int, float)):
+            continue
+        entries.append(item)
+    entries.sort(key=lambda item: float(item["t"]))
+    groups = {}
+    order = []
+    for item in entries:
+        app = item.get("app") if isinstance(item.get("app"), str) else ""
+        if not app:
+            app = (
+                item.get("desktop_entry")
+                if isinstance(item.get("desktop_entry"), str)
+                else ""
+            )
+        app = one_line(app) or "Unknown"
+        if app not in groups:
+            groups[app] = []
+            order.append(app)
+        clock = time.strftime("%H:%M", time.localtime(float(item["t"])))
+        title = one_line(item.get("summary") or "")
+        body = one_line(item.get("body") or "")
+        text = title
+        if body:
+            text = f"{text} — {body}" if text else body
+        groups[app].append(f"  {clock}  {text}".rstrip())
+    for app in order:
+        lines.append("")
+        lines.append(app)
+        lines.extend(groups[app])
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def show_last():
+    payload = read_json_file(summary_path())
+    if payload is None:
+        sys.stdout.write("No summary saved\n")
+        return 0
+    sys.stdout.write(format_show(payload))
+    return 0
+
+
+# Action buttons ---------------------------------------------------------------
+
+
+def mango_ipc_bin():
+    return os.environ.get("CASE_OS_MANGO_IPC") or DEFAULT_MANGO_IPC
+
+
+def get_clients():
+    try:
+        result = subprocess.run(
+            [mango_ipc_bin(), "get", "all-clients"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            errors="replace",
+            timeout=2,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return []
+    if result.returncode != 0:
+        return []
+    try:
+        data = json.loads(result.stdout or "[]")
+    except ValueError:
+        return []
+    if isinstance(data, dict):
+        data = data.get("clients")
+    if not isinstance(data, list):
+        return []
+    return [client for client in data if isinstance(client, dict)]
+
+
+def desktop_dirs():
+    home = os.path.expanduser("~")
+    data_home = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local/share")
+    data_dirs = os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share"
+    dirs = [os.path.join(data_home, "applications")]
+    for directory in data_dirs.split(":"):
+        if directory:
+            dirs.append(os.path.join(directory, "applications"))
+    dirs += [
+        os.path.join(home, ".local/share/flatpak/exports/share/applications"),
+        "/var/lib/flatpak/exports/share/applications",
+    ]
+    result = []
+    for directory in dirs:
+        if directory not in result:
+            result.append(directory)
+    return result
+
+
+def find_desktop_entry(names):
+    for name in names:
+        if not isinstance(name, str):
+            continue
+        candidate = name.strip()
+        if not candidate or "/" in candidate or candidate in (".", ".."):
+            continue
+        filename = candidate if candidate.endswith(".desktop") else candidate + ".desktop"
+        for directory in desktop_dirs():
+            if os.path.isfile(os.path.join(directory, filename)):
+                return filename[: -len(".desktop")]
+    return None
+
+
+def client_appid(client):
+    for key in ("appid", "app_id", "class"):
+        value = client.get(key)
+        if isinstance(value, str) and value:
+            return value
+    return ""
+
+
+def client_matches(client, names):
+    appid = client_appid(client).casefold()
+    if not appid:
+        return False
+    for name in names:
+        if not isinstance(name, str):
+            continue
+        candidate = name.strip().casefold()
+        if not candidate:
+            continue
+        if candidate.endswith(".desktop"):
+            candidate = candidate[: -len(".desktop")]
+        if appid == candidate or appid == candidate + ".desktop":
+            return True
+    return False
+
+
+def resolve_buttons(records):
+    """Return (dbus_action_array, action_map) from the captured records only."""
+    groups = {}
+    order = []
+    for record in records:
+        app = record.get("app") if isinstance(record.get("app"), str) else ""
+        desktop_entry = (
+            record.get("desktop_entry")
+            if isinstance(record.get("desktop_entry"), str)
+            else ""
+        )
+        label = one_line(app or desktop_entry)
+        if not label:
+            continue
+        key = label.casefold()
+        group = groups.get(key)
+        if group is None:
+            group = {
+                "label": label,
+                "critical": False,
+                "latest": 0.0,
+                "names": [],
+            }
+            groups[key] = group
+            order.append(key)
+        urgency = record.get("urgency")
+        if urgency == 2:
+            group["critical"] = True
+        t = record.get("t")
+        if isinstance(t, (int, float)) and not isinstance(t, bool):
+            group["latest"] = max(group["latest"], float(t))
+        for name in (desktop_entry, app):
+            if isinstance(name, str) and name.strip() and name not in group["names"]:
+                group["names"].append(name)
+
+    clients = get_clients()
+    candidates = sorted(
+        (groups[key] for key in order),
+        key=lambda group: (group["critical"], group["latest"]),
+        reverse=True,
+    )
+    buttons = []
+    action_map = {}
+    used_targets = set()
+    for group in candidates:
+        if len(buttons) >= 3:
+            break
+        action = None
+        target = None
+        for client in clients:
+            if not client_matches(client, group["names"]):
+                continue
+            cid = client.get("id")
+            if cid is None:
+                continue
+            target = ("focus", str(cid))
+            break
+        if target is not None:
+            if target in used_targets:
+                continue
+            action = target
+        else:
+            desktop = find_desktop_entry(group["names"])
+            if desktop is None:
+                continue
+            target = ("launch", desktop)
+            if target in used_targets:
+                continue
+            action = target
+        used_targets.add(target)
+        key = f"open-{len(buttons) + 1}"
+        buttons.append((key, f"Open {group['label'][:60]}"))
+        action_map[key] = action
+
+    actions = ["default", "Show summary"]
+    for key, label in buttons:
+        actions.extend([key, label])
+    return actions, action_map
+
+
+# Listener ---------------------------------------------------------------------
+
+
+def launch_detached(argv):
+    try:
+        subprocess.Popen(
             argv,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
-            check=False,
+            start_new_session=True,
+            close_fds=True,
+        )
+        return True
+    except OSError as exc:
+        sys.stderr.write(f"notify-summary: could not start {argv[0]}: {exc}\n")
+        sys.stderr.flush()
+        return False
+
+
+def run_action(action):
+    kind, value = action
+    if kind == "focus":
+        try:
+            subprocess.run(
+                [mango_ipc_bin(), "dispatch", f"focusid,client,{value}"],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=5,
+                check=False,
+            )
+        except (OSError, subprocess.SubprocessError):
+            pass
+    elif kind == "launch":
+        launch_detached(["gtk-launch", value])
+
+
+def listen(connection, ident, bus_id, action_map, server):
+    loop = GLib.MainLoop()
+    subscriptions = []  # noqa: F841
+
+    def on_action(_conn, _sender, _path, _iface, _signal, params, _data):
+        try:
+            nid, key = params.unpack()
+        except Exception:
+            return
+        if nid != ident:
+            return
+        if key == "default":
+            launch_detached(SHOW_ARGV)
+        elif key in action_map:
+            run_action(action_map[key])
+
+    def on_closed(_conn, _sender, _path, _iface, _signal, params, _data):
+        try:
+            nid, _reason = params.unpack()
+        except Exception:
+            return
+        if nid == ident:
+            loop.quit()
+
+    def on_name_owner(_conn, _sender, _path, _iface, _signal, params, _data):
+        try:
+            name, _old, new_owner = params.unpack()
+        except Exception:
+            return
+        if name != NOTIFY_BUS:
+            return
+        if new_owner != server:
+            loop.quit()
+
+    try:
+        subscriptions.append(connection.signal_subscribe(
+            NOTIFY_BUS,
+            NOTIFY_IFACE,
+            "ActionInvoked",
+            NOTIFY_PATH,
+            None,
+            Gio.DBusSignalFlags.NONE,
+            on_action,
+            None,
+        ))
+        subscriptions.append(connection.signal_subscribe(
+            NOTIFY_BUS,
+            NOTIFY_IFACE,
+            "NotificationClosed",
+            NOTIFY_PATH,
+            None,
+            Gio.DBusSignalFlags.NONE,
+            on_closed,
+            None,
+        ))
+        subscriptions.append(connection.signal_subscribe(
+            "org.freedesktop.DBus",
+            "org.freedesktop.DBus",
+            "NameOwnerChanged",
+            "/org/freedesktop/DBus",
+            NOTIFY_BUS,
+            Gio.DBusSignalFlags.NONE,
+            on_name_owner,
+            None,
+        ))
+    except Exception as exc:
+        sys.stderr.write(f"notify-summary: could not listen: {exc}\n")
+        sys.stderr.flush()
+        clear_current(ident, bus_id)
+        return 1
+    try:
+        write_private_json(
+            current_path(),
+            {"id": ident, "bus": bus_id, "server": server, "listening": True},
         )
     except Exception:
-        sys.stderr.write("notify-summary: notify-send failed to start\n")
-        sys.stderr.flush()
-
-
-def write_mark(path, timestamp):
-    directory = os.path.dirname(path) or "."
-    os.makedirs(directory, mode=0o700, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(prefix=".notify-summary.", suffix=".tmp", dir=directory)
+        pass
     try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fd = -1
-            fh.write(repr(float(timestamp)) + "\n")
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(tmp, path)
-        tmp = None
+        loop.run()
+    except KeyboardInterrupt:
+        pass
     finally:
-        if fd >= 0:
+        for subscription in subscriptions:
             try:
-                os.close(fd)
-            except OSError:
+                connection.signal_unsubscribe(subscription)
+            except Exception:
                 pass
-        if tmp is not None:
-            try:
-                os.unlink(tmp)
-            except OSError:
-                pass
+        clear_current(ident, bus_id)
+    return 0
 
 
-def notify_failure(reason):
-    reason = one_line(reason) or "unknown error"
-    send_notification("Notification summary failed", reason[:500])
+def main(argv=None):
+    args = sys.argv[1:] if argv is None else list(argv)
+    if args == ["--show"]:
+        return show_last()
+    if args:
+        sys.stderr.write("usage: notify-summary [--show]\n")
+        return 2
 
+    connection = connect_session()
+    if connection is None:
+        return 1
+    bus_id, server = bus_identity(connection)
+    close_previous(connection, bus_id, server)
 
-def main():
+    entries = read_entries(store_path())
+    selected = open_entries(entries, bus_id, server)
+    if not selected:
+        try:
+            send_notify(
+                connection,
+                "No notifications to summarize",
+                "",
+                expire_timeout=-1,
+            )
+        except Exception as exc:
+            sys.stderr.write(f"notify-summary: could not notify: {exc}\n")
+            sys.stderr.flush()
+            return 1
+        return 0
+
+    prompt, kept = build_prompt(selected)
+    if not kept:
+        notify_failure("there were no notifications to summarize", connection)
+        return 1
+    count = len(kept)
+    try:
+        progress_id = send_notify(
+            connection,
+            f"Summarizing {count} notifications\u2026",
+            "",
+            expire_timeout=0,
+            resident=True,
+        )
+    except Exception as exc:
+        sys.stderr.write(f"notify-summary: could not notify: {exc}\n")
+        sys.stderr.flush()
+        return 1
+
+    # Recorded now, not when the result is in, so a second run closes this one's notification.
+    try:
+        write_private_json(
+            current_path(), {"id": progress_id, "bus": bus_id, "server": server}
+        )
+    except Exception:
+        pass
+
     try:
         cfg = load_config()
     except ConfigError as exc:
-        notify_failure(str(exc))
+        notify_failure(str(exc), connection, progress_id)
         return 1
-
-    now = time.time()
-    window = float(cfg["hours"]) * 3600.0
-    mark = read_mark(mark_path())
-    if mark is not None and (now - mark) <= window:
-        since = mark
-        include_equal = False
-    else:
-        since = now - window
-        include_equal = True
-    entries = read_entries(store_path())
-    if include_equal:
-        selected = [entry for entry in entries if entry["t"] >= since]
-    else:
-        selected = [entry for entry in entries if entry["t"] > since]
-    clock = time.strftime("%H:%M", time.localtime(since))
-    if not selected:
-        send_notification(f"No new notifications since {clock}")
-        return 0
 
     opencode = None
     if cfg["command"] is None:
         opencode = find_executable("opencode")
         if opencode is None or not has_opencode_credential(opencode):
-            send_notification(
-                "Notification summary needs OpenCode",
-                "Install it with mise (it is in /etc/mise/config.toml) and run "
-                "`opencode auth login`, choosing OpenCode Go.",
-            )
+            notify_needs_opencode(connection, progress_id)
             return 1
 
-    prompt, kept = build_prompt(selected)
-    if not kept:
-        notify_failure("there were no notifications to summarize")
-        return 1
-    title_clock = time.strftime("%H:%M", time.localtime(kept[0]["t"]))
     try:
         summary = call_model(prompt, cfg, opencode)
     except ModelTimeout:
-        notify_failure(f"the model timed out after {cfg['timeout']} seconds")
+        notify_failure(
+            f"the model timed out after {cfg['timeout']} seconds",
+            connection,
+            progress_id,
+        )
         return 1
     except ModelError as exc:
-        notify_failure(str(exc))
+        notify_failure(str(exc), connection, progress_id)
         return 1
     except ConfigError as exc:
-        notify_failure(str(exc))
+        notify_failure(str(exc), connection, progress_id)
         return 1
     except Exception:
-        notify_failure("an unexpected error occurred")
+        notify_failure("an unexpected error occurred", connection, progress_id)
         return 1
 
-    send_notification(f"Notifications since {title_clock}", summary[:MAX_BODY_CHARS])
+    # A newer run closed this one's notification and took over while the model was working.
+    current = read_json_file(current_path())
+    if current is not None and (current.get("id"), current.get("bus")) != (progress_id, bus_id):
+        return 0
+
     try:
-        write_mark(mark_path(), kept[-1]["t"])
+        save_last_summary(summary, kept)
     except Exception:
-        notify_failure("could not save the summary mark")
+        notify_failure("could not save the summary", connection, progress_id)
         return 1
-    return 0
+
+    actions, action_map = resolve_buttons(kept)
+    try:
+        final_id = send_notify(
+            connection,
+            f"Summary of {count} notifications",
+            escape_markup(summary[:MAX_BODY_CHARS]),
+            replaces_id=progress_id,
+            actions=actions,
+            resident=True,
+            expire_timeout=0,
+        )
+    except Exception:
+        notify_failure("could not send the summary", connection, progress_id)
+        return 1
+
+    listener_server = get_name_owner(connection) or server
+    return listen(connection, final_id, bus_id, action_map, listener_server)
 
 
 if __name__ == "__main__":

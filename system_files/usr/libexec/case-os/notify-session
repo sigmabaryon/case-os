@@ -42,7 +42,7 @@ log "$summary: $body"
 args=(-u "$urgency")
 [[ -n $app ]] && args+=(-a "$app")
 [[ -n $icon ]] && args+=(-i "$icon")
-args+=("$summary")
+args+=(-- "$summary")
 [[ -n $body ]] && args+=("$body")
 
 if [[ ${EUID:-$(id -u)} -ne 0 ]]; then

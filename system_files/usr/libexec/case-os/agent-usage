@@ -378,11 +378,11 @@ def render(claude, agy, opencode):
     now = time.time()
     parts = []
     if claude is not None:
-        parts.append(f"C {claude['peak']}%")
+        parts.append(f"CC {claude['peak']}%")
     if agy is not None:
-        parts.append(f"A {agy['peak']}%")
+        parts.append(f"AG {agy['peak']}%")
     if opencode is not None and opencode["tokens"] is not None:
-        parts.append("O " + humanize_tokens(opencode["tokens"]))
+        parts.append("OC " + humanize_tokens(opencode["tokens"]))
     text = "\U000F06A9" + (" " + " ".join(parts) if parts else "")
 
     blocks = []

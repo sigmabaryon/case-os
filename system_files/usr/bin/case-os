@@ -11,7 +11,7 @@
 #   case-os battery-limit on|off|toggle|status  battery charge limit at about 80% (off by default)
 #   case-os nightlight on|off|toggle|status|config  night light (wlsunset on fixed times, off by default)
 #   case-os backup setup|now|status|browse   USB restic backup of your home directory
-#   case-os notify-summary     Summarize recent notifications in one notification (on demand only)
+#   case-os notify-summary [--show]  Summarize open notifications; --show prints the last summary
 #   case-os webapp [list|fix|remove|autostart|start|toggle]  Zen taskbar-tab web apps (see `case-os webapp`)
 #   case-os ticktick add|login|logout|status|retry  quick-add TickTick tasks with a due time and reminder
 set -euo pipefail
@@ -32,7 +32,7 @@ Commands:
   battery-limit on|off|toggle|status  Battery charge limit at about 80% (off by default)
   nightlight on|off|toggle|status|config  Night light (wlsunset on fixed times, off by default)
   backup setup|now|status|browse   USB restic backup of your home directory
-  notify-summary     Summarize recent notifications in one notification (on demand only)
+  notify-summary [--show]  Summarize open notifications (on demand); --show prints the last summary
   webapp [list|fix|remove|autostart|start|toggle]  Manage Zen's taskbar-tab web apps
   ticktick add|login|logout|status|retry  Quick-add TickTick tasks with a due time and reminder
 EOF
