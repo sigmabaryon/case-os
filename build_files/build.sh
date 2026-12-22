@@ -761,13 +761,15 @@ find /usr/share/icons/Adwaita -name 'alarm-symbolic.svg' | grep -q . ||
     { echo "missing: Adwaita alarm-symbolic.svg" >&2; exit 1; }
 [[ -f /ctx/test-zenlinks.py ]] || { echo "missing: /ctx/test-zenlinks.py" >&2; exit 1; }
 python3 -B /ctx/test-zenlinks.py /usr/libexec/case-os
-for t in test-greeter.sh test-wallpaper.sh test-notify.py test-tui-themes.py; do
+for t in test-greeter.sh test-wallpaper.sh test-update-apps.sh test-notify.py test-tui-themes.py; do
     [[ -f /ctx/$t ]] || { echo "missing: /ctx/$t" >&2; exit 1; }
 done
 bash -n /ctx/test-greeter.sh
 bash /ctx/test-greeter.sh /usr/libexec/case-os/greeter
 bash -n /ctx/test-wallpaper.sh
 bash /ctx/test-wallpaper.sh /usr/libexec/case-os/wallpaper
+bash -n /ctx/test-update-apps.sh
+bash /ctx/test-update-apps.sh /usr/libexec/case-os/update-apps
 python3 -B /ctx/test-notify.py /usr/libexec/case-os
 python3 -B /ctx/test-tui-themes.py
 [[ -f /ctx/test-ticktick.py && -f /ctx/ticktick-mock.py ]] ||
@@ -940,7 +942,7 @@ mise_config=$(HOME="$home" mise -C / config ls) || { echo "mise config ls failed
 rm -rf "$home"
 grep -q '/etc/mise/config.toml' <<<"$mise_config" || { echo "mise: system config not listed" >&2; exit 1; }
 
-### Automatic app updates: Flatpaks (system and per user), Homebrew and the user's own mise tools.
+### Automatic app updates: Flatpaks (system and per user), Homebrew and mise tools.
 # Both timers are gated by update-conditions (AC, unmetered, online); case-os-update-user.timer
 # runs in each real user's manager and replaces ublue's brew timers, which ran as User=1000 with
 # no AC or metered check. brew-setup.service stays. See "Flatpak, Homebrew and mise" in README.md.
@@ -961,6 +963,9 @@ for t in brew-update.timer brew-upgrade.timer; do
     state=$(systemctl is-enabled "$t" 2>/dev/null || true)
     [[ $state == disabled ]] || { echo "brew timer $t is $state, expected disabled" >&2; exit 1; }
 done
+[[ -f /ctx/test-update-conditions.sh ]] || { echo "missing: /ctx/test-update-conditions.sh" >&2; exit 1; }
+bash -n /ctx/test-update-conditions.sh
+bash /ctx/test-update-conditions.sh /usr/libexec/case-os/update-conditions
 # Self-test update-conditions' AC logic against fake power_supply trees. CASE_OS_UPDATE_IGNORE_NM=1
 # keeps NetworkManager out of the build container.
 T=$(mktemp -d)
@@ -978,7 +983,7 @@ mk_supply() {
 check_conditions() {
     local label=$1 root=$2 expected=$3 out status
     status=0
-    out=$(CASE_OS_SYSFS="$root" CASE_OS_UPDATE_IGNORE_NM=1 /usr/libexec/case-os/update-conditions 2>&1) || status=$?
+    out=$(CASE_OS_SYSFS="$root" CASE_OS_UPDATE_IGNORE_NM=1 CASE_OS_UPDATE_WAIT=0 /usr/libexec/case-os/update-conditions 2>&1) || status=$?
     if [[ $status -ne $expected ]]; then
         echo "update-conditions: $label exited $status, expected $expected ($out)" >&2
         rm -rf "$T"

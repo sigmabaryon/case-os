@@ -1,12 +1,16 @@
 # System mise config: the toolchain every case-os account gets. mise layers it below the user's
 # own ~/.config/mise/config.toml and conf.d/*.toml, which win per tool. The tools install per
-# user into ~/.local/share/mise; case-os-user-setup does that at login. The image's own
-# command-line tools (bat, btop, eza, fd, fzf, gh, jq, lazygit, ripgrep, starship, yazi, zoxide)
-# are not listed here because they update with the image.
+# user into ~/.local/share/mise; case-os-user-setup does that at login, and
+# case-os-update-user.timer upgrades every installed tool, the image's and the user's.
+# The image's own command-line tools (bat, btop, eza, fd, fzf, gh, jq, lazygit, ripgrep, starship,
+# yazi, zoxide) are not listed here because they update with the image.
 [settings]
 # The marker in /usr/lib/mise/.disable-self-update turns off self-update but does not silence
 # the "mise version X available" warning; this setting does.
 disable_update_warning = true
+# mise deletes a replaced version after 24 h by default, while a long-running agent or herdr may
+# still be running from it; keep old versions for 14 days.
+upgrade.prune_after = "14d"
 
 [tools]
 # Agent CLIs.

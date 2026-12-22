@@ -1055,6 +1055,106 @@ if "-taskbar-tab" in args:
             "CASE_OS_WEBAPP_SETTLE": "0.6",
         }
 
+    def setup_remove_tools(self, clients, mode="exit", exit_json=None):
+        self.clients_file = self.root / "clients.json"
+        write_text(self.clients_file, json.dumps(clients))
+        self.zen_running_file = self.root / "zen-running"
+        write_text(self.zen_running_file, "1")
+        self.ipc_log = self.root / "ipc.log"
+        self.flatpak_log = self.root / "flatpak.log"
+        self.ipc_stub = self.write_stub("mango-ipc", f"""
+import json, pathlib, sys
+
+mode = {mode!r}
+exit_json = {exit_json!r}
+clients = pathlib.Path({str(self.clients_file)!r})
+running = pathlib.Path({str(self.zen_running_file)!r})
+log = pathlib.Path({str(self.ipc_log)!r})
+with log.open("a", encoding="utf-8") as f:
+    f.write(json.dumps(sys.argv[1:]) + "\\n")
+args = sys.argv[1:]
+if args[:2] == ["get", "all-clients"]:
+    data = json.loads(clients.read_text(encoding="utf-8")) if clients.exists() else []
+    sys.stdout.write(json.dumps({{"clients": data}}))
+elif args[:1] == ["dispatch"]:
+    parts = args[1].split(",") if len(args) > 1 else []
+    name = parts[0] if parts else ""
+    if name == "killclient":
+        if mode == "dispatch_fail":
+            sys.stdout.write(json.dumps({{"error": "unknown function"}}))
+            sys.exit(0)
+        data = json.loads(clients.read_text(encoding="utf-8")) if clients.exists() else []
+        target = parts[2] if len(parts) >= 3 else ""
+        data = [c for c in data if str(c.get("id")) != target]
+        clients.write_text(json.dumps(data), encoding="utf-8")
+        if mode != "never_exit":
+            running.write_text("0", encoding="utf-8")
+        if exit_json is not None:
+            pathlib.Path({str(self.taskbar_json)!r}).write_text(exit_json, encoding="utf-8")
+        sys.stdout.write(json.dumps({{"success": True}}))
+    elif name in ("minimized", "focusid"):
+        data = json.loads(clients.read_text(encoding="utf-8")) if clients.exists() else []
+        for client in data:
+            if len(parts) >= 3 and str(client.get("id")) == parts[2]:
+                client["is_visible"] = (name == "focusid")
+        clients.write_text(json.dumps(data), encoding="utf-8")
+        sys.stdout.write(json.dumps({{"success": True}}))
+    else:
+        sys.stdout.write(json.dumps({{"error": "unknown function"}}))
+sys.exit(0)
+""")
+        self.flatpak_stub = self.write_stub("flatpak", f"""
+import json, pathlib, sys
+
+mode = {mode!r}
+clients = pathlib.Path({str(self.clients_file)!r})
+running = pathlib.Path({str(self.zen_running_file)!r})
+log = pathlib.Path({str(self.flatpak_log)!r})
+args = sys.argv[1:]
+with log.open("a", encoding="utf-8") as f:
+    f.write(json.dumps(args) + "\\n")
+if args[:1] == ["ps"]:
+    if mode == "ps_fail":
+        sys.stderr.write("flatpak ps failed\\n")
+        sys.exit(1)
+    if running.exists() and running.read_text(encoding="utf-8").strip() == "1":
+        sys.stdout.write("app.zen_browser.zen\\n")
+    sys.exit(0)
+if "-taskbar-tab" in args:
+    ident = args[args.index("-taskbar-tab") + 1]
+    data = json.loads(clients.read_text(encoding="utf-8")) if clients.exists() else []
+    used = {{str(c.get("id")) for c in data}}
+    n = 9001
+    while str(n) in used:
+        n += 1
+    data.append({{
+        "id": str(n),
+        "appid": "app.zen_browser.zen.webapp-" + ident,
+        "is_visible": True,
+    }})
+    clients.write_text(json.dumps(data), encoding="utf-8")
+sys.exit(0)
+""")
+        return {
+            "CASE_OS_MANGO_IPC": str(self.ipc_stub),
+            "CASE_OS_FLATPAK": str(self.flatpak_stub),
+            "CASE_OS_WEBAPP_WAIT": "5",
+            "CASE_OS_WEBAPP_SETTLE": "0",
+            "CASE_OS_WEBAPP_QUIT_WAIT": "0.2",
+            "CASE_OS_ZEN_RUNNING": None,
+        }
+
+    def file_state(self, paths):
+        state = {}
+        for path in paths:
+            if path.is_symlink():
+                state[str(path)] = ("link", os.readlink(path))
+            elif path.exists():
+                state[str(path)] = ("file", path.read_bytes())
+            else:
+                state[str(path)] = ("missing",)
+        return state
+
     def log_lines(self, path):
         if not path.exists():
             return []
@@ -1077,7 +1177,11 @@ if "-taskbar-tab" in args:
         env = {"HOME": str(self.home), "PATH": os.environ.get("PATH", "/usr/bin:/bin")}
         env.setdefault("CASE_OS_ZEN_RUNNING", "0")
         if extra:
-            env.update(extra)
+            for key, value in extra.items():
+                if value is None:
+                    env.pop(key, None)
+                else:
+                    env[key] = value
         return subprocess.run(
             [sys.executable, str(WEBAPP)] + list(args),
             env=env,
@@ -1367,7 +1471,14 @@ if "-taskbar-tab" in args:
 
     def test_remove_refuses_while_zen_runs(self):
         paths = self.prepare_remove_fixture()
-        result = self.run_webapp("remove", "Shopping App", extra={"CASE_OS_ZEN_RUNNING": "1"})
+        result = self.run_webapp(
+            "remove",
+            "Shopping App",
+            extra={
+                "CASE_OS_ZEN_RUNNING": "1",
+                "CASE_OS_MANGO_IPC": str(self.root / "missing-mango-ipc"),
+            },
+        )
         self.assertEqual(result.returncode, 1)
         self.assertIn("close Zen first", result.stderr)
         self.assertIn("Remove from taskbar", result.stderr)
@@ -1421,6 +1532,235 @@ if "-taskbar-tab" in args:
         self.assertEqual(result.returncode, 0, result.stderr)
         data = json.loads(self.taskbar_json.read_text())
         self.assertEqual([t["id"] for t in data["taskbarTabs"]], [UUID_A])
+
+    def test_remove_with_only_hidden_webapps_reopens_other_hidden(self):
+        paths = self.prepare_remove_fixture()
+        autostart = write_text(self.autostart_file(UUID_A), "auto\n")
+        extra = self.setup_remove_tools([
+            {"id": "11", "appid": self.appid(UUID_A), "is_visible": False},
+            {"id": "22", "appid": self.appid(UUID_B), "is_visible": False},
+        ])
+        result = self.run_webapp("remove", "Shopping App", extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        killed = [
+            line for line in self.log_lines(self.ipc_log)
+            if len(line) == 2 and line[0] == "dispatch" and line[1].startswith("killclient,")
+        ]
+        self.assertEqual(
+            killed,
+            [
+                ["dispatch", "killclient,client,11"],
+                ["dispatch", "killclient,client,22"],
+            ],
+        )
+        self.assertFalse(paths["portal"].exists())
+        self.assertFalse(autostart.exists())
+        self.assertIn(str(autostart), result.stdout)
+        self.assertTrue(paths["kept_portal"].exists())
+        launches = [line for line in self.log_lines(self.flatpak_log) if "-taskbar-tab" in line]
+        self.assertEqual(
+            launches,
+            [[
+                "run", "app.zen_browser.zen", "-taskbar-tab", UUID_B,
+                "-new-window", "https://example.com/keep", "-container", "0",
+            ]],
+        )
+        clients = json.loads(self.clients_file.read_text(encoding="utf-8"))
+        self.assertEqual(
+            [(client["appid"], client["is_visible"]) for client in clients],
+            [(self.appid(UUID_B), False)],
+        )
+
+    def test_remove_reopens_other_visible_webapp_visibly(self):
+        paths = self.prepare_remove_fixture()
+        extra = self.setup_remove_tools([
+            {"id": "11", "appid": self.appid(UUID_A), "is_visible": False},
+            {"id": "22", "appid": self.appid(UUID_B), "is_visible": True},
+        ])
+        result = self.run_webapp("remove", "Shopping App", extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(paths["portal"].exists())
+        deadline = time.time() + 4.0
+        launches = []
+        while time.time() < deadline:
+            launches = [
+                line for line in self.log_lines(self.flatpak_log)
+                if "-taskbar-tab" in line
+            ]
+            if launches:
+                break
+            time.sleep(0.02)
+        self.assertEqual(
+            launches,
+            [[
+                "run", "app.zen_browser.zen", "-taskbar-tab", UUID_B,
+                "-new-window", "https://example.com/keep", "-container", "0",
+            ]],
+        )
+        clients = json.loads(self.clients_file.read_text(encoding="utf-8"))
+        self.assertEqual(
+            [(client["appid"], client["is_visible"]) for client in clients],
+            [(self.appid(UUID_B), True)],
+        )
+        ipc = self.log_lines(self.ipc_log)
+        self.assertFalse(any(
+            line[:1] == ["dispatch"] and line[1].startswith("minimized,")
+            for line in ipc
+        ))
+
+    def test_remove_reopens_webapp_on_another_workspace_visibly(self):
+        self.prepare_remove_fixture()
+        extra = self.setup_remove_tools([
+            {"id": "11", "appid": self.appid(UUID_A), "is_visible": False, "is_minimized": True},
+            {"id": "22", "appid": self.appid(UUID_B), "is_visible": False, "is_minimized": False},
+        ])
+        result = self.run_webapp("remove", "Shopping App", extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.wait_log(self.flatpak_log, 1)
+        self.assertFalse(any(
+            line[:1] == ["dispatch"] and line[1].startswith("minimized,")
+            for line in self.log_lines(self.ipc_log)
+        ))
+
+    def test_remove_keeps_what_zen_saves_while_exiting(self):
+        self.prepare_remove_fixture()
+        data = json.loads(self.taskbar_json.read_text())
+        data["savedOnExit"] = True
+        data["taskbarTabs"].reverse()
+        extra = self.setup_remove_tools([
+            {"id": "11", "appid": self.appid(UUID_A), "is_visible": False},
+        ], exit_json=json.dumps(data))
+        result = self.run_webapp("remove", "Shopping App", extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(self.taskbar_json.read_text())
+        self.assertIs(data.get("savedOnExit"), True)
+        self.assertEqual([t["id"] for t in data["taskbarTabs"]], [UUID_B])
+
+    def test_remove_reopens_webapps_when_json_is_unreadable_after_exit(self):
+        paths = self.prepare_remove_fixture()
+        extra = self.setup_remove_tools([
+            {"id": "11", "appid": self.appid(UUID_A), "is_visible": False},
+            {"id": "22", "appid": self.appid(UUID_B), "is_visible": False},
+        ], exit_json="{broken")
+        result = self.run_webapp("remove", "Shopping App", extra=extra)
+        self.assertEqual(result.returncode, 1)
+        self.assertTrue(paths["portal"].exists())
+        self.assertEqual(self.taskbar_json.read_text(), "{broken")
+        clients = json.loads(self.clients_file.read_text(encoding="utf-8"))
+        self.assertEqual(
+            sorted(client["appid"] for client in clients),
+            sorted([self.appid(UUID_A), self.appid(UUID_B)]),
+        )
+
+    def test_remove_refuses_with_normal_zen_window_open(self):
+        paths = self.prepare_remove_fixture()
+        watched = [
+            self.taskbar_json, paths["portal"], paths["kept_portal"],
+            paths["link_same"], paths["link_other"], paths["icon1"], paths["icon2"],
+        ]
+        before = self.file_state(watched)
+        extra = self.setup_remove_tools([
+            {"id": "10", "appid": "app.zen_browser.zen", "is_visible": True},
+            {"id": "11", "appid": self.appid(UUID_A), "is_visible": False},
+        ])
+        result = self.run_webapp("remove", "Shopping App", extra=extra)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("normal Zen window is open", result.stderr)
+        self.assertIn("close Zen first", result.stderr)
+        self.assertFalse(any(
+            line and line[0] == "dispatch"
+            for line in self.log_lines(self.ipc_log)
+        ))
+        self.assertFalse(any(
+            "-taskbar-tab" in line
+            for line in self.log_lines(self.flatpak_log)
+        ))
+        self.assertEqual(self.file_state(watched), before)
+
+    def test_remove_reopens_and_keeps_files_when_zen_does_not_exit(self):
+        paths = self.prepare_remove_fixture()
+        autostart = write_text(self.autostart_file(UUID_A), "auto\n")
+        watched = [
+            self.taskbar_json, paths["portal"], paths["kept_portal"],
+            paths["link_same"], paths["link_other"], paths["icon1"], paths["icon2"],
+            autostart,
+        ]
+        before = self.file_state(watched)
+        extra = self.setup_remove_tools([
+            {"id": "11", "appid": self.appid(UUID_A), "is_visible": False},
+            {"id": "22", "appid": self.appid(UUID_B), "is_visible": False},
+        ], mode="never_exit")
+        started = time.monotonic()
+        result = self.run_webapp("remove", "Shopping App", extra=extra)
+        elapsed = time.monotonic() - started
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("did not exit", result.stderr)
+        self.assertLess(elapsed, 3.0)
+        self.assertEqual(self.file_state(watched), before)
+        launches = [line for line in self.log_lines(self.flatpak_log) if "-taskbar-tab" in line]
+        self.assertEqual(
+            [line[line.index("-taskbar-tab") + 1] for line in launches],
+            [UUID_A, UUID_B],
+        )
+        clients = json.loads(self.clients_file.read_text(encoding="utf-8"))
+        self.assertEqual(
+            sorted((client["appid"], client["is_visible"]) for client in clients),
+            sorted([
+                (self.appid(UUID_A), False),
+                (self.appid(UUID_B), False),
+            ]),
+        )
+
+    def test_remove_refuses_when_flatpak_ps_fails(self):
+        paths = self.prepare_remove_fixture()
+        watched = [
+            self.taskbar_json, paths["portal"], paths["kept_portal"],
+            paths["link_same"], paths["link_other"], paths["icon1"], paths["icon2"],
+        ]
+        before = self.file_state(watched)
+        extra = self.setup_remove_tools([
+            {"id": "11", "appid": self.appid(UUID_A), "is_visible": False},
+        ], mode="ps_fail")
+        result = self.run_webapp("remove", "Shopping App", extra=extra)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("cannot tell whether Zen is running", result.stderr)
+        self.assertEqual(self.file_state(watched), before)
+        self.assertFalse(any(
+            line and line[0] == "dispatch"
+            for line in self.log_lines(self.ipc_log)
+        ))
+        self.assertFalse(any(
+            "-taskbar-tab" in line
+            for line in self.log_lines(self.flatpak_log)
+        ))
+
+    def test_remove_deletes_autostart_with_and_without_zen_and_orphan(self):
+        self.write_tabs([(UUID_A, "Shopping App")])
+        self.write_launcher(UUID_A, "Shopping App")
+        autostart = write_text(self.autostart_file(UUID_A), "auto\n")
+        result = self.run_webapp("remove", "Shopping App", extra={"CASE_OS_ZEN_RUNNING": "0"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(autostart.exists())
+        self.assertIn(str(autostart), result.stdout)
+
+        self.write_tabs([(UUID_B, "Keep App")])
+        self.write_launcher(UUID_B, "Keep App")
+        autostart = write_text(self.autostart_file(UUID_B), "auto\n")
+        extra = self.setup_remove_tools([
+            {"id": "22", "appid": self.appid(UUID_B), "is_visible": False},
+        ])
+        result = self.run_webapp("remove", "Keep App", extra=extra)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(autostart.exists())
+        self.assertIn(str(autostart), result.stdout)
+
+        self.write_tabs([])
+        self.write_launcher(UUID_D, "Orphan App")
+        autostart = write_text(self.autostart_file(UUID_D), "auto\n")
+        result = self.run_webapp("remove", "Orphan App", extra={"CASE_OS_ZEN_RUNNING": "0"})
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(autostart.exists())
+        self.assertIn(str(autostart), result.stdout)
 
     def autostart_file(self, ident):
         return self.home / ".config/autostart" / f"case-os-webapp-{ident}.desktop"

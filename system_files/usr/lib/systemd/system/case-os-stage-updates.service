@@ -4,8 +4,15 @@ Documentation=man:bootc(8)
 ConditionPathExists=/run/ostree-booted
 After=network-online.target
 Wants=network-online.target
+# With Restart= below: at most three tries, then the unit stays failed until the next day.
+StartLimitIntervalSec=1h
+StartLimitBurst=3
 
 [Service]
 Type=oneshot
+# Waits for the network after a wake from suspend; still offline skips the run without failing.
+ExecCondition=/usr/libexec/case-os/update-conditions --network-only
+Restart=on-failure
+RestartSec=5min
 # Never pass --apply: this machine may be a remote desktop and must never reboot itself.
 ExecStart=/usr/bin/bootc upgrade --quiet

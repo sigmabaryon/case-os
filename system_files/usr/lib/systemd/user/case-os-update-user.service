@@ -1,4 +1,4 @@
-# Updates the account's own Flatpaks, Homebrew and mise tools daily. Each part writes its own
+# Updates the account's Flatpaks, Homebrew and mise tools daily. Each part writes its own
 # stamp and runs independently; the service is never run as root. ExecCondition skips the run
 # cleanly off AC or on a metered or offline network.
 [Unit]

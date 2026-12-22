@@ -1,7 +1,7 @@
 #!/bin/bash
 # Update everything now, or report update state.
 #   update           stage the image, update system Flatpaks and (as this user) user Flatpaks,
-#                    Homebrew and the user's own mise tools; prints booted/staged image state.
+#                    Homebrew and mise tools; prints booted/staged image state.
 #   update --check   bootc upgrade --check only.
 #   update --status  read-only report of each part's stamp, timer next runs and staged image.
 set -uo pipefail

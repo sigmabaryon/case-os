@@ -32,6 +32,12 @@ login. `start --hidden` keeps the window hidden for 20 s after it first appears
 test VM), so showing it in those first seconds from the picker can be undone
 once. toggle_named_scratchpad without a command argument crashes MangoWC
 0.19.8 when no client matches, so it is never used here.
+
+`remove` can run while Zen has only web app windows open: it closes each by
+client id through MangoWC's IPC, waits for Zen to exit, deletes the app and
+its autostart entry, then reopens the other web apps that were open (hidden
+ones hidden, visible ones visibly). With a normal Zen window open it refuses;
+when Zen is not running it removes without closing or reopening anything.
 """
 
 import errno
@@ -67,6 +73,7 @@ MENU_TIMEOUT = 120
 IPC_TIMEOUT = 5
 WEBAPP_WAIT = 120.0
 WEBAPP_SETTLE = 20.0
+WEBAPP_QUIT_WAIT = 20.0
 POLL_INTERVAL = 0.5
 START_LOCK_NAME = "case-os-webapp-start.lock"
 
@@ -487,7 +494,7 @@ def print_howto():
     print("Zen creates its launcher entry and it appears in the launcher.")
     print("  case-os webapp list                 list web apps and launcher state")
     print("  case-os webapp fix                  repair launcher entries")
-    print("  case-os webapp remove <name-or-id>  remove a web app (close Zen first)")
+    print("  case-os webapp remove <name-or-id>  remove a web app (closes Zen's web app windows)")
     print("  case-os webapp autostart <name-or-id>  start a web app hidden at login")
     print("  case-os webapp autostart --off <name-or-id>  stop starting it hidden")
     print("  case-os webapp start [--hidden] <name-or-id>  start or focus a web app")
@@ -769,13 +776,13 @@ def cmd_list():
 # Removal -------------------------------------------------------------------
 
 
-def zen_running():
+def zen_running_state():
     override = os.environ.get("CASE_OS_ZEN_RUNNING")
     if override is not None:
         return override.strip() == "1"
     try:
         result = subprocess.run(
-            [zenlib.FLATPAK, "ps", "--columns=application"],
+            [flatpak_bin(), "ps", "--columns=application"],
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
@@ -784,10 +791,14 @@ def zen_running():
             check=False,
         )
     except (OSError, subprocess.SubprocessError):
-        return False
+        return None
     if result.returncode != 0:
-        return False
+        return None
     return any(line.strip() == zenlib.ZEN_APP for line in result.stdout.splitlines())
+
+
+def zen_running():
+    return zen_running_state() is True
 
 
 def _skip_ws(text, i):
@@ -981,6 +992,94 @@ def remove_artifacts(portal_path):
     return removed
 
 
+def client_hidden(client):
+    # is_visible is also false for a window on a workspace that is not shown; only a minimized
+    # window is hidden.
+    if "is_minimized" in client:
+        return bool(client["is_minimized"])
+    return not client.get("is_visible")
+
+
+def open_webapps(clients):
+    order = []
+    hidden = {}
+    for client in clients:
+        appid = client.get("appid") or ""
+        if not appid.startswith(PORTAL_PREFIX):
+            continue
+        if appid not in hidden:
+            order.append(appid)
+            hidden[appid] = client_hidden(client)
+        elif not client_hidden(client):
+            hidden[appid] = False
+    return [(appid, hidden[appid]) for appid in order]
+
+
+def reopen_webapps(open_apps, skip_appid=None):
+    if not open_apps:
+        return
+    entries = load_known_entries()
+    by_appid = {}
+    for entry in entries:
+        if entry.get("desktop") is None:
+            continue
+        if entry.get("kind") == "orphan":
+            appid = entry.get("appid") or desktop_id_for(entry["id"])
+        else:
+            appid = desktop_id_for(entry["id"])
+        by_appid.setdefault(appid, entry)
+    for appid, hidden in open_apps:
+        if appid == skip_appid:
+            continue
+        entry = by_appid.get(appid)
+        if entry is None:
+            log(f"cannot reopen {appid}: no launcher entry")
+            continue
+        if start_target(entry, hidden) != 0:
+            log(f"could not reopen {entry.get('name') or appid}")
+
+
+def refuse_remove_running(message=None):
+    if message is None:
+        message = (
+            'Zen is running; close Zen first, or use "Remove from taskbar" '
+            "from the web app's URL bar."
+        )
+    print(f"webapp: {message}", file=sys.stderr)
+    return 1
+
+
+def delete_webapp(target):
+    if target["kind"] == "tab":
+        tab = target["tab"]
+        new_text = remove_json_entry(target["text"], target["key"], target["index"])
+        if new_text is None:
+            log("could not locate the entry in taskbartabs.json")
+            return False
+        try:
+            atomic_write(target["path"], new_text)
+        except OSError as exc:
+            log(f"{target['path']}: {exc}")
+            return False
+        print(f"webapp: removed taskbar tab {tab['id']} from {target['path']}")
+
+    removed = remove_artifacts(target["portal"])
+    autostart = autostart_path(target_id(target))
+    if autostart.is_file() or autostart.is_symlink():
+        try:
+            autostart.unlink()
+            removed.append(autostart)
+        except OSError as exc:
+            log(f"{autostart}: {exc}")
+    for path in removed:
+        print(f"webapp: removed {path}")
+    return True
+
+
+def target_id(target):
+    return target["id"] if target["kind"] == "orphan" else target["tab"]["id"]
+
+
 def cmd_remove(query):
     try:
         matches = find_removal_target(query)
@@ -994,29 +1093,74 @@ def cmd_remove(query):
         print(f"webapp: {query!r} is ambiguous ({len(matches)} matches)", file=sys.stderr)
         return 1
     target = matches[0]
-    if zen_running():
-        print(
-            'webapp: Zen is running; close Zen first, or use "Remove from taskbar" '
-            "from the web app's URL bar.",
-            file=sys.stderr,
+    zen_state = zen_running_state()
+    if zen_state is None:
+        return refuse_remove_running(
+            'cannot tell whether Zen is running; close Zen first, or use "Remove from taskbar" '
+            "from the web app's URL bar."
         )
-        return 1
+    open_apps = []
+    if zen_state:
+        ok, clients = get_clients()
+        if not ok:
+            return refuse_remove_running()
+        zen_clients = [
+            client for client in clients
+            if (client.get("appid") or "") == zenlib.ZEN_APP
+            or (client.get("appid") or "").startswith(PORTAL_PREFIX)
+        ]
+        if not zen_clients:
+            return refuse_remove_running()
+        if any(
+            not (client.get("appid") or "").startswith(PORTAL_PREFIX)
+            for client in zen_clients
+        ):
+            return refuse_remove_running(
+                'a normal Zen window is open; close Zen first, or use "Remove from taskbar" '
+                "from the web app's URL bar."
+            )
+        open_apps = open_webapps(zen_clients)
+        closed_clients = []
+        for client in zen_clients:
+            if not dispatch(f"killclient,client,{client.get('id')}"):
+                reopen_webapps(open_webapps(closed_clients))
+                print(
+                    "webapp: could not close Zen's web app windows",
+                    file=sys.stderr,
+                )
+                return 1
+            closed_clients.append(client)
+        wait = webapp_quit_wait()
+        deadline = time.monotonic() + wait
+        while True:
+            if zen_running_state() is False:
+                break
+            now = time.monotonic()
+            if now >= deadline:
+                reopen_webapps(open_apps)
+                print(f"webapp: Zen did not exit within {wait:g} s", file=sys.stderr)
+                return 1
+            time.sleep(min(POLL_INTERVAL, deadline - now))
 
-    if target["kind"] == "tab":
-        tab = target["tab"]
-        new_text = remove_json_entry(target["text"], target["key"], target["index"])
-        if new_text is None:
-            log("could not locate the entry in taskbartabs.json")
-            return 1
+        # Zen may rewrite taskbartabs.json as it exits, so read it again instead of writing back
+        # the copy from before.
         try:
-            atomic_write(target["path"], new_text)
-        except OSError as exc:
-            log(f"{target['path']}: {exc}")
+            matches = find_removal_target(target_id(target))
+        except WebappError as exc:
+            log(str(exc))
+            matches = []
+        if len(matches) != 1:
+            reopen_webapps(open_apps)
+            print(f"webapp: could not find {query!r} again after Zen exited", file=sys.stderr)
             return 1
-        print(f"webapp: removed taskbar tab {tab['id']} from {target['path']}")
+        target = matches[0]
 
-    for path in remove_artifacts(target["portal"]):
-        print(f"webapp: removed {path}")
+    if not delete_webapp(target):
+        reopen_webapps(open_apps)
+        return 1
+    if zen_state:
+        removed_appid = target.get("appid") or desktop_id_for(target_id(target))
+        reopen_webapps(open_apps, skip_appid=removed_appid)
     return 0
 
 
@@ -1177,6 +1321,17 @@ def webapp_settle():
         value = float(raw)
     except ValueError:
         return WEBAPP_SETTLE
+    return max(0.0, value)
+
+
+def webapp_quit_wait():
+    raw = os.environ.get("CASE_OS_WEBAPP_QUIT_WAIT")
+    if raw is None or not raw.strip():
+        return WEBAPP_QUIT_WAIT
+    try:
+        value = float(raw)
+    except ValueError:
+        return WEBAPP_QUIT_WAIT
     return max(0.0, value)
 
 
