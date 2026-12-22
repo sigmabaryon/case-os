@@ -2,7 +2,7 @@
 # Update Flatpaks, Homebrew and mise tools, one part at a time, and write each part's run stamp.
 # Usage:
 #   update-apps system   root: system Flatpaks, stamp /var/lib/case-os/updates/flatpak-system
-#   update-apps user     the user's own Flatpaks, Homebrew and mise tools, stamps under
+#   update-apps user     the user's Flatpaks, Homebrew and mise tools, stamps under
 #                        ${XDG_STATE_HOME:-$HOME/.local/state}/case-os/updates/
 #
 # Stamps are key=value lines written atomically: time=<unix epoch finished>, result=ok|failed|
@@ -135,7 +135,7 @@ run_flatpak_user() {
 
 run_brew() {
     local dir=$1
-    local brew=/home/linuxbrew/.linuxbrew/bin/brew
+    local brew=${CASE_OS_BREW:-/home/linuxbrew/.linuxbrew/bin/brew}
     local prefix=/home/linuxbrew/.linuxbrew
     local out rc detail result
     if [[ ! -e $brew ]]; then
@@ -194,8 +194,8 @@ run_brew() {
 
 run_mise() {
     local dir=$1
-    local mise=/usr/bin/mise
-    local out rc listing tools_json detail result
+    local mise=${CASE_OS_MISE:-/usr/bin/mise}
+    local out rc listing detail result
     if [[ ! -x $mise ]]; then
         write_stamp "$dir" mise skipped "mise is not installed" ||
             echo "update-apps: failed to write mise stamp" >&2
@@ -213,11 +213,7 @@ run_mise() {
         record_failure mise
         return 1
     fi
-    tools_json=$(jq -r 'to_entries[]
-        | select(any(.value[]; (.source.path // "") != "/etc/mise/config.toml"))
-        | .key' <<<"$listing" 2>/dev/null)
-    rc=$?
-    if (( rc != 0 )); then
+    if ! jq -e 'type == "object"' >/dev/null 2>&1 <<<"$listing"; then
         detail="mise ls returned unexpected JSON"
         echo "update-apps: $detail" >&2
         write_stamp "$dir" mise failed "$detail" ||
@@ -225,20 +221,15 @@ run_mise() {
         record_failure mise
         return 1
     fi
-    local -a tools=()
-    local tool
-    while IFS= read -r tool; do
-        [[ -n $tool ]] && tools+=("$tool")
-    done <<<"$tools_json"
-    if (( ${#tools[@]} == 0 )); then
-        write_stamp "$dir" mise skipped "no tools of your own" ||
+    if jq -e 'length == 0' >/dev/null 2>&1 <<<"$listing"; then
+        write_stamp "$dir" mise skipped "no mise tools" ||
             echo "update-apps: failed to write mise stamp" >&2
         return 0
     fi
 
-    # Never --bump: it is only the user's tools, upgraded within the versions their config asks
-    # for; tools that come only from /etc/mise/config.toml stay as the image configures them.
-    out=$(cd "$HOME" && timeout --kill-after=10 3600 "$mise" -C "$HOME" --yes upgrade "${tools[@]}" 2>&1)
+    # Upgrade every current tool, the image's and the user's, within the versions their configs
+    # ask for. Never --bump and never edit config: pinned tools stay at their pins.
+    out=$(cd "$HOME" && timeout --kill-after=10 3600 "$mise" -C "$HOME" --yes upgrade 2>&1)
     rc=$?
     if [[ -n $out ]]; then
         printf '%s\n' "$out"

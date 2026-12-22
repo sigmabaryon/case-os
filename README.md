@@ -195,7 +195,7 @@ the initramfs is built: IBM Plex Sans on this image.
 | `system_files/usr/libexec/case-os/groups`, `case-os-groups.service` | adds wheel users to the `docker` group at boot | Universal Blue `bluefin-dx-groups`, commit `86422ce`, Apache-2.0, adapted |
 | `system_files/usr/libexec/case-os/doctor`, `after-update`, `health-lib.sh`, `system_files/usr/lib/systemd/user/case-os-after-update.{service,timer}` | `case-os doctor`'s read-only health report and the after-update notification, sharing the failed-unit, AVC and image checks | ours |
 | `/usr/share/case-os/` | `flatpaks.txt`, `keys.tsv`, `image-info.json` | image data; the directory and `VARIANT_ID=case-os` in `/usr/lib/os-release` mark a case-os machine |
-| `system_files/usr/lib/systemd/system/case-os-update-flatpaks.{service,timer}`, `system_files/usr/lib/systemd/user/case-os-update-user.{service,timer}`, `system_files/usr/libexec/case-os/{update,update-apps,update-conditions}` | daily system and user app updates (Flatpaks, Homebrew, the user's own mise tools), the parts that write their stamps, and the AC/metered/connectivity gate | ours |
+| `system_files/usr/lib/systemd/system/case-os-update-flatpaks.{service,timer}`, `system_files/usr/lib/systemd/user/case-os-update-user.{service,timer}`, `system_files/usr/libexec/case-os/{update,update-apps,update-conditions}` | daily system and user app updates (Flatpaks, Homebrew, mise tools), the parts that write their stamps, and the AC/metered/connectivity gate | ours |
 | `system_files/usr/libexec/luks-*-tpm2-autounlock.sh` | optional TPM + PIN enrolment and removal | secureblue, unmodified, Apache-2.0 header kept |
 | `system_files/usr/libexec/case-os/battery-limit`, `system_files/usr/lib/systemd/system/case-os-battery-limit.service`, `system_files/usr/lib/udev/rules.d/70-case-os-battery-limit.rules`, `system_files/usr/share/polkit-1/actions/org.case-os.battery-limit.policy` | the battery charge-limit knob (`charge_types`, charge-control thresholds or ideapad `conservation_mode`), restored at boot when on and toggled from the bar without a prompt in the active session | ours |
 | `disk_config/iso.toml` | installer settings | shape from the template's KDE variant |
@@ -408,8 +408,11 @@ Zen 1.27.1b's `Exec=` is broken (`--command=/app/zen/zen app.zen_browser.zen`, `
 and fails while Zen runs. `case-os webapp fix` rewrites it to `flatpak run app.zen_browser.zen
 -taskbar-tab <id> -new-window <url> -container <n>`. `case-os-webapp-fix.path` fixes new entries
 (seen in the test VM on 2026-12-20: about 50 ms after the portal wrote one); `42-webapp-fix` runs
-at login. Use `case-os webapp list` (also `$mod+d a W`) and `case-os webapp remove <name-or-id>`
-(refused while Zen runs); remove matches the launcher's name or the id.
+at login. Use `case-os webapp list` (also `$mod+d a W`) and `case-os webapp remove <name-or-id>`;
+remove matches the launcher's name or the id. When only web app windows are open, remove closes
+them, lets Zen exit, deletes the app (and its autostart entry) and reopens the other web apps that
+were open, hidden ones hidden and visible ones visibly; it refuses while a normal Zen window is
+open.
 
 For a site without a web manifest the DynamicLauncher portal's dialog opens with an empty name
 field. Type a name: accepted blank, the portal writes no launcher. A JSON entry without a
@@ -429,7 +432,8 @@ a site its own window without a second engine.
 `case-os webapp autostart <name-or-id>` writes `~/.config/autostart/case-os-webapp-<id>.desktop`
 for a taskbar tab with a launcher (orphans and `no launcher` entries are refused);
 `case-os webapp autostart --off <name-or-id>` removes it, and also clears a stale entry whose web
-app no longer exists. The session's XDG autostart runs that entry at login, like 1Password's.
+app no longer exists. `case-os webapp remove` deletes the app's autostart entry too. The session's
+XDG autostart runs that entry at login, like 1Password's.
 `case-os webapp list` (`$mod+d a W`) has a fifth column, `autostart`, and lists an entry whose web
 app no longer exists as `missing`. `$mod+d a w` (or `case-os webapp toggle` with no name) opens a
 picker of web apps that have a launcher, autostarted ones first, each row `<name> — hidden`,
@@ -921,9 +925,9 @@ through uv because brotab's pinned dependencies need it. A system config is trus
 (only project configs need it); proved in a Fedora 45 container with the pinned binary
 and an empty home: `mise config ls` listed `/etc/mise/config.toml`, `mise install --dry-run` and
 `mise install` ran without a trust prompt, and `eval "$(mise activate bash)"` worked with a user
-config present. The user's own tools are updated by `case-os-update-user.timer` (see
-[Flatpak, Homebrew and mise](#flatpak-homebrew-and-mise)); tools that come only from
-`/etc/mise/config.toml` stay as the image configures them.
+config present. All installed tools, the image's and the user's, are upgraded by
+`case-os-update-user.timer` (see [Flatpak, Homebrew and mise](#flatpak-homebrew-and-mise)) within
+their pins, so pinned tools keep their versions.
 
 ### Agents and seeded configs
 
@@ -1371,6 +1375,9 @@ case-os ticktick add|login|logout|status|retry  # quick-add TickTick tasks (see 
 ```
 `case-os-stage-updates.timer` stages updates daily with `bootc upgrade --quiet` without ever
 rebooting (both `bootc-fetch-apply-updates.timer` and `rpm-ostreed-automatic.timer` stay disabled).
+It first waits up to two minutes for the network (`update-conditions --network-only`), because a
+timer that came due during suspend fires before the network is back. Still offline skips the run;
+a failed run is retried twice, five minutes apart.
 
 ### Flatpak, Homebrew and mise
 
@@ -1380,13 +1387,15 @@ in each real user's manager on the same schedule and runs three parts in turn, e
 the others: user Flatpaks (`flatpak update --user`, skipped with "no user Flatpaks" when the user
 has none), Homebrew (`brew update` then `brew upgrade`, only when
 `/home/linuxbrew/.linuxbrew/bin/brew` exists and `/home/linuxbrew/.linuxbrew` is owned by that
-user), and the user's own mise tools. ublue's `brew-update.timer` and `brew-upgrade.timer` are
+user), and mise tools. ublue's `brew-update.timer` and `brew-upgrade.timer` are
 disabled: they ran as uid 1000 with no AC or metered check, and `brew-setup.service` stays.
 
-The mise part lists the user's tools with `mise ls --current --json` from `$HOME`, keeps only tools
-whose source is not `/etc/mise/config.toml` (a tool the user's own config also names is the
-user's), and runs `mise upgrade` on those names under a timeout, never `--bump` and never editing
-config. Tools that come only from `/etc/mise/config.toml` keep the image's versions.
+The mise part lists the current tools with `mise ls --current --json` from `$HOME`, skips with
+"no mise tools" when the list is an empty object, and runs `mise -C "$HOME" --yes upgrade` once
+under a timeout, covering the image's tools and the user's, never `--bump` and never editing
+config, so pinned tools keep their pins. `/etc/mise/config.toml` sets `upgrade.prune_after = "14d"`
+because mise's default deletes a replaced version after 24 h while a long-running agent or herdr
+may still be running from it.
 
 Both services have `ExecCondition=/usr/libexec/case-os/update-conditions`, which allows the run
 only on AC power and on an unmetered connection with network connectivity. It reproduces systemd's
@@ -1394,7 +1403,8 @@ only on AC power and on an unmetered connection with network connectivity. It re
 neither AC nor a battery count as AC); a battery with no online AC supply skips. It skips when
 NetworkManager reports `Metered` yes or guess-yes, or `Connectivity` none, portal or limited
 (1–3; unknown 0 proceeds), and does not skip when NetworkManager is not running. A skipped run is
-not a failed unit. `CASE_OS_SYSFS` overrides `/sys` for the fake power-supply self-test in
+not a failed unit. Power and network get two minutes to appear, for a run that came due during
+suspend. `CASE_OS_SYSFS` overrides `/sys` for the fake power-supply self-test in
 `build.sh`; `CASE_OS_UPDATE_IGNORE_NM=1` skips the NetworkManager checks in that test only.
 
 Each part writes a stamp atomically (temporary file, then rename):
