@@ -1,0 +1,48 @@
+---
+# Deletes old image versions from ghcr.io once a week. Pull requests that touch it only list what
+# would be deleted. See .github/scripts/prune-images.sh for what is kept.
+name: Prune old images
+on:
+  schedule:
+    - cron: '35 14 * * 0'  # Sundays, clear of build.yml's daily 10:05 UTC build
+  workflow_dispatch:
+    inputs:
+      delete:
+        description: "Delete (off: only list)"
+        required: false
+        default: false
+        type: boolean
+  pull_request:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/prune-images.yml'
+      - '.github/scripts/prune-images.sh'
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Prune old images
+    runs-on: ubuntu-26.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Prune
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: 10
+          DELETE: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.delete) }}
+        run: |
+          args=()
+          if [[ $DELETE == true && $GITHUB_REF == refs/heads/main ]]; then args+=(--delete); fi
+          .github/scripts/prune-images.sh "${args[@]}"
