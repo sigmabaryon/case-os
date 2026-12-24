@@ -2,8 +2,10 @@
 # Delete old versions of this repo's container image from ghcr.io.
 # Usage: prune-images.sh [--delete]     without --delete it only lists what would go
 #
-# Kept: the newest KEEP tagged images (default 10), the image tagged latest, everything less than a
-# day old (a build may still be pushing or signing it), and the cosign signature of each kept image.
+# Kept: the images of the newest KEEP builds (default 10), the image tagged latest, everything less
+# than a day old (a build may still be pushing or signing it), and the cosign signature of each kept
+# image. A build pushes two versions: one tagged <date>-<commit> and one tagged only
+# latest-<commit>. The first counts as the build; the second is kept with it.
 # Deleted: every other image, untagged ones included, and signatures whose image is gone.
 #
 # Needs GITHUB_REPOSITORY and GH_TOKEN. PRUNE_VERSIONS_FILE reads the versions from a file instead
@@ -31,11 +33,14 @@ fi
 plan=$(jq --argjson keep "$keep" '
     def tags: .metadata.container.tags // [];
     def signed: [tags[] | capture("^sha256-(?<d>[0-9a-f]{64})\\.sig$") | "sha256:" + .d];
+    def commits: [tags[] | capture("^[0-9]{8}-(?<c>[0-9a-f]{7,40})$") | .c];
     def fresh: (now - (.created_at | fromdateiso8601)) < 86400;
     (map(select(signed == []))) as $images
-    | ($images | map(select(tags != [])) | sort_by(.created_at) | reverse | .[:$keep]) as $newest
+    | ($images | map(select(commits != [])) | sort_by(.created_at) | reverse | .[:$keep]) as $builds
+    | ([$builds[] | commits[] | "latest-" + .] | unique) as $twins
+    | ($images | map(select(tags | any(. as $t | any($twins[]; . == $t))))) as $paired
     | ($images | map(select((tags | index("latest")) or fresh))) as $always
-    | (($newest + $always) | map(.name) | unique) as $kept
+    | (($builds + $paired + $always) | map(.name) | unique) as $kept
     | if ($images | any(tags | index("latest"))) | not then error("no image is tagged latest") else . end
     | map(. + {keep: (if signed == [] then .name as $n | any($kept[]; . == $n)
                       else fresh or (signed | any(. as $d | any($kept[]; . == $d))) end)})

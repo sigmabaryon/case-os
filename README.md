@@ -1381,8 +1381,8 @@ a failed run is retried twice, five minutes apart.
 
 ### Old images on ghcr.io
 
-`.github/workflows/prune-images.yml` deletes old image versions every Sunday. It keeps the ten
-newest tagged images, `latest`, anything less than a day old, and the cosign signatures of those.
+`.github/workflows/prune-images.yml` deletes old image versions every Sunday. It keeps the
+images of the ten newest builds, `latest`, anything less than a day old, and the cosign signatures of those.
 Run by hand it only lists what would go unless `delete` is ticked. A deleted image can no longer be
 pulled by date or commit tag; the booted, staged and rollback images on a machine are local copies
 and are not affected.
