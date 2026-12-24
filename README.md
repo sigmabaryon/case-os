@@ -1379,6 +1379,14 @@ It first waits up to two minutes for the network (`update-conditions --network-o
 timer that came due during suspend fires before the network is back. Still offline skips the run;
 a failed run is retried twice, five minutes apart.
 
+### Old images on ghcr.io
+
+`.github/workflows/prune-images.yml` deletes old image versions every Sunday. It keeps the
+images of the ten newest builds, `latest`, anything less than a day old, and the cosign signatures of those.
+Run by hand it only lists what would go unless `delete` is ticked. A deleted image can no longer be
+pulled by date or commit tag; the booted, staged and rollback images on a machine are local copies
+and are not affected.
+
 ### Flatpak, Homebrew and mise
 
 `case-os-update-flatpaks.timer` runs daily (up to one hour late, persistent across downtime) and
