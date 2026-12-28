@@ -618,6 +618,24 @@ cmp -s /etc/skel/.config/ghostty/config.ghostty /usr/share/case-os/ghostty/stub.
 ghostty +validate-config --config-file=/usr/share/case-os/ghostty/config
 # The default starship prompt must parse; print-config also expands every module.
 STARSHIP_CONFIG=/usr/share/case-os/starship.toml starship print-config >/dev/null
+# print-config does not parse the per-state git_status formats; a repository with a stash, a staged,
+# a modified and an untracked file does. Any warning fails.
+prompt_repo=$(mktemp -d)
+(
+    cd "$prompt_repo"
+    export HOME=$prompt_repo GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+    git init -q .
+    echo 1 > a; git add a; git commit -qm a
+    echo 2 > a; git stash -q
+    echo 3 > a; echo 1 > b; git add b; echo 1 > c
+)
+prompt=$(HOME=$prompt_repo STARSHIP_CACHE=$prompt_repo/.cache STARSHIP_CONFIG=/usr/share/case-os/starship.toml \
+    starship module git_status --path "$prompt_repo" 2>&1)
+rm -rf "$prompt_repo"
+if [[ $prompt == *WARN* || $prompt != *'$1'* ]]; then
+    echo "starship: git_status is wrong: $prompt" >&2
+    exit 1
+fi
 # The shell's init cache (zz-case-os-shell.sh) keys /usr binaries on this stamp, because
 # ostree gives every /usr file mtime 0. Add any /usr binary the cache is used for to the list.
 sha256sum /usr/bin/starship /usr/bin/zoxide /usr/bin/fzf /usr/bin/mise | sha256sum | cut -c1-16 > /usr/share/case-os/shell-init.stamp
@@ -867,6 +885,11 @@ set_opt gap_inner_horizontal 6
 set_opt gap_inner_vertical 6
 set_opt gap_outer_horizontal 8
 set_opt gap_outer_vertical 8
+# The packaged file maximizes a window on a plain middle click, which takes the click away from
+# paste and from opening links in a new tab. $mod+m does the same.
+[[ $(grep -c '^mousebind=NONE,btn_middle,' /tmp/mango.conf) -eq 1 ]] ||
+    { echo "mango: expected exactly one plain middle-click bind" >&2; exit 1; }
+sed -i '/^mousebind=NONE,btn_middle,/d' /tmp/mango.conf
 cat /tmp/mango.conf /ctx/mango-keys.conf > "$cfg"
 # Touch from Moonlight's Android client on a window without wl_touch (Ghostty, most GTK3 apps)
 # becomes pointer clicks instead of being dropped; harmless on a machine with no touchscreen.
