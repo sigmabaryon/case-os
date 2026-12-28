@@ -209,7 +209,7 @@ Animations stay on but short, so motion shows where a window went without making
 
 | Key | Does |
 | --- | --- |
-| `Super+Return`, `Super+Shift+Return`, `Super+s`, `Super+Shift+s` | Ghostty, foot, floating scratchpad terminal, quick-terminal dropdown |
+| `Super+Return`, `Super+Shift+Return`, `Super+Shift+s` | Ghostty, foot, quick-terminal dropdown |
 | `Super+e`, `Super+Shift+e` | file manager: `yazi` (floating Ghostty popup), `Thunar` (graphical fallback) |
 | `Super+Space` | launcher (Vicinae; `fuzzel` while Vicinae's server is down) |
 | `Super+q` | close the window |
@@ -231,7 +231,8 @@ volume open their tool, the bell toggles the notification centre (right click: d
 the clock and the next meeting open Calinator, and the power button, in the drawer behind `<` on
 the right, opens the power menu.
 
-`Super+d` opens `wlr-which-key` (`Escape` closes). Its root keys and submenus:
+`Super+d` opens `wlr-which-key` (`Escape` closes). Every menu lists the entries that open a submenu
+first, then the rest in `keys.toml` order. Its root keys and submenus:
 
 | Root key | Opens |
 | --- | --- |

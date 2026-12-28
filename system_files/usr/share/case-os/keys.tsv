@@ -16,7 +16,6 @@ $mod+l	Focus window right	Focus	dispatch	focusdir,right
 $mod+Tab	Focus last-used tag	Focus	spawn	/usr/libexec/case-os/last-tag
 $mod+Shift+Tab	Focus last window	Focus	dispatch	focuslast,
 $mod+u	Focus urgent window	Focus	spawn	/usr/libexec/case-os/focus-urgent
-$mod+s	Toggle scratchpad terminal	Apps	dispatch	toggle_named_scratchpad,org.case_os.scratchpad,none,ghostty --class=org.case_os.scratchpad
 $mod+Shift+s	Toggle quick terminal dropdown	Apps	spawn	ghostty +toggle-quick-terminal
 $mod+r	Enter resize mode	Layout	dispatch	setkeymode,resize
 $mod+b	Toggle status bar	Layout	spawn	pkill -SIGUSR1 waybar

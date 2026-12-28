@@ -60,6 +60,18 @@ NOW16 = dt.datetime(2026, 12, 20, 16, 0, tzinfo=NY)
 NOW18 = dt.datetime(2026, 12, 20, 18, 0, tzinfo=NY)
 
 
+class FixedClock(dt.datetime):
+    """datetime whose now() is NOW16's wall time in any zone. The command tests name dates, so they
+    must not depend on the day the image is built."""
+
+    @classmethod
+    def now(cls, tz=None):
+        wall = NOW16.replace(tzinfo=None)
+        return cls.combine(wall.date(), wall.time(), tzinfo=tz)
+
+
+
+
 def free_port():
     sock = socket.socket()
     sock.bind(("127.0.0.1", 0))
@@ -513,6 +525,9 @@ class ClientBase(unittest.TestCase):
         self.addCleanup(patcher.stop)
         mod._announced_bases.clear()
         self.fake = FakeTools()
+        clock = mock.patch.object(mod._dt, "datetime", FixedClock)
+        clock.start()
+        self.addCleanup(clock.stop)
         self.run_patch = mock.patch.object(
             mod.subprocess, "run", side_effect=self.fake.run
         )

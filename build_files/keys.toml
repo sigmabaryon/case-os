@@ -219,13 +219,6 @@ desc = "Focus urgent window"
 group = "Focus"
 
 [[default]]
-mods = "$mod"
-key = "s"
-action = "toggle_named_scratchpad,org.case_os.scratchpad,none,ghostty --class=org.case_os.scratchpad"
-desc = "Toggle scratchpad terminal"
-group = "Apps"
-
-[[default]]
 mods = "$mod+SHIFT"
 key = "s"
 action = "spawn,ghostty +toggle-quick-terminal"
