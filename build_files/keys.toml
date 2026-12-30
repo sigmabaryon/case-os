@@ -211,6 +211,28 @@ action = "focuslast,"
 desc = "Focus last window"
 group = "Focus"
 
+# $switcher_mod is ALT; only a machine whose $mod is ALT moves it (see gen-keys.py's header).
+[[default]]
+mods = "$switcher_mod"
+key = "Tab"
+action = "switcher,all_next"
+desc = "Switch windows on every tag and monitor (hold Alt)"
+group = "Focus"
+
+[[default]]
+mods = "$switcher_mod+SHIFT"
+key = "Tab"
+action = "switcher,all_prev"
+desc = "Switch windows, backwards (hold Alt)"
+group = "Focus"
+
+[[default]]
+mods = "$mod"
+key = "a"
+action = "spawn,/usr/libexec/case-os/navigator"
+desc = "Navigator: jump to an app or pin this window"
+group = "Focus"
+
 [[default]]
 mods = "$mod"
 key = "u"

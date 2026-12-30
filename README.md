@@ -172,6 +172,7 @@ the initramfs is built: IBM Plex Sans on this image.
 | `system_files/usr/libexec/case-os/nightlight`, `system_files/usr/lib/systemd/user/case-os-nightlight.service` | wlsunset night light on fixed times, off by default, toggled from the bar or `$mod+d h d n`, with its optional config in `~/.config/case-os/nightlight.conf` | ours |
 | `system_files/usr/libexec/case-os/moonlight` | launches Moonlight, or streams a host from `CASE_OS_REMOTE,<host tailnet IP>` in `/etc/mango/local.conf` | ours |
 | `system_files/usr/lib/systemd/user/vicinae.service.d/10-case-os.conf`, `system_files/usr/share/case-os/vicinae/`, `system_files/usr/libexec/case-os/launcher`, `system_files/usr/libexec/case-os/menu` | Vicinae's unit drop-in, the `settings.json` it seeds and the defaults that imports, and `$mod+Space`'s Vicinae-or-fuzzel wrapper and its clipboard/windows deeplinks, and the pickers' dmenu helper | ours |
+| `system_files/usr/libexec/case-os/navigator`, `system_files/usr/share/case-os/navigator.conf`, `build_files/test-navigator.py` | `$mod+a`'s panel of numbered app slots, the default slots, and its tests (run in `build.sh`); see [Navigator](#navigator) | ours |
 | `system_files/usr/libexec/case-os/share-picker`, `system_files/etc/xdg/xdg-desktop-portal-wlr/config` | the screen-share chooser, turning xdpw's monitor and window candidates into Screen and Window rows for `menu`, and the xdpw config that selects it with `chooser_type=dmenu` | ours |
 | `system_files/usr/share/case-os/ghostty/`, `system_files/usr/libexec/case-os/ghostty-config-migrate`, `system_files/usr/lib/systemd/user/case-os-ghostty-config.service` | Ghostty's image defaults, the `config-file` + `?local.conf` stub (mirrored in `/etc/skel`), and the one-shot user unit that seeds or migrates unedited skel copies | ours |
 | `system_files/etc/mise/config.toml`, `system_files/usr/lib/systemd/user/case-os-user-setup.service`, `system_files/usr/libexec/case-os/user-setup{,.d/}`, `system_files/usr/lib/mise/.disable-self-update` | the system toolchain config, the per-login user unit, its runner and install step, and mise's package-manager marker that turns off self-update | ours |
@@ -203,8 +204,12 @@ the initramfs is built: IBM Plex Sans on this image.
 
 ## Keys
 
-Everything the window manager takes is on `Super`; `Alt` and `Ctrl` are left to applications.
-The modifier is one variable, `mod`; a machine can change it in `/etc/mango/local.conf`.
+Everything the window manager takes is on `Super`, except `Alt+Tab` and `Alt+Shift+Tab`; the rest of
+`Alt` and all of `Ctrl` are left to applications.
+The modifier is one variable, `mod`; a machine can change it in `/etc/mango/local.conf`. The window
+switcher's `Alt` is a second one, `switcher_mod`: a machine that sets `mod` to `ALT` has to move it
+too (`var=switcher_mod,SUPER`), because `mod` with `Tab` is the last-used tag, and MangoWC 0.19.8 runs
+only the first of two binds on one chord and shows a config error at every start.
 Animations stay on but short, so motion shows where a window went without making a key press wait; layer surfaces (bar, launcher, popups, notifications) stay instant.
 
 | Key | Does |
@@ -215,6 +220,8 @@ Animations stay on but short, so motion shows where a window went without making
 | `Super+q` | close the window |
 | `Super+h/j/k/l` or arrows | focus; with `Shift`, swap with the neighbour |
 | `Super+Tab`, `Super+Shift+Tab`, `Super+u` | last-used tag, last-focused window, focus urgent window |
+| `Alt+Tab`, `Alt+Shift+Tab` | window switcher over every tag and monitor, most recent first; with `Shift`, backwards. Letting go of `Alt` (or `Shift`) goes to the marked window |
+| `Super+a` | navigator: jump to an app by its number, pin a window (see [Navigator](#navigator)) |
 | `` Super+` ``, `` Super+Shift+` ``, `Super+o` | workspace overview (drag windows between workspaces), window overview (all windows as a grid), jump to a window by its label |
 | `Super+1..9` | show a tag; with `Shift`, send the window there |
 | `Super+,` `Super+.` | focus the other monitor; with `Shift`, send the window there |
@@ -224,7 +231,7 @@ Animations stay on but short, so motion shows where a window went without making
 | `Super+v`, `Print`, `Super+Print`, `Super+Ctrl+Print`, `Super+Shift+Print`, `Super+Shift+c` | clipboard history, region screenshot to clipboard, region/window/full-screen to swappy, colour picker |
 | `Super+Escape` | lock |
 | `Super+d` | leader popup (`wlr-which-key`) |
-| `Super+/` | searchable list of every binding, including the keys inside Ghostty, Zed, herdr, yazi, Zen, mpv, Vicinae and Text Editor under `In app › …` (generated from `keys.toml` and the shipped app configs where they exist; Enter runs the choice, while Enter on an app row only closes the picker) |
+| `Super+/` | searchable list of every binding, including the keys inside Ghostty, Zed, herdr, yazi, Zen, mpv, Vicinae and Text Editor under `In app › …` (generated from `keys.toml` and the shipped app configs where they exist; Enter runs the choice, while Enter on an app row or on `Alt+Tab` only closes the picker) |
 
 `Super+x` opens the notification centre. The bar's icons are clickable: Bluetooth, network and
 volume open their tool, the bell toggles the notification centre (right click: do not disturb),
@@ -254,9 +261,58 @@ Vicinae and Text Editor under `In app › …`, generated from the shipped confi
 and curated in `keys.toml` otherwise (`keys-picker` reading `/usr/share/case-os/keys.tsv`). Type
 to filter by group, chord or description; `Enter` runs the chosen binding, spawning its command or
 sending its MangoWC dispatch, while Enter on an app row only closes the picker, and `Escape`
-cancels. The overview rows use `toggleoverview,1` (this tag's windows), `toggleoverview` (every
-tag's windows) and `togglejump` (jump by label); MangoWC 0.19.8's `docs/bindings/keys.md` says
-"Passing `1` only shows the current tagset's windows in the overview instead of all tags".
+cancels. The `Alt+Tab` rows are information too: the switcher picks when a held key is let go, so
+started from a list it would stay open. The overview rows use `toggleoverview,1` (this tag's
+windows), `toggleoverview` (every tag's windows) and `togglejump` (jump by label); MangoWC 0.19.8's
+`docs/bindings/keys.md` says "Passing `1` only shows the current tagset's windows in the overview instead of all tags".
+
+### Navigator
+
+`Alt+Tab` is MangoWC's own switcher: live thumbnails of the windows on every tag and monitor. It
+leaves out hidden (minimized) windows, such as background web apps; the navigator can show those.
+
+`Super+a` runs `/usr/libexec/case-os/navigator`, which opens a `wlr-which-key` panel made at that
+moment (`Escape` closes). It lists the slots, up to nine, each with a name and where its window is
+(`tag 3`, `hidden` or `not running`), then the rest:
+
+| Key | Does |
+| --- | --- |
+| `1`..`9` | jump to that slot |
+| `a` | pin the focused window: its app becomes the next slot, or, if the app already has a slot with no window of its own yet, that slot becomes this window |
+| `e` | edit the slots in `$EDITOR` |
+| `w` | every window (Vicinae's Switch Windows) |
+| `/` | the searchable list of keys, the same as `Super+/` |
+| `Space` | launcher |
+
+A jump goes to the slot's window on whatever tag or monitor it is, shows it if it is hidden, and
+starts the app if it has no window. Jumping to the window you are already on goes back: to the window
+you came from, or, if the navigator had just shown a hidden window, by hiding it again.
+
+The image's slots are Terminal (Ghostty), Browser (Zen), Editor (Zed) and TickTick (its web app, if
+you have made one), from `/usr/share/case-os/navigator.conf`. Your own list is
+`~/.config/case-os/navigator.conf`, made from the image's the first time you pin or edit. From then on
+only yours is read, so a later image's changes to the default no longer reach you; deleting it brings
+the default back. It has one slot per line, and the place in the list is the number:
+
+```
+Terminal (Ghostty) | com.mitchellh.ghostty | ghostty
+TickTick | webapp:TickTick
+```
+
+That is a name, the window's app id and the command that starts it; a web app is `webapp:` and the
+name `case-os webapp list` shows, with no command. The comments in the file say the rest. To remove a
+slot or change its number, delete or move its line.
+
+The list survives a reboot. Which window belonged to a slot does not: window ids live in
+`$XDG_RUNTIME_DIR/case-os-navigator` and end with the session, and the first jump after that finds
+the app's window again. Each jump adds a line to `~/.local/state/case-os/navigator.log` with the
+time, the slot's number and the outcome (`visible`, `other-tag`, `shown`, `launched`, `back` or
+`failed`), never a window title or an app name. The file is kept short, stays on this machine and can
+be deleted.
+
+Nothing runs until you press the key, so not using it is enough to turn it off. To free `Super+a` for
+something else, delete its `bind=$mod,a,` line from `/etc/mango/config.conf`; as with any edited file
+in `/etc`, image updates then stop changing that file.
 
 ## Launcher
 
@@ -1268,7 +1324,11 @@ container runs with labelling off (still as the ordinary user, with no added cap
 
 The VM's user is `case`; its password and its disk passphrase are both `case-os-vm`. In the VM
 the window-manager keys are on `Alt`, not `Super` (`/etc/mango/local.conf` sets `var=mod,ALT`):
-the desktop the viewer runs on keeps `Super` for itself. The VM also never idle-locks. After a
+the desktop the viewer runs on keeps `Super` for itself. The window switcher is the exception: it is
+on `Super+Tab` there (`var=switcher_mod,SUPER`), since `Alt+Tab` is the last-used tag, though the key
+list still shows it as `Alt+Tab`. Press it with the keyboard grabbed. A VM installed before that line
+existed needs it once: `echo 'var=switcher_mod,SUPER' | sudo tee -a /etc/mango/local.conf`. The VM
+also never idle-locks. After a
 rebuild, push the image again and run `sudo bootc upgrade` inside the VM.
 
 The splash needs `rhgb quiet plymouth.ignore-serial-consoles` on the command line; `vm/ks.cfg`

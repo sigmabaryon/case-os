@@ -304,7 +304,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/tpm-enroll /usr/libexec/case-os/mango-ipc /usr/libexec/case-os/keys-picker \
     /usr/libexec/case-os/menu /usr/libexec/case-os/share-picker /usr/libexec/case-os/wifi-picker \
     /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker \
-    /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent \
+    /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent /usr/libexec/case-os/navigator \
     /usr/libexec/case-os/brightness /usr/libexec/case-os/display \
     /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight /usr/libexec/case-os/wallpaper \
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
@@ -418,6 +418,7 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /usr/libexec/case-os/runtime-pm /usr/lib/systemd/system/case-os-runtime-pm.service \
          /usr/libexec/case-os/zen-prefs /usr/libexec/case-os/brotab-mediator \
          /usr/libexec/case-os/zenlib.py /usr/libexec/case-os/open-url /usr/libexec/case-os/webapp \
+         /usr/libexec/case-os/navigator /usr/share/case-os/navigator.conf \
          /usr/share/applications/case-os-links.desktop /etc/xdg/mimeapps.list \
          /usr/lib/systemd/user/case-os-webapp-fix.path /usr/lib/systemd/user/case-os-webapp-fix.service \
          /usr/share/case-os/flatpak/overrides/app.zen_browser.zen \
@@ -760,11 +761,12 @@ silent=$(HOME=$T /usr/libexec/case-os/zen-prefs)
 HOME=$T /usr/libexec/case-os/zen-prefs --check
 rm -rf "$T"
 
-# Links and web apps: the chooser desktop entry must validate, the new Python must parse, and
-# the synthetic tests must pass without leaving __pycache__ in /usr/libexec/case-os.
+# Links, web apps and the navigator: the chooser desktop entry must validate, the new Python must
+# parse, and the synthetic tests must pass without leaving __pycache__ in /usr/libexec/case-os.
 desktop-file-validate /usr/share/applications/case-os-links.desktop
 desktop-file-validate /usr/share/applications/case-os-ticktick.desktop
-for f in /usr/libexec/case-os/zenlib.py /usr/libexec/case-os/open-url /usr/libexec/case-os/webapp; do
+for f in /usr/libexec/case-os/zenlib.py /usr/libexec/case-os/open-url /usr/libexec/case-os/webapp \
+         /usr/libexec/case-os/navigator; do
     python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$f"
 done
 chmod 0755 /usr/libexec/case-os/ticktick
@@ -779,6 +781,8 @@ find /usr/share/icons/Adwaita -name 'alarm-symbolic.svg' | grep -q . ||
     { echo "missing: Adwaita alarm-symbolic.svg" >&2; exit 1; }
 [[ -f /ctx/test-zenlinks.py ]] || { echo "missing: /ctx/test-zenlinks.py" >&2; exit 1; }
 python3 -B /ctx/test-zenlinks.py /usr/libexec/case-os
+[[ -f /ctx/test-navigator.py ]] || { echo "missing: /ctx/test-navigator.py" >&2; exit 1; }
+python3 -B /ctx/test-navigator.py /usr/libexec/case-os
 for t in test-greeter.sh test-wallpaper.sh test-update-apps.sh test-notify.py test-tui-themes.py; do
     [[ -f /ctx/$t ]] || { echo "missing: /ctx/$t" >&2; exit 1; }
 done

@@ -264,6 +264,9 @@ window_rule=activation_bypass:1,app_id:^app\\.zen_browser\\.zen\\.webapp-
 # The modifier every window-manager key below uses. One machine can change it without touching
 # this file by redefining it in /etc/mango/local.conf, which is read here if it exists.
 var=mod,SUPER
+# The modifier held with Tab for the window switcher. Where mod is ALT this must be something else:
+# MangoWC runs only the first of two binds on one chord and shows a config error at every start.
+var=switcher_mod,ALT
 source_optional=/etc/mango/local.conf
 # This user's monitor rules (scale, position), written by $mod+d h d s (/usr/libexec/case-os/display).
 # MangoWC re-applies monitor_rule on every hotplug and reloads when a sourced file changes.
@@ -285,7 +288,9 @@ def pretty_chord(mods: str, key: str) -> str:
     k = key_map.get(key, key)
     if mods == "NONE":
         return k
-    m = mods.replace("SHIFT", "Shift").replace("CTRL", "Ctrl")
+    # keys-picker and `case-os keys` fill in $mod only, so the switcher's modifier gets its default.
+    m = mods.replace("$switcher_mod", "ALT")
+    m = m.replace("SHIFT", "Shift").replace("CTRL", "Ctrl").replace("ALT", "Alt")
     return f"{m}+{k}"
 
 
@@ -378,6 +383,10 @@ def render_which_key(cfg: dict, pal: dict) -> str:
 def split_action(action: str) -> tuple[str, str]:
     if action.startswith("spawn,"):
         return "spawn", action[len("spawn,") :]
+    if action.startswith("switcher,"):
+        # Letting go of a held modifier is what picks a window, so run from the list, with nothing
+        # held, the switcher would stay open. These rows are information only.
+        return "none", action
     return "dispatch", action
 
 
