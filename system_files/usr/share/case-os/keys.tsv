@@ -15,6 +15,9 @@ $mod+k	Focus window up	Focus	dispatch	focusdir,up
 $mod+l	Focus window right	Focus	dispatch	focusdir,right
 $mod+Tab	Focus last-used tag	Focus	spawn	/usr/libexec/case-os/last-tag
 $mod+Shift+Tab	Focus last window	Focus	dispatch	focuslast,
+Alt+Tab	Switch windows on every tag and monitor (hold Alt)	Focus	none	switcher,all_next
+Alt+Shift+Tab	Switch windows, backwards (hold Alt)	Focus	none	switcher,all_prev
+$mod+a	Navigator: jump to an app or pin this window	Focus	spawn	/usr/libexec/case-os/navigator
 $mod+u	Focus urgent window	Focus	spawn	/usr/libexec/case-os/focus-urgent
 $mod+Shift+s	Toggle quick terminal dropdown	Apps	spawn	ghostty +toggle-quick-terminal
 $mod+r	Enter resize mode	Layout	dispatch	setkeymode,resize
@@ -85,6 +88,7 @@ $mod+d h W	Wi-Fi picker	Hardware	spawn	/usr/libexec/case-os/wifi-picker
 $mod+d h d b	Brightness up (focused monitor)	Hardware › Display	spawn	/usr/libexec/case-os/osd brightness up
 $mod+d h d B	Brightness down (focused monitor)	Hardware › Display	spawn	/usr/libexec/case-os/osd brightness down
 $mod+d h d s	Scale and position	Hardware › Display	spawn	/usr/libexec/case-os/display
+$mod+d h d m	Mirror (toggle)	Hardware › Display	spawn	/usr/libexec/case-os/display mirror
 $mod+d h d n	Night light (toggle)	Hardware › Display	spawn	/usr/libexec/case-os/nightlight toggle
 $mod+d h p s	Power saver	Hardware › Power profile	spawn	/usr/libexec/case-os/power-profile power-saver
 $mod+d h p b	Balanced	Hardware › Power profile	spawn	/usr/libexec/case-os/power-profile balanced
@@ -368,7 +372,8 @@ L	Forward to next directory	In app › yazi	info
 v	Enter visual mode (selection mode)	In app › yazi	info	
 o	Open selected files	In app › yazi	info	
 <Enter>	Open selected files	In app › yazi	info	
-O	Open selected files interactively	In app › yazi	info	
+O	Open with... (choose an app)	In app › yazi	info	
+<S-Enter>	Open selected files interactively (yazi's own list)	In app › yazi	info	
 y	Yank selected files (copy)	In app › yazi	info	
 x	Yank selected files (cut)	In app › yazi	info	
 p	Paste yanked files	In app › yazi	info	

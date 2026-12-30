@@ -9,6 +9,15 @@ on   = "l"
 run  = "plugin smart-enter"
 desc = "Enter the child directory, or open the file"
 
+# Every app installed for the file, from the .desktop files and mimeapps.list. yazi's own opener
+# list stays on Shift+Enter. %s is the selected files, or the hovered one when nothing is selected, each
+# quoted by yazi; --orphan keeps the chooser alive when yazi quits.
+[[mgr.prepend_keymap]]
+on   = "O"
+for  = "linux"
+run  = "shell --orphan -- case-os open-with -- %s"
+desc = "Open with... (choose an app)"
+
 [[mgr.prepend_keymap]]
 on   = "T"
 run  = "plugin toggle-pane max-preview"

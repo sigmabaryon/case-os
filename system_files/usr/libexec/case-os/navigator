@@ -1,0 +1,1231 @@
+#!/usr/bin/env python3
+"""Numbered slots for apps and windows on MangoWC 0.19.8 ($mod+a).
+
+    navigator                      open the panel (wlr-which-key)
+    navigator jump N [--from ID]   go to slot N's window, start its app, or go back
+    navigator add [--client ID]    pin a window as the next free slot
+    navigator edit                 edit the slots in $EDITOR
+    navigator list                 number, name, target and state, separated by tabs
+
+The slots are in ~/.config/case-os/navigator.conf, or the image's /usr/share/case-os/navigator.conf
+until that exists (its comments give the format). $XDG_RUNTIME_DIR/case-os-navigator remembers which
+window belongs to a slot, for one run of the compositor. $XDG_STATE_HOME/case-os/navigator.log gets
+the time, slot number and outcome of each jump, and nothing about the window.
+
+--from and --client carry the window that was focused when the panel opened. The panel runs a row's
+command before it closes, so a jump may run while the panel still has the keyboard: MangoWC then notes
+the new focus and applies it when the panel goes.
+"""
+
+import contextlib
+import errno
+import fcntl
+import importlib.machinery
+import importlib.util
+import json
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import unicodedata
+
+sys.dont_write_bytecode = True
+
+SELF = os.path.realpath(__file__)
+LIBEXEC = os.path.dirname(SELF)
+MANGO_IPC = os.path.join(LIBEXEC, "mango-ipc")
+WEBAPP = os.path.join(LIBEXEC, "webapp")
+LAUNCHER = os.path.join(LIBEXEC, "launcher")
+KEYS_PICKER = os.path.join(LIBEXEC, "keys-picker")
+DEFAULT_LIST = "/usr/share/case-os/navigator.conf"
+WHICH_KEY_CONFIG = "/etc/xdg/wlr-which-key/config.yaml"
+WHICH_KEY = "wlr-which-key"
+
+MAX_SLOTS = 9
+WEBAPP_TARGET = "webapp:"
+WEBAPP_APPID_PREFIX = "app.zen_browser.zen.webapp-"
+NO_APPID = ("", "broken")  # MangoWC says "broken" for a window without an app id.
+
+LOCK_WAIT = 5.0
+LAUNCH_GRACE = 5.0  # A second press this soon after a launch does not start the app again.
+LAUNCH_CHECK = 1.0  # How long a started command is watched for an immediate failure.
+WEBAPP_LIST_WAIT = 3
+WEBAPP_START_WAIT = 10
+PANEL_TOGGLE_AGE = 1.0  # Below this a second $mod+a is a double press; above it closes the panel.
+LOG_LIMIT = 64 * 1024
+LOG_KEEP = 1000
+
+GUI_EDITORS = {
+    "code", "code-insiders", "codium", "emacs", "geany", "gedit", "gnome-text-editor", "gvim", "kate",
+    "kwrite", "mousepad", "neovide", "pluma", "subl", "xed", "zed", "zeditor",
+}
+
+
+class NavigatorError(Exception):
+    """Something to tell the operator."""
+
+
+class IpcError(NavigatorError):
+    pass
+
+
+# Paths and small helpers ----------------------------------------------------
+
+
+def runtime_dir():
+    base = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+    return os.path.join(base, "case-os-navigator")
+
+
+def runtime_path(name):
+    return os.path.join(runtime_dir(), name)
+
+
+def xdg_dir(variable, fallback):
+    value = os.environ.get(variable) or ""
+    return value if os.path.isabs(value) else os.path.join(os.path.expanduser("~"), fallback)
+
+
+def user_list():
+    return os.path.join(xdg_dir("XDG_CONFIG_HOME", ".config"), "case-os", "navigator.conf")
+
+
+def log_path():
+    return os.path.join(xdg_dir("XDG_STATE_HOME", ".local/state"), "case-os", "navigator.log")
+
+
+def atomic_write(path, data, sync=False):
+    """Replace path with data (bytes), following a symlink and keeping an existing file's mode."""
+    path = os.path.realpath(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        mode = os.stat(path).st_mode & 0o777
+    except FileNotFoundError:
+        mode = 0o644
+    tmp = f"{path}.{os.getpid()}.tmp"
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+        with open(fd, "wb") as f:
+            f.write(data)
+            f.flush()
+            os.fchmod(fd, mode)
+            if sync:
+                os.fsync(fd)
+        os.replace(tmp, path)
+    except OSError:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def make_runtime_dir():
+    os.makedirs(runtime_dir(), mode=0o700, exist_ok=True)
+
+
+@contextlib.contextmanager
+def lock(wait=None):
+    """Serialize navigator commands; yields False if another one kept the lock for the whole wait."""
+    wait = LOCK_WAIT if wait is None else wait
+    try:
+        make_runtime_dir()
+        fd = os.open(runtime_path("lock"), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    except OSError as exc:
+        # Without a runtime directory there is no remembered state to protect either.
+        print(f"navigator: {exc}", file=sys.stderr)
+        yield True
+        return
+    try:
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                held = True
+                break
+            except OSError as exc:
+                if exc.errno not in (errno.EAGAIN, errno.EACCES):
+                    raise
+            if time.monotonic() >= deadline:
+                held = False
+                break
+            time.sleep(0.01)
+        yield held
+    finally:
+        os.close(fd)
+
+
+@contextlib.contextmanager
+def exclusive():
+    with lock() as held:
+        if not held:
+            raise NavigatorError("The previous navigator command is still running.")
+        yield
+
+
+def clean(text):
+    """One printable line: no control, bidi or line separator characters."""
+    out = []
+    for ch in text:
+        category = unicodedata.category(ch)
+        bad = (
+            category in ("Cc", "Cs", "Zl", "Zp")
+            or (category == "Cf" and ch != "\u200d")
+            or ord(ch) & 0xFFFE == 0xFFFE
+        )
+        out.append(" " if bad else ch)
+    return " ".join("".join(out).split())
+
+
+def markup(text):
+    """Text for Pango markup, which wlr-which-key and the notification daemon both read."""
+    text = clean(text)
+    for raw, entity in (("&", "&amp;"), ("<", "&lt;"), (">", "&gt;"), ("'", "&#39;"), ('"', "&quot;")):
+        text = text.replace(raw, entity)
+    return text
+
+
+def yaml_string(text):
+    # A JSON string is a YAML double-quoted scalar, except for the surrogate pairs that ensure_ascii
+    # would write. What YAML does not allow unescaped, markup() has already removed.
+    return json.dumps(text, ensure_ascii=False)
+
+
+def notify(message):
+    print(f"navigator: {message}", file=sys.stderr)
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(
+            ["notify-send", "-a", "Navigator", "--", "Navigator", markup(message)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+
+
+def is_id(value):
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+# The slot list --------------------------------------------------------------
+
+
+class Slot:
+    def __init__(self, number, line, name="", target="", command="", error=None):
+        self.number = number
+        self.line = line
+        self.name = name
+        self.target = target
+        self.command = command
+        self.error = error
+        self.key = None
+
+    @property
+    def webapp(self):
+        if self.target.startswith(WEBAPP_TARGET):
+            return self.target[len(WEBAPP_TARGET):].strip()
+        return None
+
+
+def parse_line(raw):
+    """(name, target, command); ValueError says what is wrong with the line."""
+    try:
+        text = raw.decode("utf-8").strip()
+    except UnicodeDecodeError:
+        raise ValueError("not UTF-8 text") from None
+    if any(unicodedata.category(ch) == "Cc" and ch != "\t" for ch in text):
+        raise ValueError("contains a control character")
+    fields = [field.strip() for field in text.split("|", 2)]
+    if len(fields) < 2:
+        raise ValueError("needs name | app id | command")
+    name, target = fields[:2]
+    if not clean(name):
+        raise ValueError("has no name")
+    if not target or target == WEBAPP_TARGET:
+        raise ValueError("has no app id")
+    return clean(name), target, fields[2] if len(fields) > 2 else ""
+
+
+def parse_list(data):
+    """(slots, problems). A bad line is a slot with an error, so the ones after it keep their number."""
+    slots = []
+    problems = []
+    seen = {}
+    for line, raw in enumerate(data.removeprefix(b"\xef\xbb\xbf").split(b"\n"), 1):
+        if not raw.strip() or raw.lstrip().startswith(b"#"):
+            continue
+        number = len(slots) + 1
+        if number > MAX_SLOTS:
+            problems.append(f"line {line}: only {MAX_SLOTS} slots fit, so it is not used")
+            continue
+        try:
+            slot = Slot(number, line, *parse_line(raw))
+        except ValueError as exc:
+            slot = Slot(number, line, error=str(exc))
+            problems.append(f"line {line}: {exc}")
+        else:
+            ident = (slot.target, slot.name)
+            seen[ident] = seen.get(ident, 0) + 1
+            slot.key = "\t".join((*ident, str(seen[ident])))
+        slots.append(slot)
+    return slots, problems
+
+
+def read_list():
+    """The user's list as bytes, else the image's."""
+    for path in (user_list(), DEFAULT_LIST):
+        try:
+            with open(path, "rb") as f:
+                return f.read()
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            raise NavigatorError(f"Cannot read {path}: {exc.strerror}") from None
+    return b"# Name | app id | command\n"
+
+
+def write_list(data):
+    try:
+        atomic_write(user_list(), data, sync=True)
+    except OSError as exc:
+        raise NavigatorError(f"Cannot write {user_list()}: {exc.strerror}") from None
+
+
+# MangoWC --------------------------------------------------------------------
+
+
+_ipc_module = None
+
+
+def ipc_module():
+    """mango-ipc, in this process: starting it for each request would triple a jump's time."""
+    global _ipc_module
+    if _ipc_module is None:
+        loader = importlib.machinery.SourceFileLoader("mango_ipc", MANGO_IPC)
+        module = importlib.util.module_from_spec(importlib.util.spec_from_loader("mango_ipc", loader))
+        loader.exec_module(module)
+        _ipc_module = module
+    return _ipc_module
+
+
+def ipc_send(command):
+    try:
+        return ipc_module().send(command)
+    except (OSError, SystemExit) as exc:  # find_socket() exits when there is no socket.
+        raise IpcError(f"MangoWC does not answer ({exc})") from None
+
+
+def get_clients():
+    try:
+        data = json.loads(ipc_send("get all-clients"))
+        clients = data["clients"]
+        return [c for c in clients if isinstance(c, dict) and is_id(c.get("id"))]
+    except (ValueError, KeyError, TypeError):
+        raise IpcError("MangoWC sent an unreadable window list") from None
+
+
+def active_monitor():
+    try:
+        monitors = json.loads(ipc_send("get all-monitors"))["monitors"]
+        return next((m.get("name") for m in monitors if m.get("active")), None)
+    except (IpcError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def dispatch(command):
+    """False if MangoWC refused, which for a command on a client means the window is gone."""
+    try:
+        return "error" not in json.loads(ipc_send(f"dispatch {command}"))
+    except (ValueError, TypeError):
+        raise IpcError("MangoWC sent an unreadable reply") from None
+
+
+def instance():
+    """Identifies this run of the compositor; window ids start again at 1 in the next one."""
+    try:
+        path = ipc_module().find_socket()
+        st = os.stat(path)
+    except (OSError, SystemExit) as exc:
+        raise IpcError(f"MangoWC does not answer ({exc})") from None
+    return f"{path}:{st.st_ino}:{st.st_mtime_ns}"
+
+
+def find_client(clients, ident):
+    return next((c for c in clients if c["id"] == ident), None) if is_id(ident) else None
+
+
+def usable(client):
+    # A terminal that swallowed its child's window cannot be focused until the child closes.
+    return client is not None and not client.get("is_swallowedby")
+
+
+def hidden(client):
+    return bool(client.get("is_minimized"))
+
+
+def focused_client(clients, from_id=None):
+    """The window the operator is on: from_id if it is still there, else the compositor's focus."""
+    client = find_client(clients, from_id)
+    if usable(client) and not hidden(client):
+        return client
+    # The last window keeps is_focused after it is minimized while the panel has the keyboard.
+    return next((c for c in clients if c.get("is_focused") and not hidden(c)), None)
+
+
+# Remembered windows ---------------------------------------------------------
+
+
+class State:
+    """What is remembered for this run of the compositor.
+
+    slots: slot key -> {id, shared, shown, from, from_appid, launched}
+      shared  the window belongs to another slot; this one only uses it until it finds its own
+      shown   the navigator brought the window out of hiding, so going back hides it
+      from    the window the last jump came from
+    webapps: web app name or id, case folded -> app id
+    """
+
+    def __init__(self, ident):
+        self.instance = ident
+        self.slots = {}
+        self.webapps = {}
+        self.looked_up = False
+
+    @classmethod
+    def load(cls):
+        state = cls(instance())
+        try:
+            with open(runtime_path("state.json"), encoding="utf-8") as f:
+                data = json.load(f)
+            if data["instance"] == state.instance:
+                slots, webapps = data["slots"], data["webapps"]
+                state.slots = {k: v for k, v in slots.items() if isinstance(v, dict)}
+                state.webapps = {k: v for k, v in webapps.items() if isinstance(v, str)}
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            pass  # Missing or damaged: every slot finds its window again by app id.
+        return state
+
+    def save(self, slots=None):
+        if slots is not None:
+            keys = {slot.key for slot in slots}
+            self.slots = {k: v for k, v in self.slots.items() if k in keys}
+        data = {"instance": self.instance, "slots": self.slots, "webapps": self.webapps}
+        try:
+            make_runtime_dir()
+            atomic_write(runtime_path("state.json"), json.dumps(data).encode())
+        except OSError as exc:
+            print(f"navigator: {exc}", file=sys.stderr)
+
+    def record(self, slot):
+        return self.slots.setdefault(slot.key, {})
+
+    def appid(self, slot, clients):
+        """The app id of a slot's windows; None for a web app that `webapp list` does not know."""
+        name = slot.webapp
+        if name is None:
+            return slot.target
+        known = self.webapps.get(name.casefold())
+        if known and any(c.get("appid") == known for c in clients):
+            return known
+        self.look_up_webapps()
+        return self.webapps.get(name.casefold())
+
+    def look_up_webapps(self):
+        if self.looked_up:
+            return
+        self.looked_up = True
+        rows = webapp_rows()
+        if rows is None:
+            return
+        self.webapps = {}
+        for name, ident, _ in rows:
+            for alias in (name, ident, webapp_appid(ident)):
+                key = alias.casefold()
+                # `webapp start` refuses a name that two web apps share, so it must not match here.
+                same = self.webapps.get(key, webapp_appid(ident)) == webapp_appid(ident)
+                self.webapps[key] = webapp_appid(ident) if same else ""
+
+    def owned(self, slot, clients, appid):
+        """The live window remembered as this slot's own."""
+        rec = self.slots.get(slot.key) or {}
+        client = find_client(clients, rec.get("id"))
+        if usable(client) and client.get("appid") == appid and not rec.get("shared"):
+            return client
+        return None
+
+
+def webapp_appid(ident):
+    return ident if ident.startswith(WEBAPP_APPID_PREFIX) else WEBAPP_APPID_PREFIX + ident
+
+
+def webapp_rows():
+    """(name, id, status) of each web app, from `webapp list`; None if it failed."""
+    try:
+        result = subprocess.run(
+            [WEBAPP, "list"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            text=True,
+            errors="replace",
+            timeout=WEBAPP_LIST_WAIT,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    rows = [line.split("\t") for line in result.stdout.splitlines()]
+    return [(row[0], row[2], row[3]) for row in rows if len(row) == 5 and row[0] and row[2]]
+
+
+def slot_window(slot, slots, state, clients, focused, monitor, gone=()):
+    """(window, shared) that slot stands for now, or (None, False).
+
+    monitor is a function, asked only when several windows compete and none is focused.
+    """
+    appid = state.appid(slot, clients)
+    if not appid:
+        return None, False
+    own = state.owned(slot, clients, appid)
+    if own and own["id"] not in gone:
+        return own, False
+    matches = [
+        c for c in clients if c.get("appid") == appid and usable(c) and c["id"] not in gone
+    ]
+    # Two slots may hold two windows of one app. A window another slot owns is only the last resort.
+    taken = set()
+    for other in slots:
+        if other is not slot and other.key and state.slots.get(other.key):
+            client = state.owned(other, clients, appid)
+            if client:
+                taken.add(client["id"])
+    free = [c for c in matches if c["id"] not in taken]
+    shared = not free
+    matches = free or matches
+    if not matches:
+        return None, False
+    if len(matches) == 1:
+        return matches[0], shared
+    here = focused.get("monitor") if focused else monitor()
+
+    def rank(client):
+        if focused and client["id"] == focused["id"]:
+            return 0
+        if hidden(client):
+            return 4
+        if not client.get("is_visible"):
+            return 3
+        return 1 if client.get("monitor") == here else 2
+
+    return min(matches, key=rank), shared
+
+
+def describe(client):
+    if client is None:
+        return "not running"
+    if hidden(client):
+        return "hidden"
+    tags = client.get("tags")
+    if isinstance(tags, list) and tags:
+        return "tag " + "+".join(str(tag) for tag in tags)
+    return "open"
+
+
+def slot_states(slots, state, clients, focused):
+    states = {}
+    for slot in slots:
+        if not slot.error:
+            client, _ = slot_window(slot, slots, state, clients, focused, active_monitor)
+            states[slot.number] = describe(client)
+    return states
+
+
+# Jump -----------------------------------------------------------------------
+
+
+def write_log(number, outcome):
+    path = log_path()
+    line = f"{time.strftime('%Y-%m-%dT%H:%M:%S%z')}\t{number}\t{outcome}\n"
+    try:
+        with lock() as held:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "ab") as f:
+                f.write(line.encode())
+                size = f.tell()
+            if held and size > LOG_LIMIT:
+                with open(path, "rb") as f:
+                    lines = f.read().splitlines(keepends=True)
+                atomic_write(path, b"".join(lines[-LOG_KEEP:]))
+    except OSError as exc:
+        print(f"navigator: {exc}", file=sys.stderr)
+
+
+def go_back(rec, target, clients):
+    """Leave target, which has the focus."""
+    origin = find_client(clients, rec.get("from"))
+    if not (
+        usable(origin)
+        and origin["id"] != target["id"]
+        and origin.get("appid") == rec.get("from_appid")
+        and not hidden(origin)
+    ):
+        origin = None
+    if rec.pop("shown", False) and dispatch(f"minimized,client,{target['id']}"):
+        after = get_clients()
+        client = find_client(after, target["id"])
+        if client and not hidden(client):
+            # MangoWC ignores minimize in the overview and during a drag.
+            rec["shown"] = True
+            raise NavigatorError("MangoWC did not hide the window.")
+        # MangoWC now focuses a window on the hidden one's monitor; the jump may have come from another.
+        origin = find_client(after, origin["id"]) if origin else None
+        if origin and origin.get("is_visible") and not origin.get("is_focused"):
+            dispatch(f"focusid,client,{origin['id']}")
+        return
+    if origin and dispatch(f"focusid,client,{origin['id']}"):
+        return
+    dispatch("focuslast")
+
+
+def jump_locked(number, from_id):
+    """(outcome, slot) after moving the focus; 'launch' and 'starting' are left to the caller."""
+    slots, _ = parse_list(read_list())
+    if number > len(slots):
+        raise NavigatorError(f"Slot {number} is empty.")
+    slot = slots[number - 1]
+    if slot.error:
+        raise NavigatorError(f"Slot {number} cannot be used: line {slot.line} {slot.error}.")
+    state = State.load()
+    rec = state.record(slot)
+    gone = set()
+    for _ in range(3):
+        clients = get_clients()
+        focused = focused_client(clients, from_id)
+        target, shared = slot_window(slot, slots, state, clients, focused, active_monitor, gone)
+        if target is None:
+            break
+        if focused and focused["id"] == target["id"]:
+            rec.update(id=target["id"], shared=shared, launched=None)
+            try:
+                go_back(rec, target, clients)
+            finally:
+                state.save(slots)
+            return "back", slot
+        if dispatch(f"focusid,client,{target['id']}"):
+            shown = hidden(target) or (rec.get("id") == target["id"] and bool(rec.get("shown")))
+            rec.update(id=target["id"], shared=shared, shown=shown, launched=None)
+            remember_origin(rec, focused)
+            state.save(slots)
+            if hidden(target):
+                return "shown", slot
+            return ("visible" if target.get("is_visible") else "other-tag"), slot
+        gone.add(target["id"])  # It closed after the lookup: look again without it.
+    else:
+        raise NavigatorError(f"The windows of slot {number} closed.")
+
+    if not slot.command and slot.webapp is None:
+        raise NavigatorError(f"{slot.name} is not running, and slot {number} has no command to start it.")
+    now = time.monotonic()
+    launched = rec.get("launched")
+    if isinstance(launched, (int, float)) and 0 <= now - launched < LAUNCH_GRACE:
+        return "starting", slot
+    rec.update(id=None, shared=False, shown=False, launched=now)
+    remember_origin(rec, focused)
+    state.save(slots)
+    return "launch", slot
+
+
+def remember_origin(rec, focused):
+    rec["from"] = focused["id"] if focused else None
+    rec["from_appid"] = focused.get("appid") if focused else None
+
+
+def launch(slot):
+    """Start the slot's app. Raises NavigatorError if it fails at once."""
+    quiet = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL}
+    detail = ""
+    try:
+        if slot.command:
+            process = subprocess.Popen(
+                ["/bin/sh", "-c", slot.command],
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,
+                **quiet,
+            )
+            try:
+                code = process.wait(LAUNCH_CHECK)
+                detail = "its command was not found" if code == 127 else ""
+            except subprocess.TimeoutExpired:
+                process.returncode = 0  # Still running, as it should be; leave it to its own life.
+                return
+        else:
+            # `start` focuses the web app's window if it has one after all, and never hides it.
+            result = subprocess.run(
+                [WEBAPP, "start", slot.webapp],
+                stderr=subprocess.PIPE,
+                text=True,
+                errors="replace",
+                timeout=WEBAPP_START_WAIT,
+                check=False,
+                **quiet,
+            )
+            code = result.returncode
+            lines = result.stderr.strip().splitlines()
+            detail = lines[-1].removeprefix("webapp: ") if lines else ""
+    except subprocess.TimeoutExpired:
+        raise NavigatorError(f"{slot.name} did not start: webapp did not finish.") from None
+    except (OSError, ValueError) as exc:
+        raise NavigatorError(f"{slot.name} did not start: {exc}") from None
+    if code != 0:
+        raise NavigatorError(f"{slot.name} did not start: {detail or f'exit code {code}'}.")
+
+
+def cmd_jump(number, from_id=None):
+    outcome = "failed"
+    try:
+        with exclusive():
+            outcome, slot = jump_locked(number, from_id)
+        if outcome == "launch":
+            outcome = "failed"
+            try:
+                launch(slot)
+                outcome = "launched"
+            except NavigatorError:
+                forget_launch(slot)
+                raise
+        elif outcome == "starting":
+            outcome = "launched"
+            notify(f"{slot.name} is still starting.")
+    except NavigatorError as exc:
+        outcome = "failed"
+        notify(str(exc))
+    finally:
+        write_log(number, outcome)
+    return 1 if outcome == "failed" else 0
+
+
+def forget_launch(slot):
+    """Let the next press try again at once."""
+    with contextlib.suppress(NavigatorError), exclusive():
+        state = State.load()
+        state.record(slot)["launched"] = None
+        state.save()
+
+
+# Pin a window ---------------------------------------------------------------
+
+
+def desktop_dirs():
+    home = xdg_dir("XDG_DATA_HOME", ".local/share")
+    dirs = [home, *(os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
+    # The compositor's environment may not have Flatpak's directories.
+    dirs += [os.path.join(home, "flatpak/exports/share"), "/var/lib/flatpak/exports/share"]
+    return [os.path.join(d, "applications") for d in dict.fromkeys(dirs) if os.path.isabs(d)]
+
+
+def read_desktop(path):
+    """The [Desktop Entry] group's unlocalized keys, or None."""
+    entry = {}
+    group = None
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                line = line.strip()
+                if line.startswith("["):
+                    if group == "[Desktop Entry]":
+                        break
+                    group = line
+                elif group == "[Desktop Entry]" and "=" in line and not line.startswith("#"):
+                    key, value = line.split("=", 1)
+                    entry.setdefault(key.strip(), value.strip())
+    except OSError:
+        return None
+    return entry
+
+
+def desktop_entries():
+    """(desktop id, entry) of every application; an earlier directory hides the same id in a later."""
+    seen = set()
+    for base in desktop_dirs():
+        for folder, folders, files in os.walk(base, followlinks=True):
+            folders.sort()
+            if folder.count("/") - base.count("/") >= 4:
+                folders.clear()
+            for name in sorted(files):
+                if not name.endswith(".desktop"):
+                    continue
+                path = os.path.join(folder, name)
+                ident = os.path.relpath(path, base).replace("/", "-")[:-len(".desktop")]
+                if ident in seen:
+                    continue
+                seen.add(ident)
+                entry = read_desktop(path)
+                if entry and entry.get("Hidden", "").lower() != "true":
+                    yield ident, entry
+
+
+def find_desktop(appid):
+    """The best (name, command) for an app id, or None."""
+    folded = appid.casefold()
+    found = []
+    for order, (ident, entry) in enumerate(desktop_entries()):
+        wmclass = unescape(entry.get("StartupWMClass", ""))
+        if ident == appid:
+            rank = 0
+        elif wmclass == appid:
+            rank = 1
+        elif ident.casefold() == folded:
+            rank = 2
+        elif wmclass.casefold() == folded:
+            rank = 3
+        else:
+            continue
+        name = clean(unescape(entry.get("Name", ""))) or appid
+        command = desktop_command(entry, name)
+        if command:
+            found.append((rank, entry.get("NoDisplay", "").lower() == "true", order, name, command))
+    return min(found)[3:] if found else None
+
+
+def unescape(value):
+    escapes = {"s": " ", "n": "\n", "t": "\t", "r": "\r", "\\": "\\"}
+    return re.sub(r"\\(.)", lambda m: escapes.get(m[1], m[0]), value)
+
+
+def split_exec(raw):
+    """Exec= as (argument, was quoted) pairs, by the desktop entry specification; None if malformed."""
+    text = unescape(raw)
+    args = []
+    current = None
+    quoted = False
+    i = 0
+    while i < len(text):
+        ch = text[i]
+        if ch == '"':
+            current = current or ""
+            quoted = True
+            i += 1
+            while i < len(text) and text[i] != '"':
+                if text[i] == "\\" and i + 1 < len(text) and text[i + 1] in '"`$\\':
+                    i += 1
+                current += text[i]
+                i += 1
+            if i >= len(text):
+                return None
+        elif ch in " \t\n":
+            if current is not None:
+                args.append((current, quoted))
+            current, quoted = None, False
+        else:
+            current = (current or "") + ch
+        i += 1
+    if current is not None:
+        args.append((current, quoted))
+    return args
+
+
+def desktop_command(entry, name):
+    """A shell command that starts the application without files, or None."""
+    if entry.get("Terminal", "").lower() == "true":
+        return None  # Its window has the terminal's app id, so this entry is not the window's.
+    try_exec = unescape(entry.get("TryExec", ""))
+    if try_exec and not shutil.which(try_exec):
+        return None
+    args = []
+    for arg, quoted in split_exec(entry.get("Exec", "")) or []:
+        if not quoted and re.fullmatch(r"%[fFuUdDnNvmik]|@@u?", arg):
+            continue  # File arguments, and the markers Flatpak puts around them.
+        args.append(
+            re.sub(r"%(.)", lambda m: {"%": "%", "c": name}.get(m[1], ""), arg)
+        )
+    if "run" in args[:2] and os.path.basename(args[0]) == "flatpak":
+        args = [arg for arg in args if arg != "--file-forwarding"]
+    if not args or not shutil.which(args[0]):
+        return None
+    command = shlex.join(args)
+    return None if any(unicodedata.category(ch) == "Cc" for ch in command) else command
+
+
+def derive_slot(client):
+    """(name, target, command) for a new slot; NavigatorError if it could not be started later."""
+    appid = client.get("appid")
+    if not isinstance(appid, str) or appid in NO_APPID:
+        raise NavigatorError("This window has no app id, so it cannot be pinned.")
+    if appid.startswith(WEBAPP_APPID_PREFIX):
+        rows = webapp_rows() or []
+        for name, ident, status in rows:
+            if webapp_appid(ident) != appid:
+                continue
+            if status in ("no launcher", "missing"):
+                break
+            unique = [row[0].casefold() for row in rows].count(name.casefold()) == 1
+            simple = "|" not in name and clean(name) == name
+            return name, WEBAPP_TARGET + (name if unique and simple else ident), ""
+        raise NavigatorError(
+            "This web app has no launcher, so it cannot be pinned. Add it again from Zen's URL bar."
+        )
+    found = find_desktop(appid)
+    if not found:
+        raise NavigatorError(
+            f"No command that starts {appid} was found, so it was not pinned. "
+            "You can add a line for it by hand: Edit slots."
+        )
+    if "|" in appid or clean(appid) != appid:
+        raise NavigatorError("This window's app id cannot be written in the slot list.")
+    return found[0], appid, found[1]
+
+
+def slot_name(wanted, slots):
+    """wanted without the characters the format uses, and with a number if it is taken."""
+    base = clean(wanted.replace("|", "/")).lstrip("# ") or "App"
+    names = {slot.name.casefold() for slot in slots}
+    name = base
+    count = 2
+    while name.casefold() in names:
+        name = f"{base} {count}"
+        count += 1
+    return name
+
+
+def add_locked(client_id):
+    """Pin the window; returns what to tell the operator."""
+    clients = get_clients()
+    client = find_client(clients, client_id) if client_id else focused_client(clients)
+    if client is None:
+        raise NavigatorError("That window is closed." if client_id else "No window is focused.")
+    data = read_list()
+    slots, _ = parse_list(data)
+    state = State.load()
+    appid = client.get("appid")
+
+    loose = None
+    for slot in slots:
+        if slot.error or appid in NO_APPID or state.appid(slot, clients) != appid:
+            continue
+        own = state.owned(slot, clients, appid)
+        if own and own["id"] == client["id"]:
+            state.save(slots)
+            return f"Already pinned: slot {slot.number}, {slot.name}."
+        if own is None and loose is None:
+            loose = slot
+    if loose:
+        # The app has a slot that stands for no particular window yet: make it this one.
+        state.record(loose).update(id=client["id"], shared=False, shown=False, launched=None)
+        state.save(slots)
+        return f"Slot {loose.number}, {loose.name}, is now this window."
+    if len(slots) >= MAX_SLOTS:
+        raise NavigatorError(f"All {MAX_SLOTS} slots are used. Remove one first: Edit slots.")
+
+    name, target, command = derive_slot(client)
+    line = " | ".join(filter(None, (slot_name(name, slots), target, command)))
+    if data and not data.endswith(b"\n"):
+        data += b"\n"
+    data += line.encode() + b"\n"
+    slots, _ = parse_list(data)
+    new = slots[-1]
+    if new.error or new.target != target or new.command != command:
+        raise NavigatorError("This window cannot be written in the slot list.")
+    write_list(data)
+    state.record(new).update(id=client["id"], shared=False)
+    state.save(slots)
+    return f"Pinned {new.name} as slot {new.number}."
+
+
+def cmd_add(client_id=None):
+    try:
+        with exclusive():
+            message = add_locked(client_id)
+    except NavigatorError as exc:
+        notify(str(exc))
+        return 1
+    notify(message)
+    return 0
+
+
+# Edit and list --------------------------------------------------------------
+
+
+def in_terminal(argv):
+    return ["ghostty", "--class=org.case_os.popup", "--title=Navigator", "-e", *argv]
+
+
+def needs_terminal(argv):
+    name = os.path.basename(argv[0])
+    if name == "emacs":
+        return any(arg in ("-nw", "-t", "--tty", "--no-window-system") for arg in argv[1:])
+    return name not in GUI_EDITORS
+
+
+def editor_commands():
+    """Commands to try in turn, without the file. An editor not known to have its own window gets a
+    terminal: a window too many is better than an editor nobody can see."""
+    for variable in ("EDITOR", "VISUAL"):
+        try:
+            argv = shlex.split(os.environ.get(variable) or "")
+        except ValueError:
+            continue
+        if argv:
+            yield in_terminal(argv) if needs_terminal(argv) else argv
+    yield ["zed", "--wait"]
+    yield in_terminal(["nano"])
+    yield in_terminal(["vi"])
+
+
+def runnable(argv):
+    inner = argv[argv.index("-e") + 1] if argv[0] == "ghostty" else argv[0]
+    return shutil.which(argv[0]) and shutil.which(inner)
+
+
+def cmd_edit():
+    path = user_list()
+    try:
+        with exclusive():
+            if not os.path.exists(path):
+                write_list(read_list())
+        for argv in editor_commands():
+            if not runnable(argv):
+                continue
+            started = time.monotonic()
+            try:
+                code = subprocess.run([*argv, path], stdin=subprocess.DEVNULL, check=False).returncode
+            except OSError:
+                continue
+            if code == 0 or time.monotonic() - started > 2:
+                break
+        else:
+            raise NavigatorError(f"No editor could be started. The slots are in {path}.")
+        _, problems = parse_list(read_list())
+    except NavigatorError as exc:
+        notify(str(exc))
+        return 1
+    if problems:
+        notify("Slots that cannot be used: " + "; ".join(problems) + ".")
+    return 0
+
+
+def cmd_list():
+    try:
+        slots, problems = parse_list(read_list())
+    except NavigatorError as exc:
+        print(f"navigator: {exc}", file=sys.stderr)
+        return 1
+    for problem in problems:
+        print(f"navigator: {problem}", file=sys.stderr)
+    states = {}
+    try:
+        clients = get_clients()
+        states = slot_states(slots, State.load(), clients, focused_client(clients))
+    except IpcError as exc:
+        print(f"navigator: {exc}", file=sys.stderr)
+    for slot in slots:
+        if not slot.error:
+            print(slot.number, slot.name, slot.target, states.get(slot.number, "unknown"), sep="\t")
+    return 0
+
+
+# Panel ----------------------------------------------------------------------
+
+
+def panel_style(slot_count):
+    """(lines above `menu:`, text colour, dim colour) of the leader menu's configuration."""
+    try:
+        with open(WHICH_KEY_CONFIG, encoding="utf-8") as f:
+            head, found, menu = f.read().partition("\nmenu:")
+    except (OSError, UnicodeDecodeError):
+        found = ""
+    if not found:
+        return [], None, None
+    colour = r"<span foreground='(#[0-9a-fA-F]{6})'>"
+    lines = [line for line in head.splitlines() if line.strip() and not line.startswith("#")]
+    dim = next((re.search(colour, line) for line in lines if line.startswith("separator:")), None)
+    text = re.search(colour, menu)
+    if slot_count >= 5:
+        # The slots fill the first column and the other rows the second.
+        lines = [line for line in lines if not line.startswith("rows_per_column:")]
+        lines.append(f"rows_per_column: {slot_count}")
+    return lines, text and text[1], dim and dim[1]
+
+
+def coloured(text, colour):
+    return f"<span foreground='{colour}'>{text}</span>" if colour else text
+
+
+def panel_config(slots, states, focused_id):
+    lines, text_colour, dim_colour = panel_style(len(slots))
+    lines.append("menu:")
+
+    def row(key, name, note, *command):
+        desc = coloured(markup(name), text_colour)
+        if note:
+            desc += " " + coloured(markup(f"· {note}"), dim_colour)
+        lines.append(f"  - key: {yaml_string(key)}")
+        lines.append(f"    desc: {yaml_string(desc)}")
+        lines.append(f"    cmd: {yaml_string(shlex.join(command))}")
+
+    from_args = ["--from", str(focused_id)] if focused_id else []
+    client_args = ["--client", str(focused_id)] if focused_id else []
+    for slot in slots:
+        if slot.error:
+            row(str(slot.number), f"Line {slot.line}", slot.error, SELF, "edit")
+        else:
+            note = states.get(slot.number)
+            row(str(slot.number), slot.name, note, SELF, "jump", str(slot.number), *from_args)
+    row("a", "Pin this window", None, SELF, "add", *client_args)
+    row("e", "Edit slots", None, SELF, "edit")
+    row("w", "All windows", None, LAUNCHER, "windows")
+    row("/", "case-os functions", None, KEYS_PICKER)
+    row("space", "Search", None, LAUNCHER)
+    return "\n".join(lines) + "\n"
+
+
+def prepare_panel():
+    slots, states, focused_id = [], {}, None
+    problem = None
+    # Wait for a jump that is still moving the focus, but open the panel in any case.
+    with lock(1.0) as held:
+        try:
+            slots, _ = parse_list(read_list())
+            clients = get_clients()
+            focused = focused_client(clients)
+            focused_id = focused["id"] if focused else None
+            state = State.load()
+            states = slot_states(slots, state, clients, focused)
+            if held and state.looked_up:
+                state.save(slots)
+        except IpcError as exc:
+            print(f"navigator: {exc}", file=sys.stderr)
+        except NavigatorError as exc:
+            problem = str(exc)
+        path = runtime_path("panel.yaml")
+        try:
+            make_runtime_dir()
+            atomic_write(path, panel_config(slots, states, focused_id).encode())
+        except OSError as exc:
+            raise NavigatorError(f"Cannot write {path}: {exc.strerror}") from None
+    return path, problem
+
+
+def close_panel(record, young_ok=False):
+    """Stop the wlr-which-key that record (the panel lock's content) names, if it still runs."""
+    try:
+        pid, started = record.split()
+        pid = int(pid)
+        if not young_ok and time.monotonic() - float(started) < PANEL_TOGGLE_AGE:
+            return
+        pidfd = os.pidfd_open(pid)
+    except (ValueError, OSError):
+        return  # Still opening, or already gone.
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            if runtime_path("panel.yaml").encode() not in f.read().split(b"\0"):
+                return
+        signal.pidfd_send_signal(pidfd, signal.SIGTERM)
+        for _ in range(50):
+            time.sleep(0.01)
+            signal.pidfd_send_signal(pidfd, 0)
+        signal.pidfd_send_signal(pidfd, signal.SIGKILL)
+    except OSError:
+        pass
+    finally:
+        os.close(pidfd)
+
+
+def cmd_panel():
+    """Open the panel and stay until it closes, holding the lock that keeps a second one away.
+
+    The lock is not handed to wlr-which-key: the apps it starts would inherit it and keep it.
+    """
+    try:
+        make_runtime_dir()
+        fd = os.open(runtime_path("panel.lock"), os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    except OSError as exc:
+        notify(f"Cannot open the panel: {exc}")
+        return 1
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            close_panel(os.pread(fd, 100, 0).decode())
+            return 0
+        # A record without a lock means that the navigator died and may have left its panel.
+        close_panel(os.pread(fd, 100, 0).decode(), young_ok=True)
+        os.ftruncate(fd, 0)
+        path, problem = prepare_panel()
+        errors = os.memfd_create("navigator-panel")
+        with open(errors, "rb") as stderr:
+            process = subprocess.Popen(
+                [WHICH_KEY, path],
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr.fileno(),
+            )
+            os.pwrite(fd, f"{process.pid} {time.monotonic()}".encode(), 0)
+            if problem:
+                notify(problem)
+            code = process.wait()
+            os.ftruncate(fd, 0)
+            if code <= 0:
+                return 0
+            stderr.seek(0)
+            detail = stderr.read(2000).decode(errors="replace").strip()
+        raise NavigatorError(f"The panel failed: {detail or f'exit code {code}'}")
+    except OSError as exc:
+        notify(f"Cannot open the panel: {exc}")
+        return 1
+    except NavigatorError as exc:
+        notify(str(exc))
+        return 1
+    finally:
+        os.close(fd)
+
+
+def usage():
+    print(
+        "usage: navigator [jump N [--from ID] | add [--client ID] | edit | list]",
+        file=sys.stderr,
+    )
+    return 2
+
+
+def parse_id(args, flag):
+    """The id in [] or [flag, ID]; ValueError for anything else."""
+    if not args:
+        return None
+    if len(args) != 2 or args[0] != flag or not re.fullmatch(r"[0-9]{1,10}", args[1]):
+        raise ValueError(args)
+    return int(args[1]) or None
+
+
+def main(argv):
+    args = argv[1:]
+    if not args:
+        return cmd_panel()
+    command, rest = args[0], args[1:]
+    try:
+        if command == "jump" and rest and re.fullmatch(f"[1-{MAX_SLOTS}]", rest[0]):
+            return cmd_jump(int(rest[0]), parse_id(rest[1:], "--from"))
+        if command == "add":
+            return cmd_add(parse_id(rest, "--client"))
+    except ValueError:
+        return usage()
+    if command == "edit" and not rest:
+        return cmd_edit()
+    if command == "list" and not rest:
+        return cmd_list()
+    if command in ("-h", "--help"):
+        print(__doc__.strip())
+        return 0
+    return usage()
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv))
+    except Exception as exc:
+        # Nobody sees a traceback from a program the compositor started.
+        notify(f"Failed: {type(exc).__name__}: {exc}")
+        raise

@@ -1,0 +1,589 @@
+#!/usr/bin/env python3
+"""Choose the application that opens a file, whatever its type.
+
+    open-with FILE...          pick an application and open the files with it
+    open-with --list FILE...   print the choices (desktop id, name, "default"), separated by tabs
+
+The choices are what the desktop already knows: the installed .desktop files and mimeapps.list, read
+through GLib, the way Thunar reads them. There is no list of applications or types here. The default
+comes first, then the applications registered for the type (hidden entries too), then those for its
+parent types. Several files get the applications all their types share.
+
+"Other application..." lists every visible application that takes a file. The one chosen there is also
+added to [Added Associations] for the type, so it is offered directly next time. "Set the default..."
+changes [Default Applications] for the type and opens nothing. Both edit only the lines concerned in
+the user's own mimeapps.list. Any other choice writes nothing.
+
+A URL goes to xdg-open unchanged. This is not a handler and must not be registered as one.
+
+GLib starts the application, so field codes, Path=, D-Bus activation and Flatpak file forwarding work
+as they do from any other launcher. GLib knows no terminal of ours, so an entry with Terminal=true is
+started through Ghostty. Everything happens in a child in a session of its own with no terminal, so the
+application outlives this helper and the terminal or file manager it was called from. The child stays
+for a few seconds after a start to report an application that fails at once.
+
+For tests only, CASE_OS_MENU replaces the menu.
+"""
+
+import contextlib
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import unicodedata
+
+import gi
+
+gi.require_version("Gio", "2.0")
+gi.require_version("GioUnix", "2.0")
+from gi.repository import Gio, GioUnix, GLib
+
+DEFAULT_MENU = "/usr/libexec/case-os/menu"
+TERMINAL = "ghostty --working-directory=inherit -e"  # inherit: Ghostty then honours the entry's Path=.
+MENU_MIN_WIDTH = 24
+MENU_MAX_WIDTH = 100
+MENU_MAX_LINES = 10
+NAME_WIDTH = 40
+START_CHECK = 5.0  # Seconds in which a failing exit counts as "did not start".
+
+ADDED = "Added Associations"
+DEFAULTS = "Default Applications"
+USAGE = "usage: open-with [--list] [--] FILE..."
+
+
+class OpenWithError(Exception):
+    pass
+
+
+def clean(text):
+    """One printable line: no control, bidi or line separator characters, no undecodable bytes."""
+    text = os.fsencode(text).decode("utf-8", "replace")
+    out = []
+    for ch in text:
+        category = unicodedata.category(ch)
+        bad = category in ("Cc", "Zl", "Zp") or (category == "Cf" and ch != "\u200d")
+        out.append(" " if bad else ch)
+    return " ".join("".join(out).split())
+
+
+def notify(message, *, error=True):
+    if error:
+        with contextlib.suppress(OSError):
+            print(f"open-with: {clean(message)}", file=sys.stderr, flush=True)
+    body = clean(message)
+    for raw, entity in (("&", "&amp;"), ("<", "&lt;"), (">", "&gt;")):  # The body is Pango markup.
+        body = body.replace(raw, entity)
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        subprocess.run(
+            ["notify-send", "-a", "Open with", "--", "Open with", body],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        )
+
+
+# What the desktop knows
+
+
+def absolute(path):
+    """The absolute path. GLib would drop `..` by text alone, which is wrong after a symlink."""
+    if ".." not in path.split("/"):
+        return os.path.abspath(path)
+    head, tail = os.path.split(path.rstrip("/"))
+    if tail in ("", ".", ".."):
+        return os.path.realpath(path)
+    return os.path.join(os.path.realpath(head), tail)
+
+
+def is_url(arg):
+    scheme = re.match(r"([A-Za-z][A-Za-z0-9+.-]+):\S", arg)
+    if not scheme or os.path.lexists(arg):
+        return False
+    return "://" in arg or Gio.AppInfo.get_default_for_uri_scheme(scheme[1].lower()) is not None
+
+
+def content_type(path):
+    try:
+        os.stat(path)
+        info = Gio.File.new_for_path(absolute(path)).query_info("standard::content-type", 0, None)
+    except OSError as exc:
+        raise OpenWithError(f"{path}: {exc.strerror}") from exc
+    except GLib.Error as exc:
+        raise OpenWithError(f"{path}: {exc.message}") from exc
+    return info.get_content_type() or "application/octet-stream"
+
+
+def default_for(mime):
+    return Gio.AppInfo.get_default_for_type(mime, False)
+
+
+def ranked(mime):
+    """{desktop id: (rank, app)} in the order to show: 0 default, 1 the type itself, 2 parent types."""
+    default = default_for(mime)
+    found = {default.get_id(): (0, default)} if default else {}
+    for rank, apps in (
+        (1, Gio.AppInfo.get_recommended_for_type(mime)),
+        (2, Gio.AppInfo.get_fallback_for_type(mime)),
+    ):
+        for app in apps:
+            found.setdefault(app.get_id(), (rank, app))
+    return found
+
+
+def candidates(mimes):
+    """[(app, is the default)] that every type has. The first type decides the order within a rank."""
+    first, *rest = [ranked(mime) for mime in mimes]
+    shared = [
+        (max(known[desktop_id][0] for known in (first, *rest)), app)
+        for desktop_id, (_, app) in first.items()
+        if all(desktop_id in known for known in rest)
+    ]
+    return [(app, rank == 0) for rank, app in sorted(shared, key=lambda item: item[0])]
+
+
+def other_apps():
+    apps = [
+        app
+        for app in Gio.AppInfo.get_all()
+        if app.should_show() and (app.supports_files() or app.supports_uris())
+    ]
+    return sorted(apps, key=lambda app: (app_name(app).casefold(), app.get_id()))
+
+
+def app_name(app):
+    return clean(app.get_display_name() or "") or clean(app.get_id())
+
+
+# The picker
+
+
+def menu_available():
+    """Whether a menu can be shown: `menu` exits 1 both for Escape and when it has nothing to show."""
+    if "CASE_OS_MENU" in os.environ:
+        return True
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        ping = subprocess.run(
+            ["vicinae", "ping"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+            check=False,
+        )
+        if ping.returncode == 0:
+            return True
+    return bool(shutil.which("fuzzel") and os.environ.get("WAYLAND_DISPLAY"))
+
+
+def pick(prompt, rows):
+    """The value of the chosen (label, value) row, or None for Escape."""
+    labels = [label for label, _ in rows]
+    width = max(len(text) for text in (prompt, *labels))
+    argv = [
+        os.environ.get("CASE_OS_MENU") or DEFAULT_MENU,
+        "--index",
+        "--width",
+        str(max(MENU_MIN_WIDTH, min(MENU_MAX_WIDTH, width))),
+        "--lines",
+        str(min(len(rows), MENU_MAX_LINES)),
+        "--",
+        prompt,
+    ]
+    try:
+        result = subprocess.run(
+            argv,
+            input="".join(f"{label}\n" for label in labels).encode(),
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+    except OSError as exc:
+        raise OpenWithError(f"the menu did not start: {exc.strerror}") from exc
+    if result.returncode == 1:
+        return None
+    answer = result.stdout.strip()
+    if result.returncode != 0 or not answer.isdigit() or int(answer) >= len(rows):
+        raise OpenWithError("the menu failed")
+    return rows[int(answer)][1]
+
+
+def app_rows(apps):
+    """(label, app) rows. Two entries with one name also show their desktop ids."""
+    names = [app_name(app) for app, _ in apps]
+    rows = []
+    for (app, is_default), name in zip(apps, names):
+        if names.count(name) > 1:
+            name += f" · {clean(app.get_id().removesuffix('.desktop'))}"
+        rows.append((name + (" (default)" if is_default else ""), app))
+    return rows
+
+
+def describe(paths, mimes):
+    kind = clean(mimes[0]) if len(mimes) == 1 else f"{len(mimes)} types"
+    if len(paths) > 1:
+        return f"{len(paths)} files ({kind})"
+    name = clean(os.path.basename(absolute(paths[0]))) or "/"
+    if len(name) > NAME_WIDTH:
+        name = f"{name[:NAME_WIDTH - 16]}…{name[-15:]}"
+    return f"{name} ({kind})"
+
+
+def pick_other(prompt):
+    rows = app_rows([(app, False) for app in other_apps()])
+    if not rows:
+        raise OpenWithError("no installed application takes a file")
+    return pick(prompt, rows)
+
+
+# The user's mimeapps.list
+
+
+def read_ids(data, group, mime):
+    key_file = GLib.KeyFile()
+    key_file.load_from_bytes(GLib.Bytes.new(data), GLib.KeyFileFlags.NONE)
+    try:
+        return list(key_file.get_string_list(group, mime))
+    except GLib.Error:
+        return []
+
+
+def with_ids(data, group, mime, ids):
+    """data with the type's line in the group set to these desktop ids and all other bytes kept.
+
+    A line written twice is changed in both places: GLib uses the last one, xdg-mime the first.
+    """
+    line = f"{mime}={';'.join(ids)};".encode()
+    header = f"[{group}]".encode()
+    lines = data.split(b"\n")
+    ending = b"\r" if lines[0].endswith(b"\r") else b""
+    current = insert_at = None
+    replaced = False
+    for number, old in enumerate(lines):
+        text = old.strip()
+        if text.startswith(b"["):
+            current = text
+        if current != header or not text:
+            continue
+        if insert_at is None or insert_at == number:
+            insert_at = number + 1  # After the first such group's last line, before its blank lines.
+        if text.split(b"=")[0].rstrip() == mime.encode() and b"=" in text:
+            lines[number] = line + ending
+            replaced = True
+    if not replaced:
+        if lines[-1]:  # The file does not end with a newline.
+            lines[-1] += ending
+            lines.append(b"")
+        if insert_at is None:
+            if len(lines) > 1 and lines[-2].strip():
+                lines.insert(-1, ending)
+            lines[-1:] = [header + ending, line + ending, b""]
+        else:
+            lines.insert(insert_at, line + ending)
+    return b"\n".join(lines)
+
+
+def edit_mimeapps(group, change):
+    """Give each type in `change` the desktop ids that its function makes of the present ones."""
+    # Through a symlink, so that a list kept with someone's dotfiles stays there.
+    path = os.path.realpath(os.path.join(GLib.get_user_config_dir(), "mimeapps.list"))
+    temporary = None
+    try:
+        try:
+            with open(path, "rb") as file:
+                old = file.read()
+                mode = os.fstat(file.fileno()).st_mode & 0o7777
+        except FileNotFoundError:
+            old, mode = b"", 0o644
+        new = old
+        for mime, make in change.items():
+            before = read_ids(new, group, mime)
+            ids = make(before)
+            if ids != before:
+                new = with_ids(new, group, mime, ids)
+                if read_ids(new, group, mime) != ids:
+                    raise OpenWithError(f"{path} cannot hold {', '.join(ids)} for {mime}")
+        if new == old:
+            return
+        os.makedirs(os.path.dirname(path), mode=0o700, exist_ok=True)
+        fd, temporary = tempfile.mkstemp(prefix=".mimeapps.list.", dir=os.path.dirname(path))
+        with open(fd, "wb") as file:
+            file.write(new)
+            os.fchmod(file.fileno(), mode)
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, path)
+        temporary = None
+    except GLib.Error as exc:
+        raise OpenWithError(f"{path} is not valid, so it was not changed: {exc.message}") from exc
+    except OSError as exc:
+        raise OpenWithError(f"{path} was not changed: {exc.strerror}") from exc
+    finally:
+        if temporary:
+            with contextlib.suppress(OSError):
+                os.unlink(temporary)
+
+
+def remember(app, mimes):
+    """Add the app to the short list of each type that does not have it, and change no default."""
+    change = {}
+    for mime in mimes:
+        if app.get_id() in ranked(mime):
+            continue
+        ids = [app.get_id()]
+        # Where [Default Applications] does not name the type, the first association is the default.
+        # Then the present default, which may come from a parent type, has to stay in front.
+        default = default_for(mime)
+        own = Gio.AppInfo.get_recommended_for_type(mime)
+        if default and (not own or own[0].get_id() == default.get_id()):
+            ids.insert(0, default.get_id())
+        change[mime] = lambda old, ids=ids: old + [new for new in ids if new not in old]
+    if change:
+        edit_mimeapps(ADDED, change)
+
+
+def set_default(app, mime):
+    edit_mimeapps(DEFAULTS, {mime: lambda old: [app.get_id()]})
+    now = ""
+    with contextlib.suppress(OSError, subprocess.SubprocessError):
+        now = subprocess.run(
+            ["xdg-mime", "query", "default", mime],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+            check=False,
+        ).stdout.decode("utf-8", "replace").strip()
+    if now and now != app.get_id():
+        # A <desktop>-mimeapps.list comes before mimeapps.list.
+        raise OpenWithError(f"{app_name(app)} is saved for {mime} files, but xdg-open still uses {now}")
+    notify(f"{mime} files now open with {app_name(app)}", error=False)
+
+
+# Starting things
+
+
+def in_terminal(app):
+    """The same application as an entry that runs in Ghostty."""
+    entry = GLib.KeyFile()
+    entry.load_from_file(app.get_filename(), GLib.KeyFileFlags.KEEP_TRANSLATIONS)
+    group = GLib.KEY_FILE_DESKTOP_GROUP
+    command = entry.get_string(group, GLib.KEY_FILE_DESKTOP_KEY_EXEC)
+    entry.set_string(group, GLib.KEY_FILE_DESKTOP_KEY_EXEC, f"{TERMINAL} {command}")
+    entry.set_boolean(group, GLib.KEY_FILE_DESKTOP_KEY_TERMINAL, False)
+    try:
+        return GioUnix.DesktopAppInfo.new_from_keyfile(entry)
+    except TypeError as exc:  # PyGObject's word for NULL.
+        raise OpenWithError(f"{app_name(app)} needs a terminal, and ghostty is not installed") from exc
+
+
+def launch(app, paths):
+    """Start the app. Returns a function that waits a little and raises if the start failed."""
+    uris = [Gio.File.new_for_path(absolute(path)).get_uri() for path in paths]
+    name = app_name(app)
+    context = Gio.AppLaunchContext()
+    if app.get_boolean(GLib.KEY_FILE_DESKTOP_KEY_DBUS_ACTIVATABLE) and session_bus():
+        loop = GLib.MainLoop()
+        problems = []
+
+        def answered(source, result):
+            try:
+                source.launch_uris_finish(result)
+            except GLib.Error as exc:
+                problems.append(exc.message)
+            loop.quit()
+
+        app.launch_uris_async(uris, context, None, answered)
+
+        def wait_for_answer():
+            loop.run()  # D-Bus gives up after 25 seconds.
+            if problems:
+                raise OpenWithError(f"{name} did not start: {problems[0]}")
+
+        return wait_for_answer
+
+    pids = []
+    flags = (
+        GLib.SpawnFlags.SEARCH_PATH
+        | GLib.SpawnFlags.DO_NOT_REAP_CHILD
+        | GLib.SpawnFlags.STDOUT_TO_DEV_NULL
+        | GLib.SpawnFlags.STDERR_TO_DEV_NULL
+    )
+    try:
+        if app.get_boolean(GLib.KEY_FILE_DESKTOP_KEY_TERMINAL):
+            app = in_terminal(app)
+        app.launch_uris_as_manager(
+            uris, context, flags, None, None, lambda _app, pid, _data: pids.append(pid), None
+        )
+    except GLib.Error as exc:
+        raise OpenWithError(f"{name} did not start: {exc.message}") from exc
+    return lambda: watch(name, pids)
+
+
+def session_bus():
+    try:
+        return Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except GLib.Error:
+        return None
+
+
+def open_url(url):
+    try:
+        process = subprocess.Popen(
+            ["xdg-open", url],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except OSError as exc:
+        raise OpenWithError(f"xdg-open did not start: {exc.strerror}") from exc
+    process.returncode = 0  # watch() waits for it.
+    return lambda: watch("xdg-open", [process.pid])
+
+
+def watch(name, pids):
+    """Raise if one of the processes ends with an error within START_CHECK seconds."""
+    pids = list(pids)
+    until = time.monotonic() + START_CHECK
+    while pids and time.monotonic() < until:
+        for pid in list(pids):
+            done, status = os.waitpid(pid, os.WNOHANG)
+            if not done:
+                continue
+            pids.remove(pid)
+            code = os.waitstatus_to_exitcode(status)
+            if code:
+                how = f"exit status {code}" if code > 0 else f"signal {-code}"
+                raise OpenWithError(f"{name} closed at once ({how})")
+        time.sleep(0.05)
+
+
+# The command
+
+
+def choose(paths):
+    """Ask, then open the files or set a default. Returns a function that checks the start, or None."""
+    mimes = list(dict.fromkeys(content_type(path) for path in paths))
+    if not menu_available():
+        raise OpenWithError("no menu is available, so nothing was opened (`--list` prints the choices)")
+    prompt = f"Open {describe(paths, mimes)} with"
+    rows = app_rows(candidates(mimes))
+    other = ("Other application...", "other")
+    app = "other"
+    if rows or len(mimes) == 1:
+        extra = [other]
+        if len(mimes) == 1:
+            extra.append((f"Set the default for {clean(mimes[0])}...", "default"))
+        app = pick(prompt, rows + extra)
+    if app == "default":
+        prompt = f"Default application for {clean(mimes[0])}"
+        app = pick(prompt, [*rows, other])
+        if app == "other":
+            app = pick_other(prompt)
+        if app:
+            set_default(app, mimes[0])
+        return None
+    if app == "other":
+        app = pick_other(prompt)
+        if app is None:
+            return None
+        check = launch(app, paths)
+        try:
+            remember(app, mimes)
+        except OpenWithError as exc:
+            notify(f"{app_name(app)} was not added to the list: {exc}")
+        return check
+    return launch(app, paths) if app else None
+
+
+def in_child(args, report):
+    """What the detached child does. report(code) gives the caller its exit status."""
+    code = 0
+    checks = []
+    try:
+        urls = [arg for arg in args if is_url(arg)]
+        paths = [arg for arg in args if arg not in urls]
+        checks += [open_url(url) for url in urls]
+        if paths:
+            checks.append(choose(paths))
+    except OpenWithError as exc:
+        code = 1
+        notify(str(exc))
+    report(code)
+    for check in filter(None, checks):
+        try:
+            check()
+        except OpenWithError as exc:
+            notify(str(exc))
+
+
+def detached(args):
+    # Forked before the first GIO call, which starts threads that a fork would lose.
+    reader, writer = os.pipe()
+    if os.fork():
+        os.close(writer)
+        answer = os.read(reader, 1)
+        return answer[0] if answer else 1
+
+    def report(code):
+        with contextlib.suppress(OSError):
+            os.write(writer, bytes([code]))
+        # Whoever reads our output must not have to wait for the check that follows.
+        null = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(null, fd)
+
+    try:
+        os.close(reader)
+        os.setsid()
+        in_child(args, report)
+    except BaseException as exc:
+        sys.excepthook(*sys.exc_info())
+        notify(f"internal error: {exc}")
+        os._exit(1)
+    os._exit(0)
+
+
+def print_list(paths):
+    urls = [path for path in paths if is_url(path)]
+    if urls:
+        raise OpenWithError(f"--list takes files, not URLs: {urls[0]}")
+    mimes = list(dict.fromkeys(content_type(path) for path in paths))
+    for app, is_default in candidates(mimes):
+        print(clean(app.get_id()), app_name(app), "default" if is_default else "", sep="\t")
+
+
+def main(argv):
+    listing = False
+    args = argv[1:]
+    while args and args[0].startswith("-"):
+        option = args.pop(0)
+        if option == "--":
+            break
+        if option in ("-h", "--help"):
+            print(USAGE)
+            return 0
+        if option != "--list":
+            print(f"open-with: unknown option {clean(option)} (put -- before file names)", file=sys.stderr)
+            print(USAGE, file=sys.stderr)
+            return 2
+        listing = True
+    if not args:
+        print(USAGE, file=sys.stderr)
+        return 2
+    if not listing:
+        return detached(args)
+    try:
+        print_list(args)
+    except OpenWithError as exc:
+        print(f"open-with: {clean(str(exc))}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

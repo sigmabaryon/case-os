@@ -4,6 +4,7 @@
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -339,6 +340,69 @@ class GenKeysTests(unittest.TestCase):
                 ("ctrl-p", "Editor: hover"),
             ],
         )
+
+    def test_switcher_modifier_and_rows(self):
+        self.assertEqual(GEN_KEYS.pretty_chord("ALT", "Tab"), "Alt+Tab")
+        self.assertEqual(
+            GEN_KEYS.pretty_chord("$switcher_mod+SHIFT", "Tab"), "Alt+Shift+Tab"
+        )
+        self.assertEqual(GEN_KEYS.pretty_chord("$mod+SHIFT", "Tab"), "$mod+Shift+Tab")
+        # Information only: the switcher needs a held modifier to be let go of.
+        self.assertEqual(
+            GEN_KEYS.split_action("switcher,all_next"), ("none", "switcher,all_next")
+        )
+        self.assertEqual(GEN_KEYS.split_action("focuslast,"), ("dispatch", "focuslast,"))
+
+        keys_file = ROOT / "build_files" / "keys.toml"
+        cfg = GEN_KEYS.load_toml_file(keys_file)
+        conf = GEN_KEYS.render_mango_conf(cfg).splitlines()
+        # The default must be set before local.conf is read, or a machine could not change it.
+        self.assertLess(
+            conf.index("var=switcher_mod,ALT"),
+            conf.index("source_optional=/etc/mango/local.conf"),
+        )
+        self.assertIn("bind=$switcher_mod,Tab,switcher,all_next", conf)
+        self.assertIn("bind=$switcher_mod+SHIFT,Tab,switcher,all_prev", conf)
+        rows = [
+            line.split("\t")
+            for line in GEN_KEYS.render_keys_tsv(cfg, ROOT, keys_file).splitlines()
+        ]
+        kinds = {row[0]: row[3:] for row in rows if len(row) == 5}
+        self.assertEqual(kinds["Alt+Tab"], ["none", "switcher,all_next"])
+        self.assertEqual(kinds["Alt+Shift+Tab"], ["none", "switcher,all_prev"])
+        self.assertEqual(
+            kinds["$mod+a"], ["spawn", "/usr/libexec/case-os/navigator"]
+        )
+
+    def _chords(self, variables):
+        cfg = GEN_KEYS.load_toml_file(ROOT / "build_files" / "keys.toml")
+        chords = []
+        for line in GEN_KEYS.render_mango_conf(cfg).splitlines():
+            if line.startswith("key_mode="):
+                mode = line.partition("=")[2]
+            elif line.startswith("bind"):
+                mods, key = line.partition("=")[2].split(",")[:2]
+                for name, value in variables.items():
+                    mods = mods.replace(f"${name}", value)
+                chords.append((mode, frozenset(mods.upper().split("+")), key.lower()))
+        return chords
+
+    def test_no_chord_is_bound_twice(self):
+        # MangoWC runs only the first of two binds on one chord and calls the pair an error.
+        laptop = {"mod": "SUPER", "switcher_mod": "ALT"}
+        vm = dict(laptop)
+        kickstart = ROOT / "vm" / "ks.cfg"
+        machines = [laptop]
+        if kickstart.exists():
+            for name, value in re.findall(r"\bvar=(\w+),([A-Z+]+)", kickstart.read_text()):
+                vm[name] = value
+            self.assertEqual(vm["mod"], "ALT")
+            machines.append(vm)
+        for variables in machines:
+            with self.subTest(variables=variables):
+                chords = self._chords(variables)
+                twice = {c for c in chords if chords.count(c) > 1}
+                self.assertEqual(twice, set())
 
     def test_missing_source_file_exits_1(self):
         with tempfile.TemporaryDirectory() as tmp:

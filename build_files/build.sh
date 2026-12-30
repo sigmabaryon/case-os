@@ -36,7 +36,7 @@ dnf5 remove -y firefox firefox-langpacks dunst rofi rofi-themes pavucontrol blue
 dnf5 install -y --setopt=install_weak_deps=False \
     mango \
     greetd greetd-selinux \
-    cage gtkgreet gtklock wlopm wlr-randr \
+    cage gtkgreet gtklock wlopm wlr-randr wl-mirror \
     SwayNotificationCenter fuzzel wiremix swappy \
     adw-gtk3-theme NetworkManager-tui playerctl libva-utils \
     ddcutil \
@@ -304,12 +304,12 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/tpm-enroll /usr/libexec/case-os/mango-ipc /usr/libexec/case-os/keys-picker \
     /usr/libexec/case-os/menu /usr/libexec/case-os/share-picker /usr/libexec/case-os/wifi-picker \
     /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker \
-    /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent \
+    /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent /usr/libexec/case-os/navigator \
     /usr/libexec/case-os/brightness /usr/libexec/case-os/display \
     /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight /usr/libexec/case-os/wallpaper \
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
     /usr/libexec/case-os/runtime-pm /usr/libexec/case-os/zed-config /usr/libexec/case-os/zen-prefs /usr/libexec/case-os/brotab-mediator \
-    /usr/libexec/case-os/open-url /usr/libexec/case-os/webapp \
+    /usr/libexec/case-os/open-url /usr/libexec/case-os/open-with /usr/libexec/case-os/webapp \
     /usr/libexec/case-os/nightlight \
     /usr/libexec/case-os/backup /usr/libexec/case-os/hold /usr/bin/case-os
 chmod 0755 /usr/libexec/case-os/groups
@@ -385,6 +385,12 @@ grep -q '^Zed 1\.33\.0' <<<"$zed_version" || { echo "zed: unexpected version: $z
 for f in foot footclient foot-server system-config-printer thunar-bulk-rename thunar-settings panel-preferences btop dev.lizardbyte.app.Sunshine dev.lizardbyte.app.Sunshine.kwin dev.lizardbyte.app.Sunshine.terminal vicinae; do
     desktop-file-edit --set-key=NoDisplay --set-value=true "/usr/share/applications/$f.desktop"
 done
+# Fedora's Swappy entry has an Exec that GLib cannot parse, so no "Open with" list offers Swappy for
+# images. Give it a plain one, and check that GLib now loads it and lists it.
+desktop-file-edit --set-key=Exec --set-value='swappy -f %f' /usr/share/applications/swappy.desktop
+update-desktop-database /usr/share/applications
+gio mime image/png | grep 'swappy\.desktop' >/dev/null ||
+    { echo "swappy.desktop: still not offered for image/png" >&2; exit 1; }
 
 # XDG autostart runs under MangoWC (see /usr/lib/systemd/user/mango-session.target.d/). The stock
 # nm-applet entry would start a second applet without --indicator, which waybar's tray needs;
@@ -418,6 +424,8 @@ for f in /usr/share/backgrounds/case-os/default.png \
          /usr/libexec/case-os/runtime-pm /usr/lib/systemd/system/case-os-runtime-pm.service \
          /usr/libexec/case-os/zen-prefs /usr/libexec/case-os/brotab-mediator \
          /usr/libexec/case-os/zenlib.py /usr/libexec/case-os/open-url /usr/libexec/case-os/webapp \
+         /usr/libexec/case-os/open-with \
+         /usr/libexec/case-os/navigator /usr/share/case-os/navigator.conf \
          /usr/share/applications/case-os-links.desktop /etc/xdg/mimeapps.list \
          /usr/lib/systemd/user/case-os-webapp-fix.path /usr/lib/systemd/user/case-os-webapp-fix.service \
          /usr/share/case-os/flatpak/overrides/app.zen_browser.zen \
@@ -760,11 +768,13 @@ silent=$(HOME=$T /usr/libexec/case-os/zen-prefs)
 HOME=$T /usr/libexec/case-os/zen-prefs --check
 rm -rf "$T"
 
-# Links and web apps: the chooser desktop entry must validate, the new Python must parse, and
-# the synthetic tests must pass without leaving __pycache__ in /usr/libexec/case-os.
+# Links, web apps, the navigator and "Open with": the link chooser's desktop entry must validate, the
+# Python must parse, and the synthetic tests must pass without leaving __pycache__ in
+# /usr/libexec/case-os.
 desktop-file-validate /usr/share/applications/case-os-links.desktop
 desktop-file-validate /usr/share/applications/case-os-ticktick.desktop
-for f in /usr/libexec/case-os/zenlib.py /usr/libexec/case-os/open-url /usr/libexec/case-os/webapp; do
+for f in /usr/libexec/case-os/zenlib.py /usr/libexec/case-os/open-url /usr/libexec/case-os/webapp \
+         /usr/libexec/case-os/navigator /usr/libexec/case-os/open-with; do
     python3 -c 'import ast,sys; ast.parse(open(sys.argv[1]).read())' "$f"
 done
 chmod 0755 /usr/libexec/case-os/ticktick
@@ -779,6 +789,10 @@ find /usr/share/icons/Adwaita -name 'alarm-symbolic.svg' | grep -q . ||
     { echo "missing: Adwaita alarm-symbolic.svg" >&2; exit 1; }
 [[ -f /ctx/test-zenlinks.py ]] || { echo "missing: /ctx/test-zenlinks.py" >&2; exit 1; }
 python3 -B /ctx/test-zenlinks.py /usr/libexec/case-os
+[[ -f /ctx/test-navigator.py ]] || { echo "missing: /ctx/test-navigator.py" >&2; exit 1; }
+python3 -B /ctx/test-navigator.py /usr/libexec/case-os
+[[ -f /ctx/test-open-with.py ]] || { echo "missing: /ctx/test-open-with.py" >&2; exit 1; }
+python3 -B /ctx/test-open-with.py /usr/libexec/case-os
 for t in test-greeter.sh test-wallpaper.sh test-update-apps.sh test-notify.py test-tui-themes.py; do
     [[ -f /ctx/$t ]] || { echo "missing: /ctx/$t" >&2; exit 1; }
 done
@@ -796,6 +810,9 @@ for z in America/New_York Europe/Berlin; do
     [[ -e /usr/share/zoneinfo/$z ]] || { echo "missing tzdata zone $z (test-ticktick.py needs it)" >&2; exit 1; }
 done
 python3 -B /ctx/test-ticktick.py /usr/libexec/case-os
+command -v wl-mirror >/dev/null || { echo "missing: wl-mirror" >&2; exit 1; }
+[[ -f /ctx/test-display-mirror.py ]] || { echo "missing: /ctx/test-display-mirror.py" >&2; exit 1; }
+python3 -B /ctx/test-display-mirror.py /usr/libexec/case-os/display
 if find /usr/libexec/case-os -name __pycache__ | grep -q .; then echo "__pycache__ left in /usr/libexec/case-os" >&2; exit 1; fi
 
 ### Theme defaults: compile the dconf system database, register the fonts.
@@ -936,6 +953,39 @@ for f in /usr/bin/calinator /usr/share/icons/hicolor/scalable/apps/calinator.svg
 done
 [[ $(/usr/bin/calinator --version) == "calinator 0.2.8" ]] || { echo "calinator: unexpected version" >&2; exit 1; }
 desktop-file-validate /usr/share/applications/calinator.desktop
+
+### Every application's desktop entry must load in GLib, which leaves out one it cannot load (as it did
+# Fedora's Swappy entry) without a word, so that no "Open with" list shows the application. An entry
+# whose TryExec program is not installed is left out by design.
+python3 - <<'PY'
+import glob
+import shutil
+import sys
+
+import gi
+
+gi.require_version("GioUnix", "2.0")
+from gi.repository import GioUnix, GLib
+
+paths = glob.glob("/usr/share/applications/**/*.desktop", recursive=True)
+bad = []
+for path in paths:
+    try:
+        GioUnix.DesktopAppInfo.new_from_filename(path)
+        continue
+    except TypeError:  # PyGObject's word for NULL.
+        pass
+    entry = GLib.KeyFile()
+    try:
+        entry.load_from_file(path, GLib.KeyFileFlags.NONE)
+        try_exec = entry.get_string("Desktop Entry", "TryExec")
+    except GLib.Error:
+        try_exec = ""
+    if not try_exec or shutil.which(try_exec):
+        bad.append(path)
+if bad or not paths:
+    sys.exit(f"desktop entries GLib cannot load: {', '.join(bad) or 'none found at all'}")
+PY
 
 ### Toolchain (mise) and per-user setup
 # mise is a pinned release from the Containerfile's mise-fetch stage. The system config lists

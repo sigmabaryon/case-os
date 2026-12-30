@@ -17,11 +17,11 @@ Nothing here is installed by hand on the machine. A change is an edit to `build_
 | Boot splash | Plymouth `two-step` (Fedora's own plugin), with a case-os theme generated at build time | The wave on the wallpaper's navy, a pixel ring while booting and a passphrase card in the login screen's style. See [Boot splash](#boot-splash). |
 | Bar, notifications, menus | `waybar` (in `/etc/xdg/waybar`), `swaync`, `swayosd` (`erikreider/swayosd` COPR), `vicinae` (`scottames/vicinae` COPR), `fuzzel`, `wlr-which-key` (v1.3.0, built in a Containerfile stage) | Pill-shaped modules with Nerd Font icons; a notification centre with a Notifications title and Clear all, do-not-disturb, a Summarize button (`case-os notify-summary`), media controls, compact cards and a critical-urgency stripe; `swayosd` (replacing `wob`) for volume, brightness and caps-lock OSD, with SwayOSD's own keycap icons for the lock keys and its volume and microphone names linked to Adwaita's symbolic icons, which its GResource lacks; Vicinae as the app launcher (see [Launcher](#launcher)); Vicinae also for clipboard history, the window list and the power, Wi-Fi, keybind, display and share pickers; `fuzzel` (replacing `rofi` and `wlogout`) for those pickers and the launcher while Vicinae's server is down; a layer-shell which-key popup (`$mod+d`). All Dark Modern HC, the dotfiles' palette. |
 | Bar widgets | `calinator` v0.2.8 (pinned release tarball in a Containerfile stage), `oo7-daemon` (Fedora's Secret Service, enabled for every user), `/usr/libexec/case-os/agent-usage` | The next meeting beside the clock, from Calinator's own `--bar` mode; Calinator opens in the Ghostty popup from the clock, the module or the launcher. Its reminder daemon is `calinator.service` in the image, tied to the graphical session and started by `calinator.path` once a calendar file exists, instead of the unit `calinator daemon --install` writes into the home directory. Agent quota (Claude Code, agy, OpenCode) and a notification count with a do-not-disturb state. See [Bar](#bar). |
-| Displays | `ddcutil` (Fedora), `wlr-randr` (in the base), `/usr/libexec/case-os/brightness`, `/usr/libexec/case-os/display` | Brightness keys and `$mod+d h d b`/`B` act on the focused monitor: the laptop panel through its backlight, any other monitor over DDC/CI with `ddcutil` (its I2C bus found once with `ddcutil detect` and cached in `$XDG_RUNTIME_DIR`; a held key is coalesced into writes of the newest value only). Fedora's package loads `i2c-dev` and tags the buses `uaccess`, so there is no `i2c` group and no out-of-tree `ddcci` driver, which Secure Boot would refuse to load. `$mod+d h d s` sets the focused monitor's scale (with a suggestion from its EDID size, about 110 logical PPI) and its place left of, right of or above the other monitor, by writing one `monitor_rule` per monitor, matched by make, model and serial, into `~/.config/mango/monitors.conf`, which MangoWC re-applies on hotplug and reloads on change. `kanshi` and `wdisplays` were declined: that file is the setting. |
+| Displays | `ddcutil` (Fedora), `wlr-randr` (in the base), `wl-mirror` (Fedora), `/usr/libexec/case-os/brightness`, `/usr/libexec/case-os/display` | Brightness keys and `$mod+d h d b`/`B` act on the focused monitor: the laptop panel through its backlight, any other monitor over DDC/CI with `ddcutil` (its I2C bus found once with `ddcutil detect` and cached in `$XDG_RUNTIME_DIR`; a held key is coalesced into writes of the newest value only). Fedora's package loads `i2c-dev` and tags the buses `uaccess`, so there is no `i2c` group and no out-of-tree `ddcci` driver, which Secure Boot would refuse to load. `$mod+d h d s` sets the focused monitor's scale (with a suggestion from its EDID size, about 110 logical PPI) and its place left of, right of or above the other monitor, by writing one `monitor_rule` per monitor, matched by make, model and serial, into `~/.config/mango/monitors.conf`, which MangoWC re-applies on hotplug and reloads on change. `kanshi` and `wdisplays` were declined: that file is the setting. `$mod+d h d m` (or a row in the `s` menu) mirrors the focused monitor onto the other one, and stops it again: MangoWC has no mirror mode, so `display mirror [on\|off\|toggle] [--output NAME]` runs `wl-mirror` full screen there, letterboxed where the shapes differ, without touching `monitors.conf`; with three or more monitors it asks which one. It never takes focus, and stops if either monitor is unplugged. Limits: it costs some GPU, the copy lags slightly, and windows on the receiving monitor stay hidden behind it (a new one opened there takes it out of full screen). |
 | Audio, network and Bluetooth | `wiremix`, `bluetui` (v0.8.3, pinned musl binary in a Containerfile stage), `nmtui`, `nm-applet`, `nm-connection-editor` | Keyboard TUIs in a floating Ghostty popup (`org.case_os.popup`) opened from the leader menu or bar icons. `pavucontrol` and `blueman` were removed (Waybar's native Bluetooth module replaces `blueman-applet`). |
-| Screenshots | `grim`, `slurp`, `swappy`, `/usr/libexec/case-os/color-picker` | Region, focused-window (via MangoWC IPC) and full-screen captures annotated in `swappy`, plus a zero-dependency colour picker (`slurp -p` + `grim` PPM + `wl-copy` + swatch notification) instead of `hyprpicker` so the Hyprland stack stays out of the image. |
+| Screenshots | `grim`, `slurp`, `swappy`, `/usr/libexec/case-os/color-picker` | Region, focused-window (via MangoWC IPC) and full-screen captures annotated in `swappy` (whose desktop entry `build.sh` repairs, so "Open with" lists offer it for PNG and JPEG), plus a zero-dependency colour picker (`slurp -p` + `grim` PPM + `wl-copy` + swatch notification) instead of `hyprpicker` so the Hyprland stack stays out of the image. |
 | Theme | `adw-gtk3-dark`, Adwaita icons and cursor, libadwaita `blue` accent, IBM Plex, BlexMono Nerd Font | Generated from one palette (`theme/dark-modern-hc.toml`) by `build_files/gen-theme.py` and checked at build time, so Ghostty, MangoWC, waybar, swaync, fuzzel, Vicinae, gtklock and gtkgreet share the dotfiles' Dark Modern HC colours. The same palette generates bat, btop, eza, lazygit, ripgrep, herdr, OpenCode, Antigravity CLI (agy), Codex, wiremix and Calinator themes, plus the shell's colour variables (LS_COLORS, fzf, grep, jq, less, gh's glamour style), written to `/usr/share/case-os/` (btop's to `/usr/share/btop/themes/`), and git's colours in `/etc/gitconfig`, which also sets `init.defaultBranch = main`. OpenCode, Codex, agy and wiremix are seeded per user by `17-tui-themes`; yazi and starship use ANSI colour names so they follow Ghostty's palette, and bluetui and nmtui use the terminal's ANSI colours; Calinator has built-in palettes only, so it is left at its own theme. `papirus-icon-theme` was declined in favour of keeping the base Adwaita icons. Default wallpaper generated with ImageMagick (`build_files/gen-wallpaper.sh`). |
-| File managers | `yazi` & `ya` (v26.9.1 musl zip in a Containerfile stage), `Thunar`, plus preview deps (`file`, `ffmpeg` (RPM Fusion, see Media codecs), `7zip`, `jq`, `poppler-utils`, `fd-find`, `ripgrep`, `fzf`, `zoxide`, `ImageMagick`, `wl-clipboard`) | `yazi` in a floating Ghostty popup (`$mod+e`) is the primary keyboard file manager with image/video/PDF/archive previews; its default config is `/usr/share/case-os/yazi` (git signs, `user@host` in the header, Zed as a second opener, smart-enter, toggle-pane, mount and chmod plugins), used through `YAZI_CONFIG_HOME` unless `~/.config/yazi` exists; it is read-only, so `ya pkg` needs a copy in `~/.config/yazi` first. `Thunar` stays as the graphical fallback (`$mod+Shift+e`). |
+| File managers | `yazi` & `ya` (v26.9.1 musl zip in a Containerfile stage), `Thunar`, plus preview deps (`file`, `ffmpeg` (RPM Fusion, see Media codecs), `7zip`, `jq`, `poppler-utils`, `fd-find`, `ripgrep`, `fzf`, `zoxide`, `ImageMagick`, `wl-clipboard`) | `yazi` in a floating Ghostty popup (`$mod+e`) is the primary keyboard file manager with image/video/PDF/archive previews; its default config is `/usr/share/case-os/yazi` (git signs, `user@host` in the header, Zed as a second opener, `O` for [Open with](#open-with), smart-enter, toggle-pane, mount and chmod plugins), used through `YAZI_CONFIG_HOME` unless `~/.config/yazi` exists; it is read-only, so `ya pkg` needs a copy in `~/.config/yazi` first. `Thunar` stays as the graphical fallback (`$mod+Shift+e`). |
 | Terminal | `ghostty` (`scottames/ghostty` COPR, disabled after install), `/usr/share/case-os/ghostty/config`, `case-os-ghostty-config.service` | Image defaults live in `/usr/share/case-os/ghostty/config` so every `bootc upgrade` reaches existing accounts. Because Ghostty loads `config-file` entries *after* the file that declares them, `/etc/skel/.config/ghostty/config.ghostty` (and `case-os-ghostty-config.service`, which migrates unedited pre-existing skel copies by exact SHA-256 and leaves edited files alone) includes `/usr/share/case-os/ghostty/config` followed by `?local.conf` so per-user overrides in `~/.config/ghostty/local.conf` win. Defaults tuned for a keyboard-driven tiling session: `mouse-hide-while-typing`, `window-padding-balance`, `resize-overlay = never`, `confirm-close-surface = false` (no modal nag on `Super+q` for TUI popups or herdr), unfocused command-finish notifications after 15 s (`bell,notify` -> swaync + MangoWC urgent hint for `Super+u`), and a wlroots layer-shell quick-terminal dropdown (`Super+Shift+s`, `ghostty +toggle-quick-terminal`). `copy-on-select` stays at `primary` so selecting text never pollutes Vicinae's clipboard history; `sudo` shell integration stays off because Fedora installs `/usr/share/terminfo/x/xterm-ghostty` system-wide; scrollback (50 MB, compressed), working-directory inheritance and URL/OSC 8 links stay at Ghostty 1.4's defaults. |
 | Command-line tools | `bat`, `btop`, `duf`, `eza`, `fd-find`, `fzf`, `gh`, `jq`, `lazygit`, `ripgrep`, `zoxide` from Fedora; `starship` v1.28.0 as a pinned musl release in a Containerfile stage | The default tool set updates with the image (`duf` gives a clean, readable disk-free table on composefs/btrfs where raw `df -h` is noisy). `/etc/profile.d/zz-case-os-shell.sh` turns them on for an account without the dotfiles: starship's plain two-line prompt from `/usr/share/case-os/starship.toml` (unless `STARSHIP_CONFIG` or `~/.config/starship.toml` exists), a 100000-line timestamped history appended after every command, `zoxide init`, `fzf --bash` with `fd` as the search command and previews (bat for files, `eza --tree` for directories, the whole command for Ctrl-R with Ctrl-Y to copy), `eza` aliases for `ls`/`ll`/`la`/`lt`, the `lg`/`cm` aliases, `y` (yazi that leaves the shell where yazi was), mise activation when the account has mise, `EDITOR=zed --wait` in a graphical session when Zed is installed, and `bat` as `MANPAGER` (only when unset). The text the tools print for `eval` is cached in `~/.cache/case-os/bash/`, keyed on the binary and on a build-time stamp for `/usr` (ostree's mtimes are all 0), so a shell starts without running them. Their configs and colours are image defaults too — bat (theme and a cache built at image build time), eza, lazygit, ripgrep, yazi, readline (`inputrc`) and the shell's colour variables, all generated from the palette except yazi's config and the inputrc. Each is reached through an environment variable set only while the account has no file of its own, re-decided in every shell; lazygit layers the user's `config.yml` over the image's. The interactive part is bash and interactive only, skips its interactive part when `CASE_OS_SHELL=off`, and a user's own `~/.bashrc` wins. The agent CLIs, language toolchains and servers come from `/etc/mise/config.toml` and install per user at login (see [Per-user setup](#per-user-setup)); that file leaves out the tools the image ships. `starship` is not packaged in Fedora and the `atim/starship` COPR has failed every Fedora build since 1.19. `git-delta` was not added because nothing uses it. |
 | Homebrew | `ublue-os/brew`'s OCI image, pinned by digest (`latest.20261213`, Homebrew 5.0.8) | The tarball, `brew-setup.service` unpacking it to `/var/home/linuxbrew` owned by the first user on the first boot, `/etc/profile.d/brew.sh` (which puts brew after the system's directories in PATH, guarded by uid >= 1000 because Homebrew belongs to uid 1000 and SELinux denies the greeter's xdm_t executing it). ublue's `brew-update` and `brew-upgrade` timers are disabled; `case-os-update-user.timer` runs `brew update` and `brew upgrade` on AC and unmetered networks (see [Flatpak, Homebrew and mise](#flatpak-homebrew-and-mise)). The dotfiles' Brewfile needs a Homebrew, and only root can create `/home/linuxbrew` on this system. |
@@ -172,6 +172,8 @@ the initramfs is built: IBM Plex Sans on this image.
 | `system_files/usr/libexec/case-os/nightlight`, `system_files/usr/lib/systemd/user/case-os-nightlight.service` | wlsunset night light on fixed times, off by default, toggled from the bar or `$mod+d h d n`, with its optional config in `~/.config/case-os/nightlight.conf` | ours |
 | `system_files/usr/libexec/case-os/moonlight` | launches Moonlight, or streams a host from `CASE_OS_REMOTE,<host tailnet IP>` in `/etc/mango/local.conf` | ours |
 | `system_files/usr/lib/systemd/user/vicinae.service.d/10-case-os.conf`, `system_files/usr/share/case-os/vicinae/`, `system_files/usr/libexec/case-os/launcher`, `system_files/usr/libexec/case-os/menu` | Vicinae's unit drop-in, the `settings.json` it seeds and the defaults that imports, and `$mod+Space`'s Vicinae-or-fuzzel wrapper and its clipboard/windows deeplinks, and the pickers' dmenu helper | ours |
+| `system_files/usr/libexec/case-os/navigator`, `system_files/usr/share/case-os/navigator.conf`, `build_files/test-navigator.py` | `$mod+a`'s panel of numbered app slots, the default slots, and its tests (run in `build.sh`); see [Navigator](#navigator) | ours |
+| `system_files/usr/libexec/case-os/open-with`, `build_files/test-open-with.py` | the chooser behind `case-os open-with` and yazi's `O`, and its tests (run in `build.sh`); see [Open with](#open-with) | ours |
 | `system_files/usr/libexec/case-os/share-picker`, `system_files/etc/xdg/xdg-desktop-portal-wlr/config` | the screen-share chooser, turning xdpw's monitor and window candidates into Screen and Window rows for `menu`, and the xdpw config that selects it with `chooser_type=dmenu` | ours |
 | `system_files/usr/share/case-os/ghostty/`, `system_files/usr/libexec/case-os/ghostty-config-migrate`, `system_files/usr/lib/systemd/user/case-os-ghostty-config.service` | Ghostty's image defaults, the `config-file` + `?local.conf` stub (mirrored in `/etc/skel`), and the one-shot user unit that seeds or migrates unedited skel copies | ours |
 | `system_files/etc/mise/config.toml`, `system_files/usr/lib/systemd/user/case-os-user-setup.service`, `system_files/usr/libexec/case-os/user-setup{,.d/}`, `system_files/usr/lib/mise/.disable-self-update` | the system toolchain config, the per-login user unit, its runner and install step, and mise's package-manager marker that turns off self-update | ours |
@@ -203,18 +205,24 @@ the initramfs is built: IBM Plex Sans on this image.
 
 ## Keys
 
-Everything the window manager takes is on `Super`; `Alt` and `Ctrl` are left to applications.
-The modifier is one variable, `mod`; a machine can change it in `/etc/mango/local.conf`.
+Everything the window manager takes is on `Super`, except `Alt+Tab` and `Alt+Shift+Tab`; the rest of
+`Alt` and all of `Ctrl` are left to applications.
+The modifier is one variable, `mod`; a machine can change it in `/etc/mango/local.conf`. The window
+switcher's `Alt` is a second one, `switcher_mod`: a machine that sets `mod` to `ALT` has to move it
+too (`var=switcher_mod,SUPER`), because `mod` with `Tab` is the last-used tag, and MangoWC 0.19.8 runs
+only the first of two binds on one chord and shows a config error at every start.
 Animations stay on but short, so motion shows where a window went without making a key press wait; layer surfaces (bar, launcher, popups, notifications) stay instant.
 
 | Key | Does |
 | --- | --- |
 | `Super+Return`, `Super+Shift+Return`, `Super+Shift+s` | Ghostty, foot, quick-terminal dropdown |
-| `Super+e`, `Super+Shift+e` | file manager: `yazi` (floating Ghostty popup), `Thunar` (graphical fallback) |
+| `Super+e`, `Super+Shift+e` | file manager: `yazi` (floating Ghostty popup; `O` opens a file with an app you choose, see [Open with](#open-with)), `Thunar` (graphical fallback) |
 | `Super+Space` | launcher (Vicinae; `fuzzel` while Vicinae's server is down) |
 | `Super+q` | close the window |
 | `Super+h/j/k/l` or arrows | focus; with `Shift`, swap with the neighbour |
 | `Super+Tab`, `Super+Shift+Tab`, `Super+u` | last-used tag, last-focused window, focus urgent window |
+| `Alt+Tab`, `Alt+Shift+Tab` | window switcher over every tag and monitor, most recent first; with `Shift`, backwards. Letting go of `Alt` (or `Shift`) goes to the marked window |
+| `Super+a` | navigator: jump to an app by its number, pin a window (see [Navigator](#navigator)) |
 | `` Super+` ``, `` Super+Shift+` ``, `Super+o` | workspace overview (drag windows between workspaces), window overview (all windows as a grid), jump to a window by its label |
 | `Super+1..9` | show a tag; with `Shift`, send the window there |
 | `Super+,` `Super+.` | focus the other monitor; with `Shift`, send the window there |
@@ -224,7 +232,7 @@ Animations stay on but short, so motion shows where a window went without making
 | `Super+v`, `Print`, `Super+Print`, `Super+Ctrl+Print`, `Super+Shift+Print`, `Super+Shift+c` | clipboard history, region screenshot to clipboard, region/window/full-screen to swappy, colour picker |
 | `Super+Escape` | lock |
 | `Super+d` | leader popup (`wlr-which-key`) |
-| `Super+/` | searchable list of every binding, including the keys inside Ghostty, Zed, herdr, yazi, Zen, mpv, Vicinae and Text Editor under `In app › …` (generated from `keys.toml` and the shipped app configs where they exist; Enter runs the choice, while Enter on an app row only closes the picker) |
+| `Super+/` | searchable list of every binding, including the keys inside Ghostty, Zed, herdr, yazi, Zen, mpv, Vicinae and Text Editor under `In app › …` (generated from `keys.toml` and the shipped app configs where they exist; Enter runs the choice, while Enter on an app row or on `Alt+Tab` only closes the picker) |
 
 `Super+x` opens the notification centre. The bar's icons are clickable: Bluetooth, network and
 volume open their tool, the bell toggles the notification centre (right click: do not disturb),
@@ -243,7 +251,7 @@ first, then the rest in `keys.toml` order. Its root keys and submenus:
 | `t` | add a TickTick task (quick add) |
 | `s` | screenshots: `r` region to clipboard, `a` region in swappy, `w` focused window, `f` full screen, `c` colour picker, `v` record screen (Kooha) |
 | `n` | notifications: `n` notification centre, `s` summarize, `d` do not disturb, `c` clear all |
-| `h` | hardware: `v` audio (wiremix), `b` Bluetooth (bluetui), `n` network (nmtui), `W` Wi-Fi picker, `d` display (`b`/`B` brightness on the focused monitor, held to repeat; `s` scale and position; `n` night light), `p` power profile (`s` power saver, `b` balanced, `p` performance), `l` battery charge limit |
+| `h` | hardware: `v` audio (wiremix), `b` Bluetooth (bluetui), `n` network (nmtui), `W` Wi-Fi picker, `d` display (`b`/`B` brightness on the focused monitor, held to repeat; `s` scale and position; `m` mirror on or off; `n` night light), `p` power profile (`s` power saver, `b` balanced, `p` performance), `l` battery charge limit |
 | `m` | maintenance: `d` doctor, `u` updates (`n` update now, `s` status), `b` backup (`n` back up now, `s` status, `b` browse, `S` set up), `e` SELinux alerts, `r` reload MangoWC config |
 | `p` | session: `l` lock screen, `s` suspend, `r` reboot, `o` power off, `e` log out |
 | `?` | searchable list of every binding |
@@ -254,9 +262,58 @@ Vicinae and Text Editor under `In app › …`, generated from the shipped confi
 and curated in `keys.toml` otherwise (`keys-picker` reading `/usr/share/case-os/keys.tsv`). Type
 to filter by group, chord or description; `Enter` runs the chosen binding, spawning its command or
 sending its MangoWC dispatch, while Enter on an app row only closes the picker, and `Escape`
-cancels. The overview rows use `toggleoverview,1` (this tag's windows), `toggleoverview` (every
-tag's windows) and `togglejump` (jump by label); MangoWC 0.19.8's `docs/bindings/keys.md` says
-"Passing `1` only shows the current tagset's windows in the overview instead of all tags".
+cancels. The `Alt+Tab` rows are information too: the switcher picks when a held key is let go, so
+started from a list it would stay open. The overview rows use `toggleoverview,1` (this tag's
+windows), `toggleoverview` (every tag's windows) and `togglejump` (jump by label); MangoWC 0.19.8's
+`docs/bindings/keys.md` says "Passing `1` only shows the current tagset's windows in the overview instead of all tags".
+
+### Navigator
+
+`Alt+Tab` is MangoWC's own switcher: live thumbnails of the windows on every tag and monitor. It
+leaves out hidden (minimized) windows, such as background web apps; the navigator can show those.
+
+`Super+a` runs `/usr/libexec/case-os/navigator`, which opens a `wlr-which-key` panel made at that
+moment (`Escape` closes). It lists the slots, up to nine, each with a name and where its window is
+(`tag 3`, `hidden` or `not running`), then the rest:
+
+| Key | Does |
+| --- | --- |
+| `1`..`9` | jump to that slot |
+| `a` | pin the focused window: its app becomes the next slot, or, if the app already has a slot with no window of its own yet, that slot becomes this window |
+| `e` | edit the slots in `$EDITOR` |
+| `w` | every window (Vicinae's Switch Windows) |
+| `/` | the searchable list of keys, the same as `Super+/` |
+| `Space` | launcher |
+
+A jump goes to the slot's window on whatever tag or monitor it is, shows it if it is hidden, and
+starts the app if it has no window. Jumping to the window you are already on goes back: to the window
+you came from, or, if the navigator had just shown a hidden window, by hiding it again.
+
+The image's slots are Terminal (Ghostty), Browser (Zen), Editor (Zed) and TickTick (its web app, if
+you have made one), from `/usr/share/case-os/navigator.conf`. Your own list is
+`~/.config/case-os/navigator.conf`, made from the image's the first time you pin or edit. From then on
+only yours is read, so a later image's changes to the default no longer reach you; deleting it brings
+the default back. It has one slot per line, and the place in the list is the number:
+
+```
+Terminal (Ghostty) | com.mitchellh.ghostty | ghostty
+TickTick | webapp:TickTick
+```
+
+That is a name, the window's app id and the command that starts it; a web app is `webapp:` and the
+name `case-os webapp list` shows, with no command. The comments in the file say the rest. To remove a
+slot or change its number, delete or move its line.
+
+The list survives a reboot. Which window belonged to a slot does not: window ids live in
+`$XDG_RUNTIME_DIR/case-os-navigator` and end with the session, and the first jump after that finds
+the app's window again. Each jump adds a line to `~/.local/state/case-os/navigator.log` with the
+time, the slot's number and the outcome (`visible`, `other-tag`, `shown`, `launched`, `back` or
+`failed`), never a window title or an app name. The file is kept short, stays on this machine and can
+be deleted.
+
+Nothing runs until you press the key, so not using it is enough to turn it off. To free `Super+a` for
+something else, delete its `bind=$mod,a,` line from `/etc/mango/config.conf`; as with any edited file
+in `/etc`, image updates then stop changing that file.
 
 ## Launcher
 
@@ -270,9 +327,9 @@ tiles by itself.
 `Super+v` and the leader's `c` open Vicinae's clipboard history and the leader's `w w` its Switch
 Windows, through `launcher clipboard|windows` (deeplinks `vicinae://launch/clipboard/history` and
 `vicinae://launch/wm/switch-windows`); with the server down they only send a notification, since
-there is no second history. The other pickers (`Super+/`, the leader's `h W` and `h d s`) go
-through `/usr/libexec/case-os/menu`, a dmenu wrapper that runs `vicinae dmenu` when `vicinae ping`
-answers and `fuzzel --dmenu` otherwise, with the same interface either way (`--index` numbers from
+there is no second history. The other pickers (`Super+/`, the leader's `h W` and `h d s`,
+yazi's `O`) go through `/usr/libexec/case-os/menu`, a dmenu wrapper that runs `vicinae dmenu` when
+`vicinae ping` answers and `fuzzel --dmenu` otherwise, with the same interface either way (`--index` numbers from
 0 in both, empty lines dropped; `--password` redacts). fuzzel stays installed for that fallback and
 for the launcher's.
 
@@ -497,7 +554,8 @@ GNOME Text Editor (`org.gnome.TextEditor`, from Flathub) is the default for plai
 types, listed explicitly there because the shared MIME database makes most source types subclasses
 of `text/plain`, so without their own entries they would fall through to `text/plain`'s default.
 `yazi` opens plain text with Text Editor through its `open` opener (`xdg-open`) and source files in
-`$EDITOR`; Thunar follows `mimeapps.list` through GIO. A user's own `~/.config/mimeapps.list` wins.
+`$EDITOR`, `Shift+Enter` shows yazi's own short list and `O` every app ([Open with](#open-with));
+Thunar follows `mimeapps.list` through GIO. A user's own `~/.config/mimeapps.list` wins.
 Outside GNOME and KDE, `xdg-open` detects types through `mimetype` (perl-File-MimeInfo), which
 uses the shared MIME database's file-name globs, so a `.py` holding `print(1)` is `text/x-python`
 and opens in Zed even when its contents look like plain text; without it `file` called such files
@@ -506,6 +564,40 @@ and opens in Zed even when its contents look like plain text; without it `file` 
 Seen in the test VM on 2026-12-20: Text Editor is the `text/plain` default, opens and saves in
 place in `~/Documents`, saves a new file to `~/Projects` through the portal dialog, follows the
 dark style (`color-scheme` 1), is listed in Vicinae, and yazi opens `.txt` files with it.
+
+### Open with
+
+`O` in yazi, or `case-os open-with FILE...`, asks which app should open the files: the selected ones,
+or the one under the cursor when none is selected. It works for any type and any installed app,
+because `/usr/libexec/case-os/open-with` has no list of its own. It reads the installed `.desktop`
+files and `mimeapps.list` through GLib, as Thunar does. `xdg-open`, `Enter` in yazi and the link
+chooser work as before.
+
+The default app comes first, then the apps registered for the type, then those for its parent types
+(a Python file is also plain text). Apps hidden from the launcher, such as `imv`, are included. Below
+them are two more rows:
+
+- **Other application...** lists every app that takes a file. The one you choose is also added to the
+  type's `[Added Associations]`, so next time it is in the first list. The default stays the same: for
+  a type with no default of its own, the present one is written in front of the new app, because the
+  first association would otherwise become the default.
+- **Set the default for ...** shows the list again and changes the default for that type, without
+  opening anything. A notification names the type and the app.
+
+Both change only that type's line in your own `~/.config/mimeapps.list`, also when it is a symlink. Any
+other choice writes nothing, and `Escape` leaves without doing anything.
+
+For several files the list has the apps that all their types share, and an app that accepts several
+files is started once. When the types share no app, "Other application..." opens directly. A folder
+works like a file (`inode/directory`), and a URL goes to `xdg-open` unchanged.
+
+GLib starts the app, so Flatpak apps get the file through the portal as usual. A terminal app opens in
+Ghostty. The app does not depend on the terminal or yazi it was started from. If it cannot start, or
+ends with an error within five seconds, a notification says so.
+
+`case-os open-with --list FILE...` prints the choices without opening anything: desktop id, name and
+`default`, separated by tabs. `build.sh` fails if GLib cannot load an app's desktop entry, because such
+an app would be missing from every list.
 
 ## Reminders (TickTick)
 
@@ -1268,7 +1360,11 @@ container runs with labelling off (still as the ordinary user, with no added cap
 
 The VM's user is `case`; its password and its disk passphrase are both `case-os-vm`. In the VM
 the window-manager keys are on `Alt`, not `Super` (`/etc/mango/local.conf` sets `var=mod,ALT`):
-the desktop the viewer runs on keeps `Super` for itself. The VM also never idle-locks. After a
+the desktop the viewer runs on keeps `Super` for itself. The window switcher is the exception: it is
+on `Super+Tab` there (`var=switcher_mod,SUPER`), since `Alt+Tab` is the last-used tag, though the key
+list still shows it as `Alt+Tab`. Press it with the keyboard grabbed. A VM installed before that line
+existed needs it once: `echo 'var=switcher_mod,SUPER' | sudo tee -a /etc/mango/local.conf`. The VM
+also never idle-locks. After a
 rebuild, push the image again and run `sudo bootc upgrade` inside the VM.
 
 The splash needs `rhgb quiet plymouth.ignore-serial-consoles` on the command line; `vm/ks.cfg`
