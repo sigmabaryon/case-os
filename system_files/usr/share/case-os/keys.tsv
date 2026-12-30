@@ -372,7 +372,8 @@ L	Forward to next directory	In app › yazi	info
 v	Enter visual mode (selection mode)	In app › yazi	info	
 o	Open selected files	In app › yazi	info	
 <Enter>	Open selected files	In app › yazi	info	
-O	Open selected files interactively	In app › yazi	info	
+O	Open with... (choose an app)	In app › yazi	info	
+<S-Enter>	Open selected files interactively (yazi's own list)	In app › yazi	info	
 y	Yank selected files (copy)	In app › yazi	info	
 x	Yank selected files (cut)	In app › yazi	info	
 p	Paste yanked files	In app › yazi	info	

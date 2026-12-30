@@ -20,8 +20,8 @@ max_width  = 1200
 max_height = 1600
 
 [opener]
-# A second editor entry so a source file offers Zed beside $EDITOR (Shift+Enter or O); plain
-# text opens in the default app through [open] below instead.
+# A second editor entry so a source file offers Zed beside $EDITOR (Shift+Enter); plain
+# text opens in the default app through [open] below instead. O offers every installed app.
 edit = [
 	{ run = "${EDITOR:-vi} %s", desc = "$EDITOR", for = "unix", block = true },
 	{ run = "zed %s",           desc = "Zed",     for = "linux", orphan = true },
