@@ -256,6 +256,9 @@ window_rule=is_floating:1,app_id:^(lxqt-policykit-agent|org\\.lxqt\\.lxqt-policy
 window_rule=is_floating:1,width:0.6,height:0.7,app_id:^app\\.zen_browser\\.zen$,title:Little Zen$
 # Kooha's main window is a small control panel; tiling it would take half the screen.
 window_rule=is_floating:1,app_id:^io\\.github\\.seadve\\.Kooha$
+# The mirror from $mod+d h d m: MangoWC puts it on the monitor wl-mirror asks to be full screen on;
+# this keeps it from taking focus and keeps it up on every tag there.
+window_rule=is_open_silent:1,no_focus:1,is_global:1,app_id:^at\\.yrlf\\.wl_mirror$,title:^case-os mirror$
 # A web app's notification asks to activate its window when clicked; MangoWC only honours that
 # from a focused surface, so a hidden web app stayed hidden. Seen in the test VM: with this rule a
 # click brought the hidden window forward. Zen only asks on a click or a user-initiated focus().

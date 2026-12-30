@@ -85,6 +85,7 @@ $mod+d h W	Wi-Fi picker	Hardware	spawn	/usr/libexec/case-os/wifi-picker
 $mod+d h d b	Brightness up (focused monitor)	Hardware › Display	spawn	/usr/libexec/case-os/osd brightness up
 $mod+d h d B	Brightness down (focused monitor)	Hardware › Display	spawn	/usr/libexec/case-os/osd brightness down
 $mod+d h d s	Scale and position	Hardware › Display	spawn	/usr/libexec/case-os/display
+$mod+d h d m	Mirror (toggle)	Hardware › Display	spawn	/usr/libexec/case-os/display mirror
 $mod+d h d n	Night light (toggle)	Hardware › Display	spawn	/usr/libexec/case-os/nightlight toggle
 $mod+d h p s	Power saver	Hardware › Power profile	spawn	/usr/libexec/case-os/power-profile power-saver
 $mod+d h p b	Balanced	Hardware › Power profile	spawn	/usr/libexec/case-os/power-profile balanced

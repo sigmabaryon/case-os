@@ -1,12 +1,18 @@
 #!/usr/bin/env python3
-"""Pick the focused monitor's scale and position; write ~/.config/mango/monitors.conf."""
+"""Pick the focused monitor's scale and position; write ~/.config/mango/monitors.conf.
 
+`mirror` shows one monitor on another with wl-mirror and leaves monitors.conf alone."""
+
+import contextlib
+import fcntl
 import json
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 
 HEADER = (
     "# Monitor rules written by $mod+d d s (/usr/libexec/case-os/display). "
@@ -25,6 +31,11 @@ RR = {
     "flipped-270": 7,
 }
 ROTATED = ("90", "270", "flipped-90", "flipped-270")
+# MangoWC's window rule matches this title, so the mirror never takes focus.
+MIRROR_TITLE = "case-os mirror"
+# How long wl-mirror must stay up to count as started, and how often the watcher looks.
+MIRROR_SETTLE = 1.0
+MIRROR_POLL = 1.0
 
 
 def fail(msg, code=1):
@@ -294,6 +305,246 @@ def notify(message):
         pass
 
 
+def choose(title, rows):
+    """Show rows in the menu; return the picked index, or None."""
+    try:
+        result = subprocess.run(
+            [
+                "/usr/libexec/case-os/menu",
+                "--index",
+                "--width",
+                "44",
+                "--lines",
+                str(len(rows)),
+                title,
+            ],
+            input="\n".join(rows) + "\n",
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        fail(f"menu: {e}")
+    try:
+        index = int(result.stdout.strip().splitlines()[0])
+    except (ValueError, IndexError):
+        return None
+    if result.returncode != 0 or not 0 <= index < len(rows):
+        return None
+    return index
+
+
+def runtime_path(suffix):
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    if not base:
+        fail("XDG_RUNTIME_DIR is not set")
+    return os.path.join(base, f"case-os-mirror.{suffix}")
+
+
+@contextlib.contextmanager
+def mirror_lock(wait=True):
+    """Yield the lock's descriptor, or None when wait is off and another run holds it."""
+    fd = os.open(runtime_path("lock"), os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
+        except BlockingIOError:
+            yield None
+        else:
+            yield fd
+    finally:
+        os.close(fd)
+
+
+def start_time(pid):
+    """The kernel's start time of a live process, which a reused pid does not share."""
+    try:
+        with open(f"/proc/{pid}/stat", "rb") as f:
+            fields = f.read().rpartition(b")")[2].split()
+        return None if fields[0] in (b"Z", b"X") else int(fields[19])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def is_our_mirror(state):
+    pid = state.get("pid")
+    if not isinstance(pid, int) or pid <= 1 or start_time(pid) != state.get("start"):
+        return False
+    try:
+        with open(f"/proc/{pid}/cmdline", "rb") as f:
+            return MIRROR_TITLE.encode() in f.read().split(b"\0")
+    except OSError:
+        return False
+
+
+def read_state():
+    try:
+        with open(runtime_path("json"), encoding="utf-8") as f:
+            state = json.load(f)
+    except (OSError, ValueError):
+        return None
+    return state if isinstance(state, dict) else None
+
+
+def drop_state():
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(runtime_path("json"))
+
+
+def running_mirror():
+    """The recorded mirror if its process is still the one started; forget it otherwise."""
+    state = read_state()
+    if state is not None and is_our_mirror(state):
+        return state
+    drop_state()
+    return None
+
+
+def stop_process(state):
+    try:
+        fd = os.pidfd_open(state["pid"])
+    except OSError:
+        return
+    try:
+        # Checked again with the pidfd held, so the signal cannot reach a later process.
+        for sig in (signal.SIGTERM, signal.SIGKILL):
+            if not is_our_mirror(state):
+                return
+            signal.pidfd_send_signal(fd, sig)
+            deadline = time.monotonic() + 2
+            while is_our_mirror(state) and time.monotonic() < deadline:
+                time.sleep(0.05)
+    except ProcessLookupError:
+        pass
+    finally:
+        os.close(fd)
+
+
+def watch_mirror(state):
+    """Stop the mirror when either monitor goes away, and clear up if it exits by itself.
+
+    wl-mirror exits when its source is unplugged but not when its target is: MangoWC would
+    then move the full-screen window onto the source."""
+    gone = []
+    while is_our_mirror(state) and not gone:
+        time.sleep(MIRROR_POLL)
+        try:
+            with contextlib.redirect_stderr(None):
+                names = {o.get("name") for o in load_outputs()}
+        except SystemExit:
+            continue
+        gone = [n for n in (state["source"], state["target"]) if n not in names]
+    with mirror_lock():
+        current = read_state()
+        # `off` or a newer mirror has already replaced the record: nothing left to do.
+        if not current or (current.get("pid"), current.get("start")) != (state["pid"], state["start"]):
+            return
+        drop_state()
+        stop_process(state)
+    notify(f"{gone[0]} disconnected: mirroring stopped" if gone else "mirroring stopped")
+
+
+def spawn_watcher(state, lock_fd):
+    if os.fork():
+        return
+    try:
+        os.setsid()
+        # A flock belongs to the open file: keeping this would hold the lock for good.
+        os.close(lock_fd)
+        null = os.open(os.devnull, os.O_RDWR)
+        for fd in (0, 1, 2):
+            os.dup2(null, fd)
+        watch_mirror(state)
+    finally:
+        os._exit(0)
+
+
+def last_line(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = [line.strip() for line in f if line.strip()]
+    except OSError:
+        return ""
+    return lines[-1][:200] if lines else ""
+
+
+def start_mirror(source, target, lock_fd):
+    args = [
+        "wl-mirror",
+        "--fullscreen-output",
+        target,
+        "--scaling",
+        "fit",
+        "--title",
+        MIRROR_TITLE,
+        source,
+    ]
+    log = runtime_path("log")
+    try:
+        with open(log, "wb") as out:
+            proc = subprocess.Popen(
+                args,
+                stdin=subprocess.DEVNULL,
+                stdout=out,
+                stderr=out,
+                start_new_session=True,
+            )
+    except OSError as e:
+        notify(f"mirroring failed: {e}")
+        fail(f"wl-mirror: {e}")
+    try:
+        code = proc.wait(timeout=MIRROR_SETTLE)
+    except subprocess.TimeoutExpired:
+        pass
+    else:
+        reason = last_line(log) or f"wl-mirror exited with status {code}"
+        notify(f"mirroring failed: {reason}")
+        fail(f"wl-mirror: {reason}")
+    state = {"pid": proc.pid, "start": start_time(proc.pid), "source": source, "target": target}
+    rewrite(runtime_path("json"), [json.dumps(state)])
+    spawn_watcher(state, lock_fd)
+    notify(f"mirroring {source} to {target}")
+
+
+def stop_mirror(state):
+    drop_state()
+    stop_process(state)
+    notify("mirroring stopped")
+
+
+def cmd_mirror(action, output_name=None, target_name=None):
+    # A second press while the first is still starting or asking does nothing.
+    with mirror_lock(wait=False) as lock_fd:
+        if lock_fd is None:
+            return
+        state = running_mirror()
+        if state is not None and action in ("off", "toggle"):
+            stop_mirror(state)
+            return
+        if state is not None:
+            notify(f"already mirroring {state['source']} to {state['target']}")
+            return
+        if action == "off":
+            notify("not mirroring")
+            return
+        enabled = load_outputs()
+        source = focused_output(enabled, output_name)
+        name = source.get("name", "")
+        others = [o.get("name", "") for o in enabled if o is not source]
+        if not others:
+            notify("nothing to mirror to: only one monitor")
+            return
+        if target_name is None and len(others) > 1:
+            index = choose(f"mirror {name}", [f"mirror {name} to {o}" for o in others])
+            if index is None:
+                return
+            target_name = others[index]
+        target_name = target_name or others[0]
+        if target_name not in others:
+            fail(f"no other enabled output named {target_name}")
+        start_mirror(name, target_name, lock_fd)
+
+
 def cmd_pick():
     enabled = load_outputs()
     focused = focused_output(enabled)
@@ -312,29 +563,16 @@ def cmd_pick():
         other = next(o for o in enabled if o is not focused)
         other_name = other.get("name", "")
         rows += [f"place {name} {d} {other_name}" for d in ("left of", "right of", "above")]
-    try:
-        result = subprocess.run(
-            [
-                "/usr/libexec/case-os/menu",
-                "--index",
-                "--width",
-                "44",
-                "--lines",
-                str(len(rows)),
-                name,
-            ],
-            input="\n".join(rows) + "\n",
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-    except (OSError, subprocess.SubprocessError) as e:
-        fail(f"menu: {e}")
-    try:
-        index = int(result.stdout.strip().splitlines()[0])
-    except (ValueError, IndexError):
-        return
-    if result.returncode != 0 or not 0 <= index < len(rows):
+    mirroring = False
+    if os.environ.get("XDG_RUNTIME_DIR"):
+        state = read_state()
+        mirroring = state is not None and is_our_mirror(state)
+    if mirroring:
+        rows.append("stop mirroring")
+    else:
+        rows += [f"mirror {name} to {o.get('name', '')}" for o in enabled if o is not focused]
+    index = choose(name, rows)
+    if index is None:
         return
     row = rows[index]
     if row.startswith("scale "):
@@ -345,6 +583,10 @@ def cmd_pick():
         tokens = row.split()
         place_pair(enabled, focused, other, tokens[2])
         notify(f"{name}: placed {' '.join(tokens[2:-1])} {tokens[-1]}")
+    elif row == "stop mirroring":
+        cmd_mirror("off")
+    elif row.startswith("mirror "):
+        cmd_mirror("on", name, row.split()[-1])
 
 
 def main(argv):
@@ -380,8 +622,14 @@ def main(argv):
             fail("place needs exactly two enabled outputs", 2)
         output = focused_output(enabled, output_name)
         place_pair(enabled, output, next(o for o in enabled if o is not output), rest[1])
+    elif rest[0] == "mirror" and rest[1:] in ([], ["on"], ["off"], ["toggle"]):
+        cmd_mirror(rest[1] if rest[1:] else "toggle", output_name)
     else:
-        fail("usage: display [suggest|scale VALUE|place left|right|above] [--output NAME]", 2)
+        fail(
+            "usage: display [suggest|scale VALUE|place left|right|above|mirror [on|off|toggle]]"
+            " [--output NAME]",
+            2,
+        )
 
 
 if __name__ == "__main__":

@@ -714,6 +714,11 @@ desc = "Hardware"
     cmd = "/usr/libexec/case-os/display"
 
     [[leader.submenu.submenu]]
+    key = "m"
+    desc = "Mirror (toggle)"
+    cmd = "/usr/libexec/case-os/display mirror"
+
+    [[leader.submenu.submenu]]
     key = "n"
     desc = "Night light (toggle)"
     cmd = "/usr/libexec/case-os/nightlight toggle"
