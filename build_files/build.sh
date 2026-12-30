@@ -36,7 +36,7 @@ dnf5 remove -y firefox firefox-langpacks dunst rofi rofi-themes pavucontrol blue
 dnf5 install -y --setopt=install_weak_deps=False \
     mango \
     greetd greetd-selinux \
-    cage gtkgreet gtklock wlopm wlr-randr \
+    cage gtkgreet gtklock wlopm wlr-randr wl-mirror \
     SwayNotificationCenter fuzzel wiremix swappy \
     adw-gtk3-theme NetworkManager-tui playerctl libva-utils \
     ddcutil \
@@ -800,6 +800,9 @@ for z in America/New_York Europe/Berlin; do
     [[ -e /usr/share/zoneinfo/$z ]] || { echo "missing tzdata zone $z (test-ticktick.py needs it)" >&2; exit 1; }
 done
 python3 -B /ctx/test-ticktick.py /usr/libexec/case-os
+command -v wl-mirror >/dev/null || { echo "missing: wl-mirror" >&2; exit 1; }
+[[ -f /ctx/test-display-mirror.py ]] || { echo "missing: /ctx/test-display-mirror.py" >&2; exit 1; }
+python3 -B /ctx/test-display-mirror.py /usr/libexec/case-os/display
 if find /usr/libexec/case-os -name __pycache__ | grep -q .; then echo "__pycache__ left in /usr/libexec/case-os" >&2; exit 1; fi
 
 ### Theme defaults: compile the dconf system database, register the fonts.
