@@ -385,6 +385,12 @@ grep -q '^Zed 1\.33\.0' <<<"$zed_version" || { echo "zed: unexpected version: $z
 for f in foot footclient foot-server system-config-printer thunar-bulk-rename thunar-settings panel-preferences btop dev.lizardbyte.app.Sunshine dev.lizardbyte.app.Sunshine.kwin dev.lizardbyte.app.Sunshine.terminal vicinae; do
     desktop-file-edit --set-key=NoDisplay --set-value=true "/usr/share/applications/$f.desktop"
 done
+# Fedora's Swappy entry has an Exec that GLib cannot parse, so no "Open with" list offers Swappy for
+# images. Give it a plain one, and check that GLib now loads it and lists it.
+desktop-file-edit --set-key=Exec --set-value='swappy -f %f' /usr/share/applications/swappy.desktop
+update-desktop-database /usr/share/applications
+gio mime image/png | grep 'swappy\.desktop' >/dev/null ||
+    { echo "swappy.desktop: still not offered for image/png" >&2; exit 1; }
 
 # XDG autostart runs under MangoWC (see /usr/lib/systemd/user/mango-session.target.d/). The stock
 # nm-applet entry would start a second applet without --indicator, which waybar's tray needs;
