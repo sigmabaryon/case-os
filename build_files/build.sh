@@ -305,7 +305,7 @@ chmod 0755 /etc/mango/autostart.sh /usr/libexec/luks-enable-tpm2-autounlock.sh /
     /usr/libexec/case-os/menu /usr/libexec/case-os/share-picker /usr/libexec/case-os/wifi-picker \
     /usr/libexec/case-os/screenshot /usr/libexec/case-os/color-picker \
     /usr/libexec/case-os/last-tag /usr/libexec/case-os/focus-urgent /usr/libexec/case-os/navigator \
-    /usr/libexec/case-os/brightness /usr/libexec/case-os/display \
+    /usr/libexec/case-os/brightness /usr/libexec/case-os/display /usr/libexec/case-os/bluetooth \
     /usr/libexec/case-os/stream-output /usr/libexec/case-os/moonlight /usr/libexec/case-os/wallpaper \
     /usr/libexec/case-os/ghostty-config-migrate /usr/libexec/case-os/greeter \
     /usr/libexec/case-os/runtime-pm /usr/libexec/case-os/zed-config /usr/libexec/case-os/zen-prefs /usr/libexec/case-os/brotab-mediator \
@@ -813,6 +813,8 @@ python3 -B /ctx/test-ticktick.py /usr/libexec/case-os
 command -v wl-mirror >/dev/null || { echo "missing: wl-mirror" >&2; exit 1; }
 [[ -f /ctx/test-display-mirror.py ]] || { echo "missing: /ctx/test-display-mirror.py" >&2; exit 1; }
 python3 -B /ctx/test-display-mirror.py /usr/libexec/case-os/display
+[[ -f /ctx/test-bluetooth.sh ]] || { echo "missing: /ctx/test-bluetooth.sh" >&2; exit 1; }
+bash /ctx/test-bluetooth.sh /usr/libexec/case-os/bluetooth
 if find /usr/libexec/case-os -name __pycache__ | grep -q .; then echo "__pycache__ left in /usr/libexec/case-os" >&2; exit 1; fi
 
 ### Theme defaults: compile the dconf system database, register the fonts.

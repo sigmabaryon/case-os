@@ -82,7 +82,8 @@ $mod+d n s	Summarize notifications	Notifications	spawn	case-os notify-summary
 $mod+d n d	Do not disturb (toggle)	Notifications	spawn	swaync-client -d -sw
 $mod+d n c	Clear all	Notifications	spawn	swaync-client -C -sw
 $mod+d h v	Audio (wiremix)	Hardware	spawn	ghostty --class=org.case_os.popup --title=Audio -e wiremix
-$mod+d h b	Bluetooth (bluetui)	Hardware	spawn	ghostty --class=org.case_os.popup --title=Bluetooth -e bluetui
+$mod+d h b	Bluetooth (turns it on)	Hardware	spawn	ghostty --class=org.case_os.popup --title=Bluetooth -e /usr/libexec/case-os/bluetooth open
+$mod+d h B	Bluetooth on or off	Hardware	spawn	/usr/libexec/case-os/bluetooth toggle
 $mod+d h n	Network (nmtui)	Hardware	spawn	ghostty --class=org.case_os.popup --title=Network -e nmtui
 $mod+d h W	Wi-Fi picker	Hardware	spawn	/usr/libexec/case-os/wifi-picker
 $mod+d h d b	Brightness up (focused monitor)	Hardware › Display	spawn	/usr/libexec/case-os/osd brightness up

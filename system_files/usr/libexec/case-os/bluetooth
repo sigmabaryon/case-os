@@ -1,0 +1,58 @@
+#!/bin/sh
+# Bluetooth on or off, and its window.
+#   bluetooth open             turn Bluetooth on if it is off, then run bluetui (in a terminal)
+#   bluetooth on|off|toggle    switch it and say so in a notification
+# bluetui exits at once while the adapter is blocked by rfkill, so it cannot turn Bluetooth on itself.
+# The seat's user may write /dev/rfkill, so none of this needs root. systemd-rfkill keeps the state
+# across reboots.
+
+powered() { timeout 3 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes'; }
+
+# Unblock, then wait: on some laptops the adapter itself comes back only after the unblock.
+turn_on() {
+    powered && return 0
+    rfkill unblock bluetooth || { reason="rfkill could not unblock it"; return 1; }
+    tries=0
+    while [ "$tries" -lt "${CASE_OS_BLUETOOTH_TRIES:-20}" ]; do
+        powered && return 0
+        # bluetoothd powers an unblocked adapter on by itself, unless it was switched off in bluetui.
+        [ "$tries" -lt 4 ] || timeout 3 bluetoothctl power on >/dev/null 2>&1 || true
+        sleep 0.25
+        tries=$((tries + 1))
+    done
+    if rfkill --noheadings --output TYPE,HARD | grep -q '^ *bluetooth  *blocked'; then
+        reason="a hardware switch blocks it"
+    elif [ -z "$(timeout 3 bluetoothctl list 2>/dev/null)" ]; then
+        reason="no Bluetooth adapter was found"
+    else
+        reason="the adapter did not power on"
+    fi
+    return 1
+}
+
+say() { notify-send -a Bluetooth -- Bluetooth "$1" >/dev/null 2>&1 || true; }
+
+switch_on() {
+    if turn_on; then say "Bluetooth is on"; else say "Bluetooth did not turn on: $reason"; return 1; fi
+}
+
+switch_off() {
+    if rfkill block bluetooth; then say "Bluetooth is off"; else say "Bluetooth did not turn off"; return 1; fi
+}
+
+[ "$#" -eq 1 ] || set -- usage
+case "$1" in
+    open)
+        turn_on && exec bluetui
+        printf 'Bluetooth did not turn on: %s.\n\nPress Enter to close ' "$reason"
+        read -r _ || true
+        exit 1
+        ;;
+    on) switch_on ;;
+    off) switch_off ;;
+    toggle) if powered; then switch_off; else switch_on; fi ;;
+    *)
+        echo "usage: bluetooth open|on|off|toggle" >&2
+        exit 2
+        ;;
+esac
