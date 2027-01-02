@@ -702,8 +702,13 @@ desc = "Hardware"
 
   [[leader.submenu]]
   key = "b"
-  desc = "Bluetooth (bluetui)"
-  cmd = "ghostty --class=org.case_os.popup --title=Bluetooth -e bluetui"
+  desc = "Bluetooth (turns it on)"
+  cmd = "ghostty --class=org.case_os.popup --title=Bluetooth -e /usr/libexec/case-os/bluetooth open"
+
+  [[leader.submenu]]
+  key = "B"
+  desc = "Bluetooth on or off"
+  cmd = "/usr/libexec/case-os/bluetooth toggle"
 
   [[leader.submenu]]
   key = "n"

@@ -131,8 +131,8 @@
     "format-connected": " {device_alias}",
     "tooltip-format-connected": "{device_enumerate}",
     "tooltip-format-enumerate-connected": "{device_alias}  {device_address}",
-    "on-click": "ghostty --class=org.case_os.popup --title=Bluetooth -e bluetui",
-    "on-click-right": "rfkill toggle bluetooth"
+    "on-click": "ghostty --class=org.case_os.popup --title=Bluetooth -e /usr/libexec/case-os/bluetooth open",
+    "on-click-right": "/usr/libexec/case-os/bluetooth toggle"
   },
   "network": {
     "format-wifi": " {essid}",
